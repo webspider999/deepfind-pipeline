@@ -1,0 +1,69 @@
+name: ctgov
+# Mapper 1: fetch terminated and withdrawn trials from ClinicalTrials.gov, classify their
+# stop reasons with the Open Targets model, map them onto the record format, validate
+# every record, and commit the result to data/ctgov on this branch.
+# Runs on a push to a branch named run/ctgov-* (the branch's last part sets the limit:
+# run/ctgov-500 fetches 500 trials, run/ctgov-all fetches every one), or by hand.
+on:
+  push:
+    branches: ["run/ctgov-*"]
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "How many trials to fetch (0 = all)"
+        default: "500"
+permissions:
+  contents: write
+concurrency:
+  group: ctgov-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: webspider999/negative-result-record
+          path: negative-result-record
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers huggingface_hub
+      - name: Work out the limit
+        id: lim
+        run: |
+          if [ -n "${{ github.event.inputs.limit }}" ]; then L="${{ github.event.inputs.limit }}";
+          else L="${GITHUB_REF_NAME##*/ctgov-}"; fi
+          if [ "$L" = "all" ]; then L=0; fi
+          echo "limit=$L" >> "$GITHUB_OUTPUT"
+      - name: Fetch
+        run: python -m ctgov.fetch --out work/studies.jsonl --limit ${{ steps.lim.outputs.limit }}
+      - name: Classify stop reasons
+        run: python -m ctgov.classify --studies work/studies.jsonl --out work/labels.jsonl
+      - name: Map and validate
+        run: python -m ctgov.run --studies work/studies.jsonl --labels work/labels.jsonl --out data/ctgov
+      - name: Keep a few raw registry entries as test fixtures
+        run: |
+          mkdir -p data/ctgov/registry-samples
+          python - <<'EOF'
+          import json, random
+          rows = [json.loads(l) for l in open("work/studies.jsonl")]
+          for s in random.Random(1).sample(rows, min(5, len(rows))):
+              nct = s["protocolSection"]["identificationModule"]["nctId"]
+              json.dump(s, open(f"data/ctgov/registry-samples/{nct}.json", "w"), indent=2)
+          EOF
+          cp work/labels.model.json data/ctgov/classifier.json
+          cp work/studies.meta.json data/ctgov/fetch.json
+      - name: Commit the result to this branch
+        run: |
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/ctgov
+          git commit -m "ctgov run: limit ${{ steps.lim.outputs.limit }}" || echo "nothing to commit"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

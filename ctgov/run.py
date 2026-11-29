@@ -1,0 +1,130 @@
+"""Map fetched, classified trials onto the record format and write a report.
+
+  python -m ctgov.run --studies work/studies.jsonl --labels work/labels.jsonl --out data/ctgov
+
+Writes:
+  OUT/records.jsonl.gz   every mapped record (draft IDs, DF9...)
+  OUT/sample/<ID>.json   a fixed random sample for the Day 7 review
+  OUT/report.json        counts: fetched, mapped, skipped by reason, by stop reason, by tier
+  OUT/report.md          the same, readable
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import gzip
+import json
+import random
+import sys
+import time
+from pathlib import Path
+
+from .mapper import MAPPER, map_study
+from .nrr_import import nrr
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--studies", required=True)
+    ap.add_argument("--labels", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--sample", type=int, default=100)
+    ap.add_argument("--seed", type=int, default=29112026)
+    a = ap.parse_args(argv)
+
+    studies_meta = json.loads(Path(a.studies).with_suffix(".meta.json").read_text()) \
+        if Path(a.studies).with_suffix(".meta.json").exists() else {}
+    card = json.loads(Path(a.labels).with_suffix(".model.json").read_text())
+    labelled_by = f"model:{card['model']}@{card['revision'][:12]}"
+    labels = {}
+    for line in Path(a.labels).read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        labels[row["nct"]] = row["labels"]
+
+    studies = [json.loads(l) for l in Path(a.studies).read_text(encoding="utf-8").splitlines() if l.strip()]
+    studies.sort(key=lambda s: s["protocolSection"]["identificationModule"]["nctId"])
+    retrieved = studies_meta.get("retrieved") or time.strftime("%Y-%m-%d", time.gmtime())
+    added = time.strftime("%Y-%m-%d", time.gmtime())
+
+    records, skips = [], collections.Counter()
+    for s in studies:
+        nct = s["protocolSection"]["identificationModule"]["nctId"]
+        rec, why = map_study(s, labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
+                             running_number=nrr.DRAFT_FROM + len(records) + 1)
+        if rec:
+            records.append(rec)
+        else:
+            skips[why.split(":")[0] if why.startswith("invalid") else why] += 1
+
+    out = Path(a.out)
+    (out / "sample").mkdir(parents=True, exist_ok=True)
+    for old in (out / "sample").glob("*.json"):
+        old.unlink()
+    with gzip.open(out / "records.jsonl.gz", "wt", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    rng = random.Random(a.seed)
+    for r in rng.sample(records, min(a.sample, len(records))):
+        (out / "sample" / f"{r['id']}.json").write_text(json.dumps(r, ensure_ascii=False, indent=2) + "\n")
+
+    by_reason = collections.Counter(c for r in records for c in r["stop_reasons"])
+    report = {
+        "mapper": MAPPER,
+        "run_date": added,
+        "source": studies_meta,
+        "classifier": card,
+        "studies_read": len(studies),
+        "records_mapped": len(records),
+        "skipped": dict(skips.most_common()),
+        "by_status": dict(collections.Counter(r["source"]["original_labels"]["overallStatus"] for r in records)),
+        "counts_against_claim": dict(collections.Counter(r["counts_against_claim"] for r in records)),
+        "by_stop_reason": dict(by_reason.most_common()),
+        "several_stop_reasons": sum(1 for r in records if len(r["stop_reasons"]) > 1),
+        "by_tier": dict(collections.Counter(r["confidence_tier"] for r in records)),
+        "sample_size": min(a.sample, len(records)),
+        "sample_seed": a.seed,
+    }
+    (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+
+    def table(d):
+        return "\n".join(f"| {k} | {v:,} |" for k, v in d.items())
+    md = f"""# ClinicalTrials.gov stopped trials: mapping report
+
+{MAPPER}, run {added}. Classifier: `{card['model']}` revision `{card['revision']}` ({'multi-label' if card['multi_label'] else 'single-label'}, threshold {card['threshold']}).
+
+Source: {studies_meta.get('api', 'ClinicalTrials.gov API v2')}, statuses {studies_meta.get('filter', 'TERMINATED,WITHDRAWN')}, {studies_meta.get('total_in_registry', '?')} in the registry, {len(studies):,} read on {retrieved}.
+
+**{len(records):,} records mapped**; {sum(skips.values()):,} skipped. All IDs are drafts (DF9..., never issued).
+
+## Counts against the claim
+
+| | Records |
+|---|---|
+{table(report['counts_against_claim'])}
+
+## Stop reasons (a record can have several; {report['several_stop_reasons']:,} do)
+
+| Category | Records |
+|---|---|
+{table(report['by_stop_reason'])}
+
+## Skipped, and why
+
+| Reason | Trials |
+|---|---|
+{table(report['skipped'])}
+
+## Status and tier
+
+| | Records |
+|---|---|
+{table(report['by_status'])}
+{table(report['by_tier'])}
+"""
+    (out / "report.md").write_text(md)
+    print(json.dumps({k: report[k] for k in ("studies_read", "records_mapped", "counts_against_claim")}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
