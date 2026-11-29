@@ -61,6 +61,7 @@ _SUCCESS = re.compile(
     r"|\bnon-?inferiority( (criterion|criteria|margin|boundary|hypothesis|end ?point|objective|goal))? (was |were |has been |had been )?(met|reached|demonstrated|established|shown|achieved|confirmed|proven)"
     r"|\b(confidence interval|CI)[^.;]{0,15}\bfor non-?inferiority (was |were )?(met|reached|achieved)"
     r"|\b(demonstrated|established|showed|shown|confirmed|proved|met) (the )?non-?inferiority"
+    r"|\b(showed|shown|show|shows|demonstrated|revealed|indicated|confirmed) (a |the )?(clear |significant |statistical )?superiority\b"
     r"|(identified|achieved|reached|observed|demonstrated|showed|shown|found)[^.;]{0,20}\bclinically meaningful\b[^.;]{0,40}\b(reduction|improvement|benefit|effect|response|change)"
     r"|\b(study|trial|primary) (goal|aim|objective)s? (was |were |has been |had been )?(reached|achieved|met|attained)|\(study goal\)",
     re.I,
@@ -120,6 +121,8 @@ _RULED_OUT = re.compile(
     r"|\b(not|non)[- ]?\s*((related|due|because|based|driven|linked|attributable|connected)( to| of| on| by| with)?|for|as a result of)?"
     r"\s*(any |the |new |a |an )?(safety|toxicity|tolerability|efficacy)\b(?:(?!\b(but|because|due to|since|rather|instead)\b)[^.;])*"
     r"|\bunrelated to\s+(\w+ ){0,2}(safety|efficacy|toxicity)\b(?:(?!\b(but|because|due to|since|rather|instead)\b)[^.;])*"
+    # "an interim analysis to rule out futility was positive", "futility criteria were not met"
+    r"|\b(rule|ruled|ruling) out futility\b[^.;]*|\bfutility (boundary |criteri\w* |threshold |analysis )?(was |were )?(not (met|reached|crossed)|ruled out|excluded)\b"
     # "a serious adverse event that is unrelated to the study drug"
     r"|\b(serious )?(adverse (events?|reactions?)|SAEs?|AEs?)\b[^.;]{0,40}\b(unrelated|not related|not attributable|not considered related)\b[^.;]*",
     re.I,
@@ -171,7 +174,11 @@ _FAILURE = re.compile(
     r"|\b(risk[- /]benefit|benefit[- /]risk) (profile |ratio |balance |assessment )?(was |is |were |became )?(not |no longer )?(un(favou?rable|acceptable)|negative|insufficient)"
     r"|\b(risk[- /]benefit|benefit[- /]risk) (profile |ratio |balance )?(was |is )?(not|no longer) (favou?rable|acceptable|positive|sufficient)"
     r"|\b(increased|higher|excess|elevated|unexpected) (rate|incidence|number|risk|frequency|occurrence)s? of\b"
-    r"|\b(complications?|infections?|bleeding|haemorrhage|hemorrhage|thrombo\w*|embol\w*|rejection|relapses?|progression)\b"
+    r"|\b(complications?|infections?|bleeding|haemorrhage|hemorrhage|rejection)\b"
+    r"|\b(thrombosis|thrombotic|thromboembol\w*|thrombus|thrombi|thrombocytopenia|embolism|embolic|emboli|DVT|VTE)\b"
+    r"|\brelapse rates?\b|\b(high|higher|increased|excess\w*|unexpected\w*|early|frequent) (\w+ ){0,2}relapses?\b"
+    r"|\b(high|higher|increased|rapid|early|excess\w*|unexpected\w*) (rate of |rates of |incidence of )?(disease |tumou?r )?progression\b"
+    r"|(?<!until )\b(disease|tumou?r) progression\b|\bprogressive disease\b|\bprogressed on\b"
     r"|\b(halting|stopping) (rules?|criteri\w*) \((safety|toxicity)\)|\b(safety|toxicity|tolerability) (halting |stopping )(rules?|criteri\w*)"
     r"|too (small|low|few responses)|did not respond|non-?respon\w*|\bno (objective |partial |complete )?respon",
     re.I,

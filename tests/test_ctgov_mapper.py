@@ -664,3 +664,24 @@ def test_fullrun_acceptance_round_four(text, reason):
 def test_fullrun_a_drug_code_is_not_another_trial(text):
     r, w = why(text)
     assert w is None and r["counts_against_claim"] == "yes", text
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("The DSMB recommended to stop the study after the interim analysis, as the results shown a superiority of the embolization arm.", "HOLD_SUCCESS"),  # NCT04742920
+    ("an interim analysis to rule out futility was positive, we completed active patients and stopped recruitment", "HOLD_NO_FAILURE"),  # NCT04989413
+    ("Enrollment suspended based upon interim analysis; subjects allowed to stay on study until disease progression.", "HOLD_NO_FAILURE"),  # NCT00061646
+    ("Decision taken to halt progression of mefloquine as a potential partner for OZ439 as a single dose cure", "HOLD_NO_FAILURE"),  # NCT01615822
+])
+def test_fullrun_procedure_and_development_words_are_not_harm(text, reason):
+    r, w = why(text)
+    assert r is None and w == getattr(mapper, reason), text
+
+
+@pytest.mark.parametrize("text", [
+    "High rate of disease progression in the treatment arm", "high relapse rate",               # NCT00278564
+    "Higher than expected occurrence of VTE (venous thromboembolic event)",                    # NCT03701711
+    "Due to high incidence of neurological complication in those with ilioinguinal block",      # NCT00471692
+])
+def test_fullrun_harm_words_with_context_still_count(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
