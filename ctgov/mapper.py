@@ -236,8 +236,9 @@ def _named_control_group(ps: dict, why: str) -> str | None:
             names.add((signals.clean(i.get("name")) or "").strip())
     names |= {re.sub(r"^[\w ]{2,30}:\s*", "", l).strip() for l, t in arm_type.items() if t in COMPARATOR_ARMS}
     for n in sorted(names, key=len, reverse=True):
-        if len(n) >= 4 and re.search(r"\bin (the )?" + re.escape(n) + r"( \w+){0,2} (group|arm|cohort)s?\b", why, re.I):
-            return f"in the {n} group"
+        found = re.search(r"\bin (the )?" + re.escape(n) + r"( \w+){0,2} (group|arm|cohort)s?\b", why, re.I) if len(n) >= 4 else None
+        if found:
+            return found.group(0)  # the source's own words
     return None
 
 

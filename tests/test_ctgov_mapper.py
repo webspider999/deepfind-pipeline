@@ -1,5 +1,7 @@
 """Tests for mapper 1 (ClinicalTrials.gov). The studies here are TEST DATA shaped like
-ClinicalTrials.gov API v2 records; the NCT numbers and names are made up and are not real trials."""
+ClinicalTrials.gov API v2 records; their NCT numbers and names are made up and are not real trials.
+The stop-reason texts in the full-run tests are quoted from real registry entries (their NCT numbers
+are in the comments), because the mapper 0.3 rules were set against them."""
 import copy
 import gzip
 import json

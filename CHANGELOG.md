@@ -29,6 +29,29 @@ The core change: **a record counts against its claim only when two independent r
 | 18 | Found reading a third 150 (2 errors in 150) | "Limited efficacy demonstrated in the contRAst program" (programme-level) counted; "insufficient data to determine efficacy" read as insufficient efficacy | "in the X program" is outside; not enough data to judge is too few, and "insufficient data" is never "insufficient efficacy" | `test_fullrun_acceptance_round_six`, `test_fullrun_insufficient_efficacy_still_counts` |
 | 12 | One trial skipped because its summary would not fit 300 characters | Report counted 1 | Two more shortening steps (no phase, no "(and N more)" count; the full lists stay in the record) | `test_fullrun_summary_always_fits` |
 
+### Effect on the full run
+
+All 51,902 terminated and withdrawn trials, mapper 0.2 (workflow run 46296006154) against the accepted mapper 0.3 run (workflow run 46315463744, commit ff21661; output encrypted on the branch `run-output`):
+
+| | 0.2 | 0.3 |
+|---|---|---|
+| Records (all valid, IDs unique) | 34,359 | 32,947 |
+| Counts against: yes / no / unclear | 3,349 / 31,001 / 9 | 2,000 / 30,947 / 0 |
+| Held for a person | 155 | 1,528 |
+| … stop reason reads like success | — | 92 |
+| … states no failure or harm | — | 638 |
+| … classifier score below 0.7 | — | 344 |
+| … evidence from outside this trial | — | 189 |
+| … too few events or participants | — | 62 |
+| … harm or failure in the control arm | — | 12 |
+| … classed as safety, harm denied | — | 34 |
+| … withdrawn, or terminated with nobody enrolled | 155 | 157 |
+| Skipped: conditions only controls, interventions or design words | — | 47 |
+| Records with registry escapes / "A early" / summary over 300 | 304 / 625 / 1 skipped | 0 / 0 / 0 |
+| Records counting against whose text states success | about 45 | 0 |
+
+How it was accepted: global checks on every record; every trial named in an issue checked by number; then repeated rounds of reading "counts against" records in full (random samples of 100 and 150, every record that changed between runs, and targeted scans), fixing what each round found (rows 13 to 18) and rerunning, until a fresh sample of 150 came back with no clear error. Every "counts against" record still goes to a person at the Day 7 review before any ID is issued.
+
 Known limit (records left out, none wrong): about 8 trials are skipped because a comparator arm carries the same name as a real condition (e.g. NCT02722616, arms named "Pancreatic Cancer" and "Liver Cancer"); they are listed in `review/skipped.jsonl`.
 
 Known gap, no effect on any record: "a statistically significant treatment effect" is not read as success; in the full run it appears once, in a trial held for another reason (NCT01349192).
