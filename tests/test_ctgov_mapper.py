@@ -56,9 +56,9 @@ def study(**over):
     return s
 
 
-def m(s, labels=("Negative",), n=nrr.DRAFT_FROM + 1):
+def m(s, labels=("Negative",)):
     return mapper.map_study(s, list(labels) if labels is not None else None, labelled_by=BY,
-                            retrieved="2026-11-29", added="2026-11-29", running_number=n)
+                            retrieved="2026-11-29", added="2026-11-29")
 
 
 def test_futility_trial_maps_to_a_valid_record():
@@ -72,8 +72,9 @@ def test_futility_trial_maps_to_a_valid_record():
     assert r["summary"] == ("A phase 2/3 trial of Testdrug-A in Test Condition (412 enrolled) was terminated for "
                             "lack of efficacy or futility (registry entry; stop reason classed by a model).")
     assert r["claim"] == "In Test Condition, Testdrug-A meets this trial's primary outcome: Change in Test Score at Week 52."
-    assert r["tested_on"] == {"description": "People with Test Condition", "sample_size": 412,
+    assert r["tested_on"] == {"description": "Conditions listed in the registry: Test Condition", "sample_size": 412,
                               "sample_unit": "participants enrolled"}
+    assert r["id"] == nrr.id_make(nrr.DRAFT_FROM + 1)  # fix 7: DF9 + the NCT number
     assert r["method"]["design"] == "randomised trial" and r["method"]["preregistered"] is True
     assert r["dates"] == {"added": "2026-11-29", "result": "2017-06"}
 
@@ -140,12 +141,13 @@ def test_estimated_enrolment_is_not_reported_as_a_sample():
     assert "enrolled)" not in r["summary"]
 
 
-def test_results_paper_raises_the_tier():
+def test_fix2_registry_result_tags_do_not_raise_the_tier():
     r, _ = m(study(protocolSection__referencesModule={"references": [
         {"type": "BACKGROUND", "pmid": "1"}, {"type": "RESULT", "pmid": "12345678"}]}))
-    assert r["confidence_tier"] == "published"
-    assert r["links"]["report"] == "https://pubmed.ncbi.nlm.nih.gov/12345678/"
-    assert "(results paper linked in the registry; stop reason classed by a model)" in r["summary"]
+    assert r["confidence_tier"] == "registry"
+    assert "report" not in r["links"]
+    assert r["source"]["original_labels"]["resultReferencePmids"] == ["12345678"]
+    assert "(registry entry; stop reason classed by a model)" in r["summary"]
 
 
 @pytest.mark.parametrize("over,labels,reason", [
@@ -160,6 +162,12 @@ def test_results_paper_raises_the_tier():
     ({}, None, "classifier gave no confident stop reason"),
     ({}, ["Endpoint Met"], "stopped for success or endpoint met"),
     ({}, ["Success", "Business or Administrative"], "stopped for success or endpoint met"),
+    ({}, ["Invalid Reason"], "stop reason says nothing about why (invalid or no context)"),
+    ({}, ["Invalid Reason", "No Context"], "stop reason says nothing about why (invalid or no context)"),
+    ({"protocolSection__statusModule__overallStatus": "WITHDRAWN"}, ["Negative"],
+     "held for review: withdrawn before enrolling, yet classed as negative or safety"),
+    ({"protocolSection__statusModule__overallStatus": "WITHDRAWN"}, ["Safety and Side Effects", "Business or Administrative"],
+     "held for review: withdrawn before enrolling, yet classed as negative or safety"),
 ])
 def test_skips(over, labels, reason):
     r, why = m(study(**over), labels=labels)
@@ -201,8 +209,76 @@ def test_run_end_to_end(tmp_path):
     assert run.main(["--studies", str(sp), "--labels", str(lp), "--out", str(out), "--sample", "2"]) == 0
     report = json.loads((out / "report.json").read_text())
     assert report["records_mapped"] == 4 and report["skipped"] == {"status SUSPENDED not taken in": 1}
+    assert report["review_counts_against"] == 4 and report["review_held"] == 0
+    assert len(gzip.open(out / "labels.jsonl.gz", "rt").read().splitlines()) == 5  # fix 8: every trial's scores
+    assert len((out / "review" / "counts-against.jsonl").read_text().splitlines()) == 4
     recs = [json.loads(l) for l in gzip.open(out / "records.jsonl.gz", "rt")]
     assert len({r["id"] for r in recs}) == 4 and all(nrr.is_draft_id(r["id"]) for r in recs)
     assert all(nrr.validate(r)[0] == [] for r in recs)
     assert len(list((out / "sample").glob("*.json"))) == 2
     assert "4 records mapped" in (out / "report.md").read_text().replace("**", "")
+
+
+# ----- one test per Day 4 fix (see CHANGELOG.md) -----
+
+def arms(*groups, interventions):
+    return {"armGroups": [{"label": l, "type": t} for l, t in groups], "interventions": interventions}
+
+
+def test_fix1_comparator_is_not_the_treatment():
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Dressing A", "EXPERIMENTAL"), ("Dressing B", "ACTIVE_COMPARATOR"),
+        interventions=[{"type": "DEVICE", "name": "Testdressing-A", "armGroupLabels": ["Dressing A"]},
+                       {"type": "DEVICE", "name": "Testdressing-B", "armGroupLabels": ["Dressing B"]}]))
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "Testdressing-B" not in r["summary"] and "Testdressing-B" not in r["claim"]
+    assert "trial of Testdressing-A in" in r["summary"]
+    assert "experimental arms" in r["source"]["changes"]
+
+
+def test_fix1_background_therapy_in_both_arms_is_not_the_treatment():
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Add-on", "EXPERIMENTAL"), ("Control", "PLACEBO_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["Add-on"]},
+                       {"type": "DRUG", "name": "Standard chemotherapy", "armGroupLabels": ["Add-on", "Control"]},
+                       {"type": "DRUG", "name": "Placebo", "armGroupLabels": ["Control"]}]))
+    r, _ = m(s)
+    assert "trial of Testdrug-A in" in r["summary"] and "chemotherapy" not in r["summary"]
+
+
+def test_fix1_without_arms_controls_are_dropped_by_name():
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "OTHER", "name": "Testscore"}, {"type": "OTHER", "name": "Typical Standard of Care"}]})
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "Standard of Care" not in r["summary"] and "trial of Testscore in" in r["summary"]
+    assert "controls dropped" in r["source"]["changes"]
+
+
+def test_fix1_head_to_head_keeps_both():
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("A", "ACTIVE_COMPARATOR"), ("B", "ACTIVE_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["A"]},
+                       {"type": "DRUG", "name": "Testdrug-B", "armGroupLabels": ["B"]}]))
+    r, _ = m(s)
+    assert "Testdrug-A and Testdrug-B" in r["summary"]
+
+
+def test_fix5_healthy_volunteers():
+    r, _ = m(study(protocolSection__conditionsModule={"conditions": ["Healthy"]}), labels=["Business or Administrative"])
+    assert " in healthy volunteers " in r["summary"] and r["claim"].startswith("In healthy volunteers,")
+    assert r["tested_on"]["description"] == "Conditions listed in the registry: Healthy"
+
+
+def test_fix6_one_more_is_singular():
+    s = study(protocolSection__conditionsModule={"conditions": ["Test Condition", "Second Condition", "Third Condition"]})
+    r, _ = m(s)
+    assert "(and 1 more condition)" in r["claim"]
+    s = study(protocolSection__conditionsModule={"conditions": ["A1", "A2", "A3", "A4"]})
+    r, _ = m(s)
+    assert "(and 2 more conditions)" in r["claim"]
+
+
+def test_fix7_draft_id_is_stable_and_from_the_nct_number():
+    a, _ = m(study(protocolSection__identificationModule={"nctId": "NCT01739348"}))
+    b, _ = m(study(protocolSection__identificationModule={"nctId": "NCT01739348"}))
+    assert a["id"] == b["id"] == nrr.id_make(9_001_739_348) and nrr.is_draft_id(a["id"])

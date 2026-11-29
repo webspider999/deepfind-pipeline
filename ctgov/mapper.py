@@ -11,7 +11,7 @@ import re
 
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.1"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.2"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -66,6 +66,16 @@ ENTITY_TYPE = {
     "PROCEDURE": "method", "BEHAVIORAL": "method", "RADIATION": "method", "DIAGNOSTIC_TEST": "method",
 }
 PLACEBO = re.compile(r"\b(placebo|sham|vehicle)\b", re.I)
+# Fix 1: arms that are not the treatment under test.
+COMPARATOR_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "ACTIVE_COMPARATOR", "NO_INTERVENTION"}
+# Used only when the registry gives no arms: names that are controls, not the treatment.
+CONTROL_NAME = re.compile(r"\b(placebo|sham|vehicle)\b|standard of care|usual care|standard care|no intervention|no treatment", re.I)
+# Fix 4: categories that say nothing about why the study stopped.
+EMPTY_REASONS = {"Invalid Reason", "No Context"}
+# Fix 3: a withdrawn trial never enrolled anyone, so it cannot count against the claim.
+HOLD = "held for review"
+# Fix 5: conditions that mean healthy volunteers.
+HEALTHY = re.compile(r"(?i)healthy( (volunteers?|subjects?|participants?|adults?|individuals?|people|controls?))?")
 
 
 def norm_label(label: str) -> str:
@@ -105,10 +115,43 @@ def _short(text: str, limit: int) -> str:
 
 
 def _listing(items: list[str], keep: int, limit: int, noun: str) -> str:
+    """noun is the plural; fix 6: one left over reads '(and 1 more intervention)'."""
     shown = [_short(x, limit) for x in items[:keep]]
     text = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + " and " + shown[-1]
     rest = len(items) - len(shown)
-    return text + (f" (and {rest} more {noun})" if rest else "")
+    if not rest:
+        return text
+    return text + f" (and {rest} more {noun if rest > 1 else noun[:-1]})"
+
+
+def _shown_condition(c: str) -> str:
+    """Fix 5: 'Healthy' as a condition reads 'healthy volunteers' in sentences."""
+    return "healthy volunteers" if HEALTHY.fullmatch(c.strip()) else c
+
+
+def draft_number(nct: str) -> int:
+    """Fix 7: the draft ID comes from the NCT number, so the same trial keeps the same draft ID in every run."""
+    return nrr.DRAFT_FROM + int(nct[3:])
+
+
+def treatments(ps: dict) -> tuple[list[dict], str]:
+    """Fix 1: the interventions under test, using the registry's arm types.
+
+    Returns (interventions, how): 'arms' when picked from experimental arms, 'names' when the registry
+    gives no usable arms and controls are dropped by name."""
+    aim = ps.get("armsInterventionsModule") or {}
+    interventions = [i for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
+    arm_type = {a.get("label"): a.get("type") for a in (aim.get("armGroups") or []) if a.get("label")}
+    if arm_type and any(i.get("armGroupLabels") for i in interventions):
+        def types(i):
+            return {arm_type.get(l) for l in (i.get("armGroupLabels") or []) if l in arm_type}
+        in_test = [i for i in interventions if types(i) - COMPARATOR_ARMS - {None}]
+        only_test = [i for i in in_test if not (types(i) & COMPARATOR_ARMS)]
+        if only_test:
+            return only_test, "arms"
+        if in_test:
+            return in_test, "arms"
+    return [i for i in interventions if not CONTROL_NAME.search(i["name"])], "names"
 
 
 def _phase(phases: list[str] | None) -> str:
@@ -137,7 +180,7 @@ def _registered_in_advance(first_submit: str | None, start: str | None) -> bool 
 
 
 def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrieved: str,
-              added: str, running_number: int) -> tuple[dict | None, str | None]:
+              added: str, running_number: int | None = None) -> tuple[dict | None, str | None]:
     """Return (record, None) or (None, skip_reason)."""
     ps = study.get("protocolSection") or {}
     nct = _get(ps, "identificationModule", "nctId")
@@ -152,7 +195,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     if _get(ps, "designModule", "studyType") != "INTERVENTIONAL":
         return None, "not an interventional study"
     interventions = _get(ps, "armsInterventionsModule", "interventions") or []
-    active = [i for i in interventions if i.get("name") and not PLACEBO.search(i["name"])]
+    active, picked_by = treatments(ps)
     if not active:
         return None, "no active intervention named"
     conditions = _get(ps, "conditionsModule", "conditions") or []
@@ -163,7 +206,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     cats = to_categories(labels)
     if SUCCESS & set(cats):
         return None, "stopped for success or endpoint met"
+    if set(cats) <= EMPTY_REASONS:
+        return None, "stop reason says nothing about why (invalid or no context)"
     counts = nrr.counts_from_stop_reasons(cats)
+    if status == "WITHDRAWN" and counts == "yes":
+        return None, f"{HOLD}: withdrawn before enrolling, yet classed as negative or safety"
 
     # ----- what was tested and on what -----
     names = []
@@ -171,7 +218,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         if i["name"] not in names:
             names.append(i["name"])
     primaries = [o.get("measure") for o in (_get(ps, "outcomesModule", "primaryOutcomes") or []) if o.get("measure")]
-    cond_text = _listing(conditions, 2, 120, "conditions")
+    shown_conds = []
+    for c in conditions:
+        if _shown_condition(c) not in shown_conds:
+            shown_conds.append(_shown_condition(c))
+    cond_text = _listing(shown_conds, 2, 120, "conditions")
     intv_text = _listing(names, 2, 100, "interventions")
     if primaries:
         claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing(primaries, 1, 200, 'primary outcomes')}."
@@ -179,7 +230,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome."
 
     enrol = _get(ps, "designModule", "enrollmentInfo") or {}
-    tested_on = {"description": "People with " + "; ".join(conditions)}
+    tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions)}
     if enrol.get("type") == "ACTUAL" and isinstance(enrol.get("count"), int):
         tested_on["sample_size"] = enrol["count"]
         tested_on["sample_unit"] = "participants enrolled"
@@ -212,12 +263,12 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}.")}
 
     # ----- who stands behind it -----
+    # Fix 2: sponsors tag background papers as RESULT, so a linked paper does not raise the tier.
+    # The registry's own RESULT PubMed IDs are kept in original_labels as the source's words.
     refs = _get(ps, "referencesModule", "references") or []
-    result_refs = [r for r in refs if r.get("type") == "RESULT" and r.get("pmid")]
-    tier = "published" if result_refs else "registry"
+    result_pmids = [str(r["pmid"]) for r in refs if r.get("type") == "RESULT" and r.get("pmid")]
+    tier = "registry"
     links = {"registration": STUDY_URL + nct}
-    if result_refs:
-        links["report"] = PUBMED_URL + str(result_refs[0]["pmid"]) + "/"
 
     # ----- the one sentence -----
     status_phrase = TAKEN_STATUSES[status]
@@ -225,15 +276,14 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     if len(cats) > 1:  # the full list stays in stop_reasons
         reason_variants.append(f"{REASON_PHRASE[cats[0]]} and {len(cats) - 1} other "
                                f"reason{'s' if len(cats) > 2 else ''}")
-    how_sure = ("results paper linked in the registry" if tier == "published" else "registry entry") + \
-        "; stop reason classed by " + ("a model" if labelled_by.startswith("model:") else "a person")
+    how_sure = "registry entry; stop reason classed by " + ("a model" if labelled_by.startswith("model:") else "a person")
     enrolled = f" ({tested_on['sample_size']:,} enrolled)" if status == "TERMINATED" and "sample_size" in tested_on else ""
     summary = None
     steps = [(r, k, lim, e) for r in reason_variants
              for k, lim, e in ((2, 60, True), (1, 60, True), (1, 40, True), (1, 40, False), (1, 25, False))]
     for reasons_text, keep, limit, with_enrolled in steps:
         s = (f"A {phase + ' ' if phase else ''}trial of {_listing(names, keep, limit, 'interventions')} in "
-             f"{_listing(conditions, keep, limit, 'conditions')}{enrolled if with_enrolled else ''} was "
+             f"{_listing(shown_conds, keep, limit, 'conditions')}{enrolled if with_enrolled else ''} was "
              f"{status_phrase} for {reasons_text}{COUNTS_TAIL[counts]} ({how_sure}).")
         if len(s) <= SUMMARY_MAX:
             summary = s
@@ -265,10 +315,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         "enrollmentInfo": enrol or None,
         "hasResults": has_results,
         "lastUpdatePostDate": _get(ps, "statusModule", "lastUpdatePostDateStruct", "date"),
+        "resultReferencePmids": result_pmids or None,
     }
     original = {k: v for k, v in original.items() if v is not None}
 
-    rid = nrr.id_make(running_number)
+    rid = nrr.id_make(running_number if running_number is not None else draft_number(nct))
     record = {
         "format_version": "0.1",
         "id": rid,
@@ -298,7 +349,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             "licence": "ClinicalTrials.gov terms and conditions",
             "retrieved": retrieved,
             "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind "
-                        f"from the registry fields; stop-reason categories assigned by {labelled_by} from the "
+                        f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}); "
+                        f"stop-reason categories assigned by {labelled_by} from the "
                         f"registry's stop-reason text, which is kept unchanged in original_labels.whyStopped."),
             "original_labels": original,
         },

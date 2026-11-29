@@ -3,7 +3,8 @@ name: ctgov
 # stop reasons with the Open Targets model, map them onto the record format, validate
 # every record, and commit the result to data/ctgov on this branch.
 # Runs on a push to a branch named run/ctgov-* (the branch's last part sets the limit:
-# run/ctgov-500 fetches 500 trials, run/ctgov-all fetches every one), or by hand.
+# run/ctgov-500 fetches 500 trials, run/ctgov-all fetches every one; anything after a
+# further dash is a run label, e.g. run/ctgov-500-r2), or by hand.
 on:
   push:
     branches: ["run/ctgov-*"]
@@ -39,7 +40,7 @@ jobs:
         id: lim
         run: |
           if [ -n "${{ github.event.inputs.limit }}" ]; then L="${{ github.event.inputs.limit }}";
-          else L="${GITHUB_REF_NAME##*/ctgov-}"; fi
+          else L="${GITHUB_REF_NAME##*/ctgov-}"; L="${L%%-*}"; fi
           if [ "$L" = "all" ]; then L=0; fi
           echo "limit=$L" >> "$GITHUB_OUTPUT"
       - name: Fetch
