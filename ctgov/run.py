@@ -5,7 +5,8 @@
 Writes:
   OUT/records.jsonl.gz   every mapped record (draft IDs, DF9 + the NCT number)
   OUT/labels.jsonl.gz    the classifier's labels and scores for every trial (fix 8)
-  OUT/review/            for a person: every record that counts against its claim, and held trials (fixes 3, 8)
+  OUT/review/            for a person: every record that counts against its claim, every held trial with the
+                         words that held it, and every skipped trial with its reason (fixes 3, 8; 0.3 fix 9)
   OUT/sample/<ID>.json   a fixed random sample for the Day 7 review
   OUT/report.json        counts: fetched, mapped, skipped by reason, by stop reason, by tier
   OUT/report.md          the same, readable
@@ -49,18 +50,21 @@ def main(argv=None) -> int:
     retrieved = studies_meta.get("retrieved") or time.strftime("%Y-%m-%d", time.gmtime())
     added = time.strftime("%Y-%m-%d", time.gmtime())
 
-    records, skips, held = [], collections.Counter(), []
+    records, skips, held, skipped = [], collections.Counter(), [], []
     for s in studies:
         nct = s["protocolSection"]["identificationModule"]["nctId"]
-        rec, why = map_study(s, labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added)
+        rec, why = map_study(s, labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
+                             scores=(label_rows.get(nct) or {}).get("scores"))
         if rec:
             records.append(rec)
             continue
-        skips[why.split(":")[0] if why.startswith("invalid") else why] += 1
+        skips[why.split(":")[0] if why.startswith("invalid") else str(why)] += 1
+        row = {"nct": nct, "reason": str(why), "detail": getattr(why, "detail", None),
+               "whyStopped": s["protocolSection"]["statusModule"].get("whyStopped")}
         if why.startswith(HOLD):
-            held.append({"nct": nct, "why_held": why,
-                         "whyStopped": s["protocolSection"]["statusModule"].get("whyStopped"),
-                         "labels": labels.get(nct), "scores": (label_rows.get(nct) or {}).get("scores")})
+            held.append(row | {"labels": labels.get(nct), "scores": (label_rows.get(nct) or {}).get("scores")})
+        else:
+            skipped.append(row)
 
     out = Path(a.out)
     (out / "sample").mkdir(parents=True, exist_ok=True)
@@ -80,7 +84,7 @@ def main(argv=None) -> int:
                 "scores": {k: v for k, v in ((label_rows.get(r["source"]["record_id"]) or {}).get("scores") or {}).items()
                            if v >= 0.05}}
                for r in records if r["counts_against_claim"] == "yes"]
-    for name, rows in (("counts-against.jsonl", against), ("held.jsonl", held)):
+    for name, rows in (("counts-against.jsonl", against), ("held.jsonl", held), ("skipped.jsonl", skipped)):
         (out / "review" / name).write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
     rng = random.Random(a.seed)
     for r in rng.sample(records, min(a.sample, len(records))):

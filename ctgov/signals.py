@@ -1,0 +1,224 @@
+"""What the registry's own stop-reason text says, read by fixed rules (mapper 0.3).
+
+The stop-reason classifier is not trusted on its own to decide that a trial counts against its
+claim: on the full run it never gave Success, Endpoint Met or Interim Analysis, so trials stopped
+because the treatment worked were classed Negative. These rules are a second, independent reader.
+They only ever hold a trial for a person; they never make a record count against its claim.
+
+  success_statement(text)   the text says the treatment worked or the endpoint was met
+  failure_statement(text)   the text says the treatment failed, or caused harm
+  outside_evidence(text)    the text rests on evidence from outside this trial
+  clean(text)               the registry's markdown and HTML escapes removed
+"""
+from __future__ import annotations
+
+import html
+import re
+
+# ----- the registry's formatting escapes (fix 7) -----
+# ClinicalTrials.gov API v2 returns text as markdown, so "[PI]" arrives as "\[PI\]" and "&" as "\&".
+_MD_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+
+def clean(text: str | None) -> str | None:
+    """The text as the registry displays it: markdown backslash escapes and HTML entities removed."""
+    if text is None:
+        return None
+    return _MD_ESCAPE.sub(r"\1", html.unescape(str(text)))
+
+
+# ----- success (fix 1) -----
+_SUCCESS = re.compile(
+    r"(stopped|halted|terminated|ended|closed|discontinued|discontinuation|interrupted)"
+    r"[^.;]{0,40}?\b(for|due to|because of) (overwhelming |early |clear |positive |proven )?(efficacy|benefit|success)\b(?!\s*(futility|reasons? only|and safety|or safety|/|-|and risk|or risk|risk))"
+    r"|stopping (rule|boundary|boundaries|criteri\w*) for (overwhelming )?(efficacy|benefit)"
+    r"|(boundary|criteri\w*|threshold) for (overwhelming )?(efficacy|benefit|superiority) (was |were |had been |has been )?(met|reached|crossed|achieved)"
+    r"|criteria for efficacy (were|was) met|(efficacy|benefit) (boundary|criteri\w*) (was |were |had been )?(met|reached|crossed)"
+    r"|(met|reached|achieved|having met|meeting) (its|the|their|all) (pre-?specified |pre-?defined )?(co-?)?primary (efficacy )?(end ?points?|objectives?|outcomes?)"
+    r"|primary (efficacy )?(end ?points?|objectives?|outcomes?|outcome measure) (was |were |had been |has been |have been )?(met|reached|achieved|significant|attained)"
+    r"|(efficacy )?end ?points? (was |were |had been |has been )?(met|reached|achieved)\b"
+    r"|\bpositive (interim|results?|outcomes?|efficacy|findings?|data|trial|study|readout)"
+    r"|(showed|shown|show|shows|demonstrated|demonstrating|detected|observed|produced|revealed|indicated|confirmed|achieved|yielded|found)"
+    r"[^.;]{0,30}?\b(statistically )?(significant|substantial|overwhelming|clear|marked|meaningful|striking)(ly)? "
+    r"(benefit|efficacy|improvement|reduction|results?|superiority|effect|advantage|difference in favou?r)"
+    r"|\b(statistically )?significant (benefit|efficacy|improvement|results?|superiority|advantage|reduction)\b(?! (was|were) not)"
+    r"|overwhelming (benefit|efficacy|superiority|evidence of (benefit|efficacy))"
+    r"|(efficacy|benefit|superiority) (was |has been |had been |were |is )?(clearly )?(demonstrated|established|proven|confirmed|shown|observed)"
+    r"|(demonstrated|proven|established|showed|shown) (the )?(efficacy|benefit|superiority)"
+    r"|superiority of (the )?(experimental|investigational|intervention|treatment|study|active|new)"
+    r"|(was|is|proved|proven) (clearly |significantly )?(superior|effective|efficacious)\b"
+    r"|(higher|better|greater) than (expected|anticipated)[^.;]{0,30}?(cure|response|efficacy|benefit|success)"
+    r"|(rate of cure|cure rate)[^.;]{0,30}?(higher|better|greater) than"
+    r"|(reached|met) the end ?point (quicker|faster|sooner|earlier)"
+    r"|objectives? (of the study )?(were|was|have been|had been) (met|achieved|satisfied|reached)"
+    r"|\b(study|trial|treatment|therapy|intervention|end ?points?|objectives?) (was |were |has been |have been |proved |proven )?(a |an )?(clear |early )?success(ful)?\b"
+    r"|\bsuccessfully (met|meeting|achieved|achieving|reached|reaching|demonstrated|showed|concluded with)\b(?! (recruitment|enrolment|enrollment))"
+    r"|\bearly success\b"
+    r"|\b(significant(ly)? )?beneficial (effect|effects|outcome|outcomes|response)\b"
+    r"|\b(activity|efficacy|response) signal (had been |has been |was |were )?(observed|seen|detected|identified)",
+    re.I,
+)
+# A success phrase is not read as success when a negation sits just before it in the same clause.
+_NEGATED_BEFORE = re.compile(
+    r"\b(no|not|non|never|nor|neither|without|lack|lacked|lacking|failed|fail|fails|failure|"
+    r"futil\w*|unlikely|insufficient|did not|didn't|does not|doesn't|would not|wouldn't|could not|"
+    r"couldn't|cannot|can't|will not|won't|unable|chance|probability|likelihood|likely|absence|"
+    r"less|questioned|question|doubt|whether|if|limited|minimal|little|modest|marginal|insufficient|"
+    r"poor|weak|small|hoped|hope|expected|anticipated|potential|possible|aim|aimed|goal|designed)\b[^.;:]{0,100}$",
+    re.I,
+)
+_NEGATED_AFTER = re.compile(
+    r"^[^.;:]{0,25}\b(not|was not|were not|could not|did not|futility|unlikely|less than|below|lower than)\b"
+    r"|^[^.;:]{0,60}\bin favou?r of (the )?(control|placebo|comparator|standard|usual|sham|reference)", re.I)
+_NEGATION_INSIDE = re.compile(r"\b(no|not|non|never|without|lack|failed|futil\w*|unlikely|insufficient|limited)\b", re.I)
+
+
+def _unnegated(pattern: re.Pattern, text: str) -> list[str]:
+    hits = []
+    for m in pattern.finditer(text):
+        before = text[max(0, m.start() - 60): m.start()]
+        after = text[m.end(): m.end() + 70]
+        if not _NEGATED_BEFORE.search(before) and not _NEGATED_AFTER.search(after) \
+                and not _NEGATION_INSIDE.search(m.group(0)):
+            hits.append(m.group(0))
+    return hits
+
+
+def success_statement(text: str) -> str | None:
+    """The first phrase saying the treatment worked, or None."""
+    hits = _unnegated(_SUCCESS, text or "")
+    return hits[0] if hits else None
+
+
+# ----- failure or harm (fixes 2 and 3) -----
+# Phrases that mention safety or efficacy only to rule them out are removed before looking.
+_RULED_OUT = re.compile(
+    r"\b(no|not|without|unrelated to|not related to|not due to|not because of|not based on|not for|"
+    r"not driven by|nor|neither|no new|no relevant|no significant)\b[^.;]{0,25}?"
+    r"\b(safety|efficacy|tolerability|toxicity|adverse|side effects?)\b"
+    r"( (or|and|nor) (safety|efficacy|tolerability|toxicity))?( (concerns?|issues?|signals?|findings?|reasons?|problems?|events?|data))?",
+    re.I,
+)
+_W = r"(?:[\w-]+ ){0,3}"  # up to three words in between, e.g. "lack of improved clinical efficacy"
+_EFFECT = r"(efficacy|benefit|benefits|effect|effects|effectiveness|response|responses|activity|improvement|advantage|signal|difference|superiority|impact|efficacious)"
+_FAILURE = re.compile(
+    r"futil\w*"
+    r"|\black(ed|ing|s)? (of|in) " + _W + _EFFECT +
+    r"|\b(no|without|absence of|absent) " + _W + _EFFECT +
+    r"|\binsufficient " + _W + r"(efficacy|effectiveness|benefit|activity|response|improvement|evidence)"
+    r"|\b(discouraging|disappointing|unpromising|unsatisfactory|nonsatisfactory|non-satisfactory|suboptimal|sub-optimal|underwhelming|lackluster|lacklustre|unconvincing) "
+    r"|\bnot (promising|encouraging|satisfactory|convincing|obvious|attainable|achievable|feasible to (show|demonstrate))"
+    r"|\b(less|lower|smaller|weaker) than (expected|anticipated|hoped|predicted)"
+    r"|\b(did|does|do|would|could|will|was|were|is|has|have|had) not (\w+ )?(meet|reach|show|demonstrate|achieve|reduce|improve|confirm|support|provide|translate|result|produce|lead|offer|prove|attain|separate|differ|work|yield|warrant|justify|be met|been met|met|reached|shown|demonstrated|achieved)"
+    r"|\bmiss(ed|es|ing)? (\w+ )?(its |the |their |a )?(primary |co-?primary |main )?(efficacy )?(end ?points?|objectives?|targets?|outcomes?)"
+    r"|\b(efficacy|safety|tolerability|toxicity|liver|cardiac|cardiovascular|renal|hepatic) (concerns?|issues?|problems?|signals?|findings?|risks?)\b"
+    r"|\b(concerns?|worries|worry) (about|over|regarding|on|for|with) (the |potential |possible )?(\w+ )?(safety|efficacy|toxicity|tolerability|risks?)"
+    r"|\b(patient|participant|subject)s?'? safety\b|\bsafety (of|for) (the )?(patients|participants|subjects)\b|\bfor safety reasons?\b|\bdue to safety\b|^\s*safety\s*\.?\s*$"
+    r"|\b(increased|higher|excess|elevated|unexpected|greater) (\w+ ){0,2}(risks?|rates?|incidence|numbers?|frequency|occurrence|mortality|deaths?|events?)\b"
+    r"|\b(convulsions?|seizures?|GVHD|graft[- ]versus[- ]host|passed away|hospitali[sz]ations?|arrhythmi\w*|tachycardia|QTc?|cancer events|tumou?r (growth|progression))\b"
+    r"|\bpoorly tol\w*"
+    r"|\black(ed|ing|s)? (of |in )?(sufficient |adequate |clinical |significant |meaningful |statistical |substantive |robust |convincing |any |demonstrable |proven |expected |anticipated |a |an )*"
+    r"(efficacy|benefit|effect|effects|effectiveness|response|responses|activity|improvement|advantage|signal|difference|superiority)"
+    r"|\bno (clinical(ly)? |statistical(ly)? |significant |additional |survival |meaningful |apparent |substantive |further |relevant |clear |obvious |measurable |detectable |sufficient |therapeutic |treatment |positive |real |overall |objective |convincing |evidence of |signs? of |indication of )*"
+    r"(benefit|effect|effects|efficacy|difference|improvement|response|responses|activity|advantage|signal|superiority|impact)"
+    r"|\bnot (sufficiently |significantly |adequately |clinically |more )?(effective|efficacious|superior|beneficial|active|better)"
+    r"|(did|does|do|would|could|will|was|were|is|has|have|had) not (meet|reach|show|demonstrate|achieve|reduce|improve|confirm|support|provide|translate|result|produce|lead|offer|prove|attain|separate|differ|work|be met|been met|met|reached|shown|demonstrated|likely)"
+    r"|(failed|fail|fails|failure|unable) to (meet|reach|show|demonstrate|achieve|reduce|improve|confirm|detect|prove|replicate|separate|attain)"
+    r"|\bmiss(ed|es|ing)? (its|the|their|a) (primary )?(end ?point|objective|target)"
+    r"|unlikely to (meet|reach|show|demonstrate|achieve|succeed|be (successful|positive|effective))"
+    r"|(low|small|insufficient|limited) (probability|likelihood|chance) of (success|meeting|reaching|showing|demonstrating|a positive)"
+    r"|\b(insufficient|inadequate|minimal|poor|low|limited|modest|marginal|disappointing|negative|unfavou?rable|weak|reduced|lower than expected) "
+    r"(clinical |therapeutic |treatment |anti-?tumou?r |preliminary |interim )?(efficacy|benefit|activity|response|responses|effect|results?|outcomes?|findings?|data|trend|signal)"
+    r"|\b(ineffective|inefficac\w*|non-?efficac\w*|ineffectiveness)\b"
+    r"|\bnegative (study|trial|results?|outcomes?|findings?|data|trend|interim)"
+    r"|\b(inferior|inferiority|worse|worsening|detrimental)\b"
+    r"|in favou?r of (the )?(control|placebo|comparator|standard|usual|sham)"
+    r"|\b(toxicit\w*|toxic|hepatotox\w*|cardiotox\w*|nephrotox\w*|neurotox\w*)\b"
+    r"|\b(adverse|serious) (events?|reactions?|effects?|outcomes?)\b|\b(SAEs?|AEs?|SUSARs?)\b"
+    r"|\bsafety (concerns?|issues?|signals?|reasons?|findings?|problems?|risks?|events?)\b"
+    r"|\b(deaths?|died|fatal\w*|mortality|life-threatening)\b"
+    r"|\bside[- ]effects?\b|\b(intoleran\w*|poorly tolerated|not tolerated|tolerability (issues?|concerns?|problems?))\b"
+    r"|\bdose[- ]limiting\b|\b(harm|harmful|unsafe|unacceptable)\b"
+    r"|\b(unfavou?rable|negative|poor|inadequate|insufficient) (overall )?(risk[- /]benefit|benefit[- /]risk)"
+    r"|\b(risk[- /]benefit|benefit[- /]risk) (profile |ratio |balance |assessment )?(was |is |were |became )?(not |no longer )?(un(favou?rable|acceptable)|negative|insufficient)"
+    r"|\b(risk[- /]benefit|benefit[- /]risk) (profile |ratio |balance )?(was |is )?(not|no longer) (favou?rable|acceptable|positive|sufficient)"
+    r"|\b(increased|higher|excess|elevated|unexpected) (rate|incidence|number|risk|frequency|occurrence)s? of\b"
+    r"|\b(complications?|infections?|bleeding|haemorrhage|hemorrhage|thrombo\w*|embol\w*|rejection|relapses?|progression)\b"
+    r"|\b(halting|stopping) (rules?|criteri\w*)\b[^.;]{0,30}\b(met|reached|triggered)"
+    r"|too (small|low|few responses)|did not respond|non-?respon\w*|\bno (objective |partial |complete )?respon",
+    re.I,
+)
+
+
+_NOT_A_FINDING = re.compile(
+    r"\b(data (and|&) )?safety (and efficacy )?(monitoring|review) (board|committee|group|panel)s?\b|\bDSMBs?\b|\bDMCs?\b|\bIDMCs?\b"
+    r"|\b(to assess|to review|reviewed for|review of|evaluation of|assessment of|analysis of|evaluable for|data on) (the )?(safety|efficacy)( and (safety|efficacy|tolerability))?( data)?\b"
+    r"|\bsafety (run-?in|lead-?in|cohort|review|analysis|evaluation|follow-?up|population)\b"
+    r"|\b(safety|efficacy) (and|or) (pharmacokinetics?|PK|tolerability) (have been|were|was) (characterized|assessed|evaluated)",
+    re.I,
+)
+
+
+def failure_statement(text: str) -> str | None:
+    """The first phrase saying the treatment failed or caused harm, or None."""
+    t = _NOT_A_FINDING.sub(" ", _RULED_OUT.sub(" ", text or ""))
+    m = _FAILURE.search(t)
+    return m.group(0) if m else None
+
+
+# ----- evidence from outside this trial (fix 4) -----
+_OUTSIDE = re.compile(
+    r"\b(pre-?clinical|non-?clinical|animal|animals|monkeys?|primates?|non-?human|rats?|mice|mouse|"
+    r"dogs?|rodents?|in vitro|toxicology (study|studies|findings?|data))\b"
+    r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|ongoing|confirmatory|different) "
+    r"(phase \w+ )?(studies|study|trials?|programs?|programmes?|cohorts?)\b"
+    r"|\bphase (i{1,3}|iv|[1-4][ab]?)(/(i{1,3}|[1-4]))? (study|trial)\b(?!\s*(was |has been |is )?(halted|terminated|stopped|closed|discontinued|ended))"
+    r"|\b(results?|data|findings?) (from|of|in) (the |a |an )?(?-i:[A-Z0-9][A-Z0-9-]{2,})\b[^.;]{0,20}(study|studies|trial|trials|program|programme)\b"
+    r"|\bin (the |a )?(?-i:[A-Z][A-Z0-9-]{2,}) (study|trial|program|programme)\b"
+    r"|(?-i:\b[A-Z][A-Za-z]*\d*-[A-Z0-9-]*\d[A-Z0-9-]*\b)[^.;]{0,25}\b(study|trial)\b"
+    r"|\bNCT ?\d{8}\b|\b(core|main|extension|feeder|lead-?in|base) (study|trial)\b"
+    r"|\b(in|from|of|with) (?-i:[A-Z][A-Z0-9]*-[A-Z0-9-]*\d[A-Z0-9-]*)\b"
+    r"|\b(first|second|third|other|another|earlier|previous|initial|parallel|ongoing) phase (i{1,3}|iv|[1-4][ab]?)\b"
+    r"|\b(development )?program(me)?s? (was |were |has been |had been )?(terminated|discontinued|stopped|halted|ended|closed)"
+    r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"
+    r"|\bclinical development (of |for )?(\S+ ){0,5}(was |has been |had been )?(stopped|discontinued|terminated|halted|ended)"
+    r"|\bclinical hold\b"
+    r"|\b(previously|elsewhere|externally) (reported|published|observed|seen)\b"
+    r"|\b(published|external|new) (data|literature|evidence|information|results)\b"
+    r"|\bclass effect\b|\b(FDA|EMA|MHRA|regulatory) (warning|alert|safety communication|communication)\b"
+    r"|\bacross (the )?(program|programme|development program)\b|\bprogram-wide\b",
+    re.I,
+)
+
+
+# ----- a failure that comes from too few events or participants, not from the treatment (fix 2) -----
+_FEW_EVENTS = re.compile(
+    r"\b(low|lower|reduced|insufficient)( than (expected|anticipated|planned|projected|predicted))? (\w+ ){0,3}(incidence|event rates?|events|number of events)"
+    r"|\b(incidence|event rates?|events)( \w+){0,4} (was |were |is )?(lower|fewer|less) than (expected|anticipated|planned|projected|predicted)"
+    r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b",
+    re.I,
+)
+_FEW_PEOPLE = re.compile(
+    r"\b(low|lower|slow|slower|poor|insufficient|inadequate)( than (expected|anticipated|planned|projected))? (\w+ ){0,2}(accrual|enrol+ment|recruitment)",
+    re.I,
+)
+
+
+def too_few(text: str, failure: str | None) -> str | None:
+    """A phrase saying the failure may come from too few events or people rather than the treatment, or None.
+
+    Too few events, or too little power, always counts. Too few people counts only when the stated failure
+    is futility alone, since "lack of efficacy and slow accrual" still says the treatment did not work."""
+    m = _FEW_EVENTS.search(text or "")
+    if m:
+        return m.group(0)
+    m = _FEW_PEOPLE.search(text or "")
+    if m and (failure is None or failure.lower().startswith("futil")):
+        return m.group(0)
+    return None
+
+
+def outside_evidence(text: str) -> str | None:
+    """The first phrase showing the reason rests on evidence from outside this trial, or None."""
+    m = _OUTSIDE.search(text or "")
+    return m.group(0) if m else None

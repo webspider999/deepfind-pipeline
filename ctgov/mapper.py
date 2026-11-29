@@ -1,17 +1,24 @@
-"""ClinicalTrials.gov stopped trials -> Negative Result Records (mapper 0.2).
+"""ClinicalTrials.gov stopped trials -> Negative Result Records (mapper 0.3).
 
 Pure mapping: one study (ClinicalTrials.gov API v2 JSON) plus its stop-reason
 labels in, one record or a skip reason out. Nothing unsourced: every field
 comes from the registry entry, from the classifier's labels (named in
 stop_reasons_by), or from fixed DeepFind wording built from those two.
+
+Mapper 0.3: a record counts against its claim only when two independent readers agree,
+the classifier (Negative or Safety, score at least YES_MIN_SCORE) and fixed rules on the
+registry's own text (signals.py: a failure or harm is stated, no success is stated, the
+evidence is from this trial, and the failure is not put down to too few events). Anything
+else is held for a person, never published as counting against its claim.
 """
 from __future__ import annotations
 
 import re
 
+from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.2"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.3"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -75,8 +82,36 @@ CONTROL_NAME = re.compile(r"\b(placebo|sham|vehicle)\b|standard of care|usual ca
 EMPTY_REASONS = {"Invalid Reason", "No Context"}
 # Fix 3: a withdrawn trial never enrolled anyone, so it cannot count against the claim.
 HOLD = "held for review"
+# Mapper 0.3 (full-run fixes): why a trial is held for a person instead of mapped.
+HOLD_SUCCESS = f"{HOLD}: the stop reason reads like success"
+HOLD_WITHDRAWN = f"{HOLD}: withdrawn before enrolling, yet classed as negative or safety"
+HOLD_NOBODY = f"{HOLD}: terminated with nobody enrolled, yet classed as negative or safety"
+HOLD_OUTSIDE = f"{HOLD}: the stop reason rests on evidence from outside this trial"
+HOLD_TOO_FEW = f"{HOLD}: the failure may come from too few events or participants, not the treatment"
+HOLD_LOW_SCORE = f"{HOLD}: the classifier is not sure enough to count it against the claim"
+HOLD_NO_FAILURE = f"{HOLD}: the stop reason does not say the treatment failed or caused harm"
+# Fix 3 (full run): below this score the classifier's Negative or Safety is not trusted. In the full run,
+# 429 of 3,349 "counts against" records rested on 0.5 to 0.7, where the misreads clustered.
+YES_MIN_SCORE = 0.7
+YES_CATEGORIES = {"Negative", "Safety and Side Effects"}
+# Fix 8 (full run): entries in the registry's conditions field that are really arms, controls or design words.
+NOT_A_CONDITION = re.compile(
+    r"\b(placebo|sham)\b|^(double|single|triple|quadruple)[- ]blind\b|\b(double|single)[- ]blind (design|study|trial)\b"
+    r"|^(randomi[sz]ed|controlled|crossover|open[- ]label|parallel)( (design|study|trial|controlled))?$|-controlled$",
+    re.I,
+)
 # Fix 5: conditions that mean healthy volunteers.
 HEALTHY = re.compile(r"(?i)healthy( (volunteers?|subjects?|participants?|adults?|individuals?|people|controls?))?")
+
+
+class Reason(str):
+    """A skip or hold reason; `detail` holds the words in the source that triggered it, for the reviewer."""
+    detail: str | None = None
+
+    def __new__(cls, text: str, detail: str | None = None):
+        r = super().__new__(cls, text)
+        r.detail = detail
+        return r
 
 
 def norm_label(label: str) -> str:
@@ -115,12 +150,13 @@ def _short(text: str, limit: int) -> str:
     return cut.rstrip(",;:") + "…"
 
 
-def _listing(items: list[str], keep: int, limit: int, noun: str) -> str:
-    """noun is the plural; fix 6: one left over reads '(and 1 more intervention)'."""
+def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = True) -> str:
+    """noun is the plural; fix 6: one left over reads '(and 1 more intervention)'.
+    more=False leaves out the '(and N more …)' count (the full list stays in the record)."""
     shown = [_short(x, limit) for x in items[:keep]]
     text = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + " and " + shown[-1]
     rest = len(items) - len(shown)
-    if not rest:
+    if not rest or not more:
         return text
     return text + f" (and {rest} more {noun if rest > 1 else noun[:-1]})"
 
@@ -157,6 +193,35 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
     return [i for i in interventions if not CONTROL_NAME.search(i["name"])], "names"
 
 
+def _conditions(ps: dict) -> tuple[list[str], list[str]]:
+    """Fix 8 (full run): (conditions, left out). Entries that name an arm or an intervention, or are
+    controls or design words, are not conditions; NCT06140420 lists "Placebo" as a condition."""
+    aim = ps.get("armsInterventionsModule") or {}
+    arm_names = {(a.get("label") or "").strip().lower() for a in (aim.get("armGroups") or [])}
+    arm_names |= {(signals.clean(i.get("name")) or "").strip().lower() for i in (aim.get("interventions") or [])}
+    arm_names.discard("")
+    keep, dropped = [], []
+    for c in _get(ps, "conditionsModule", "conditions") or []:
+        c = signals.clean(c).strip()
+        if not c:
+            continue
+        (dropped if NOT_A_CONDITION.search(c) or c.lower() in arm_names else keep).append(c)
+    return keep, dropped
+
+
+def _yes_score(cats: list[str], scores: dict | None) -> float | None:
+    """The classifier's score behind the categories that make a record count against its claim."""
+    if not scores:
+        return None
+    by_cat = {}
+    for raw, v in scores.items():
+        key = norm_label(raw)
+        if key in LABEL_INDEX:
+            by_cat[LABEL_INDEX[key]] = v
+    vals = [by_cat[c] for c in cats if c in YES_CATEGORIES and c in by_cat]
+    return max(vals) if vals else None
+
+
 def _phase(phases: list[str] | None) -> str:
     named = [PHASES[p] for p in (phases or []) if p in PHASES]
     if not named:
@@ -183,8 +248,10 @@ def _registered_in_advance(first_submit: str | None, start: str | None) -> bool 
 
 
 def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrieved: str,
-              added: str, running_number: int | None = None) -> tuple[dict | None, str | None]:
-    """Return (record, None) or (None, skip_reason)."""
+              added: str, running_number: int | None = None,
+              scores: dict | None = None) -> tuple[dict | None, str | None]:
+    """Return (record, None) or (None, skip_reason). A reason starting "held for review" is a hold.
+    scores: the classifier's score for each label (needed for a record to count against its claim)."""
     ps = study.get("protocolSection") or {}
     nct = _get(ps, "identificationModule", "nctId")
     if not nct:
@@ -192,7 +259,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     status = _get(ps, "statusModule", "overallStatus")
     if status not in TAKEN_STATUSES:
         return None, f"status {status} not taken in"
-    why = (_get(ps, "statusModule", "whyStopped") or "").strip()
+    why = (signals.clean(_get(ps, "statusModule", "whyStopped")) or "").strip()
     if not why:
         return None, "no stop reason given in the registry"
     if _get(ps, "designModule", "studyType") != "INTERVENTIONAL":
@@ -201,9 +268,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     active, picked_by = treatments(ps)
     if not active:
         return None, "no active intervention named"
-    conditions = _get(ps, "conditionsModule", "conditions") or []
+    conditions, not_conditions = _conditions(ps)
     if not conditions:
-        return None, "no condition named"
+        return None, ("no condition named" if not not_conditions
+                      else Reason("no condition named (the conditions field lists only arms, controls or design words)",
+                                  "; ".join(not_conditions)))
     if not labels:
         return None, "classifier gave no confident stop reason"
     cats = to_categories(labels)
@@ -212,15 +281,39 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     if set(cats) <= EMPTY_REASONS:
         return None, "stop reason says nothing about why (invalid or no context)"
     counts = nrr.counts_from_stop_reasons(cats)
-    if status == "WITHDRAWN" and counts == "yes":
-        return None, f"{HOLD}: withdrawn before enrolling, yet classed as negative or safety"
+    enrol = _get(ps, "designModule", "enrollmentInfo") or {}
+
+    # ----- mapper 0.3: two independent readers before anything counts against its claim -----
+    said = signals.success_statement(why)
+    if said:  # fix 1 (full run): the classifier never gives Success or Endpoint Met
+        return None, Reason(HOLD_SUCCESS, said)
+    if counts == "yes":
+        if status == "WITHDRAWN":
+            return None, Reason(HOLD_WITHDRAWN)
+        if enrol.get("type") == "ACTUAL" and enrol.get("count") == 0:  # fix 5 (full run)
+            return None, Reason(HOLD_NOBODY)
+        outside = signals.outside_evidence(why)
+        if outside:  # fix 4 (full run), until the Day 7 review decides
+            return None, Reason(HOLD_OUTSIDE, outside)
+        failure = signals.failure_statement(why)
+        few = signals.too_few(why, failure)
+        if few:
+            return None, Reason(HOLD_TOO_FEW, few)
+        if labelled_by.startswith("model:"):  # fix 3 (full run)
+            score = _yes_score(cats, scores)
+            if score is None or score < YES_MIN_SCORE:
+                return None, Reason(HOLD_LOW_SCORE, f"score {score:.2f}" if score is not None else "no score kept")
+        if not failure:  # fix 2 (full run)
+            return None, Reason(HOLD_NO_FAILURE)
 
     # ----- what was tested and on what -----
     names = []
     for i in active:
-        if i["name"] not in names:
-            names.append(i["name"])
-    primaries = [o.get("measure") for o in (_get(ps, "outcomesModule", "primaryOutcomes") or []) if o.get("measure")]
+        n = signals.clean(i["name"]).strip()
+        if n not in names:
+            names.append(n)
+    primaries = [signals.clean(o["measure"]).strip() for o in (_get(ps, "outcomesModule", "primaryOutcomes") or [])
+                 if o.get("measure")]
     shown_conds = []
     for c in conditions:
         if _shown_condition(c) not in shown_conds:
@@ -232,8 +325,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     else:
         claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome."
 
-    enrol = _get(ps, "designModule", "enrollmentInfo") or {}
-    tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions)}
+    tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions + not_conditions)}
     if enrol.get("type") == "ACTUAL" and isinstance(enrol.get("count"), int):
         tested_on["sample_size"] = enrol["count"]
         tested_on["sample_unit"] = "participants enrolled"
@@ -250,7 +342,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         ("primary purpose: " + design["primaryPurpose"].lower().replace("_", " ")) if design.get("primaryPurpose") else None,
     ) if x]
     method = {"description": "; ".join(bits).capitalize() + ". Interventions: " + "; ".join(
-        f"{i['name']} ({i.get('type', 'OTHER').lower().replace('_', ' ')})" for i in interventions if i.get("name"))}
+        f"{signals.clean(i['name'])} ({i.get('type', 'OTHER').lower().replace('_', ' ')})" for i in interventions if i.get("name"))}
     if design.get("allocation") == "RANDOMIZED":
         method["design"] = "randomised trial"
     elif design.get("interventionModel") == "SINGLE_GROUP":
@@ -275,18 +367,24 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
 
     # ----- the one sentence -----
     status_phrase = TAKEN_STATUSES[status]
-    reason_variants = [" and ".join(REASON_PHRASE[c] for c in cats)]
-    if len(cats) > 1:  # the full list stays in stop_reasons
-        reason_variants.append(f"{REASON_PHRASE[cats[0]]} and {len(cats) - 1} other "
-                               f"reason{'s' if len(cats) > 2 else ''}")
+    # Fix 6 (full run): an empty reason beside a real one adds nothing to the sentence (it stays in stop_reasons).
+    said_cats = [c for c in cats if c not in EMPTY_REASONS] or cats
+    reason_variants = [" and ".join(REASON_PHRASE[c] for c in said_cats)]
+    if len(said_cats) > 1:  # the full list stays in stop_reasons
+        reason_variants.append(f"{REASON_PHRASE[said_cats[0]]} and {len(said_cats) - 1} other "
+                               f"reason{'s' if len(said_cats) > 2 else ''}")
     how_sure = "registry entry; stop reason classed by " + ("a model" if labelled_by.startswith("model:") else "a person")
     enrolled = f" ({tested_on['sample_size']:,} enrolled)" if status == "TERMINATED" and "sample_size" in tested_on else ""
     summary = None
-    steps = [(r, k, lim, e) for r in reason_variants
-             for k, lim, e in ((2, 60, True), (1, 60, True), (1, 40, True), (1, 40, False), (1, 25, False))]
-    for reasons_text, keep, limit, with_enrolled in steps:
-        s = (f"A {phase + ' ' if phase else ''}trial of {_listing(names, keep, limit, 'interventions')} in "
-             f"{_listing(shown_conds, keep, limit, 'conditions')}{enrolled if with_enrolled else ''} was "
+    steps = [(r, k, lim, e, ph, more) for r in reason_variants
+             for k, lim, e, ph, more in ((2, 60, True, True, True), (1, 60, True, True, True), (1, 40, True, True, True),
+                                         (1, 40, False, True, True), (1, 25, False, True, True),
+                                         (1, 25, False, False, False), (1, 18, False, False, False))]
+    for reasons_text, keep, limit, with_enrolled, with_phase, more in steps:
+        lead = f"{phase} trial" if (phase and with_phase) else "trial"
+        article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
+        s = (f"{article} {lead} of {_listing(names, keep, limit, 'interventions', more)} in "
+             f"{_listing(shown_conds, keep, limit, 'conditions', more)}{enrolled if with_enrolled else ''} was "
              f"{status_phrase} for {reasons_text}{COUNTS_TAIL[counts]} ({how_sure}).")
         if len(s) <= SUMMARY_MAX:
             summary = s
@@ -313,7 +411,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     original = {
         "overallStatus": status,
         "whyStopped": why,
-        "briefTitle": _get(ps, "identificationModule", "briefTitle"),
+        "briefTitle": signals.clean(_get(ps, "identificationModule", "briefTitle")),
         "phases": _get(ps, "designModule", "phases"),
         "enrollmentInfo": enrol or None,
         "hasResults": has_results,
@@ -354,7 +452,10 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind "
                         f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}); "
                         f"stop-reason categories assigned by {labelled_by} from the "
-                        f"registry's stop-reason text, which is kept unchanged in original_labels.whyStopped."),
+                        f"registry's stop-reason text, which is kept in original_labels.whyStopped as the registry displays it "
+                        f"(its markdown and HTML escapes removed)"
+                        + (f"; left out of the claim as not conditions: {'; '.join(not_conditions)}" if not_conditions else "")
+                        + "."),
             "original_labels": original,
         },
         "origin": "import",

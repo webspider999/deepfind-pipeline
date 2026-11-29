@@ -56,9 +56,12 @@ def study(**over):
     return s
 
 
-def m(s, labels=("Negative",)):
-    return mapper.map_study(s, list(labels) if labels is not None else None, labelled_by=BY,
-                            retrieved="2026-11-29", added="2026-11-29")
+def m(s, labels=("Negative",), scores=None):
+    """Maps a test study; by default the classifier is confident (0.95) in every label it gives."""
+    labels = list(labels) if labels is not None else None
+    if scores is None and labels:
+        scores = {lab: 0.95 for lab in labels}
+    return mapper.map_study(s, labels, labelled_by=BY, retrieved="2026-11-29", added="2026-11-29", scores=scores)
 
 
 def test_futility_trial_maps_to_a_valid_record():
@@ -200,7 +203,7 @@ def test_run_end_to_end(tmp_path):
     sp.write_text("".join(json.dumps(s) + "\n" for s in studies))
     sp.with_suffix(".meta.json").write_text(json.dumps({"retrieved": "2026-11-29", "total_in_registry": 5}))
     lp = tmp_path / "labels.jsonl"
-    lp.write_text("".join(json.dumps({"nct": f"NCT0000000{i}", "labels": ["Negative"], "scores": {}}) + "\n"
+    lp.write_text("".join(json.dumps({"nct": f"NCT0000000{i}", "labels": ["Negative"], "scores": {"Negative": 0.95}}) + "\n"
                           for i in range(1, 6)))
     lp.with_suffix(".model.json").write_text(json.dumps({
         "model": "opentargets/clinical_trial_stop_reasons", "revision": "0123456789abcdef", "problem_type": None,
@@ -291,3 +294,183 @@ def test_fix1b_control_name_filed_as_experimental_is_still_not_the_treatment():
                        {"type": "OTHER", "name": "Typical Standard of Care", "armGroupLabels": ["Usual group"]}]))
     r, _ = m(s, labels=["Business or Administrative"])
     assert "trial of Testscore in" in r["summary"] and "Standard of Care" not in r["summary"]
+
+
+# ----- one test per full-run fix (mapper 0.3, see CHANGELOG.md) -----
+# The stop-reason texts below are quoted from real registry entries in the full run (NCT numbers in comments),
+# because the rules were set against them. The trials around them are still made-up test data.
+
+def why(text, labels=("Negative",), scores=None, **over):
+    return m(study(protocolSection__statusModule__whyStopped=text, **over), labels=labels, scores=scores)
+
+
+@pytest.mark.parametrize("text", [
+    "Stopped by DSMB for overwhelming benefit of indomethacin (unethical to withhold indomethacin from patients)",  # NCT00820612
+    "Study has stopped for having met the primary endpoint.",                                    # NCT03892889
+    "Interim analysis demonstrated significant benefit in intervention arm",                     # NCT01323595
+    "Results showed statistically significant benefit in the experimental group",                # NCT00005776
+    "On DSMB advice, trial recruitment has been halted for efficacy. F/U continues",             # NCT01492725
+    "Study closed due to positive interim results.",                                             # NCT02734576
+    "The study was stopped early due to successfully meeting the primary endpoint",              # NCT01425307
+    "Randomization was stopped early because a significant beneficial effect of nutritional intervention was found",  # NCT01472237
+    "Because at the interim analysis the pre-specified stopping boundary for an overwhelming benefit had been crossed.",  # NCT03262571
+])
+def test_fullrun_fix1_success_is_held_never_counted(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_SUCCESS and w.detail
+    r, w = why(text, labels=["Business or Administrative"])  # held whatever the classifier says
+    assert r is None and w == mapper.HOLD_SUCCESS
+
+
+@pytest.mark.parametrize("text", [
+    "Interim analysis showed no significant benefit of levofloxacin.",                           # NCT07320534
+    "Interim Analysis result indicated the study will not show a significant benefit of the study medication",  # NCT00428168
+    "Lack of efficacy",
+    "The study did not meet its primary endpoint.",
+    "Voluntarily terminated due to benefit/risk assessment",                                     # NCT04644029
+    "Inability to successfully recruit study participants",                                      # NCT02772887
+    "Limited efficacy demonstrated in the contRAst program",                                     # NCT03970837
+])
+def test_fullrun_fix1_negated_or_unrelated_success_words_are_not_success(text):
+    assert mapper.signals.success_statement(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Upon recommendation of DSMB",                                                               # NCT00545597
+    "The trial was stopped earlier than planned after an ad hoc interim analysis",               # NCT04660084
+    "Efficacy",                                                                                  # NCT01062698
+    "Safety data review",                                                                        # NCT03582007
+    "not due to safety reasons",                                                                 # NCT04822701
+])
+def test_fullrun_fix2_no_stated_failure_is_held(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_NO_FAILURE
+
+
+@pytest.mark.parametrize("text", [
+    "Lack of efficacy", "futility", "Study was terminated due to futility.", "Missed endpoint",
+    "The primary efficacy endpoint was not met", "Extreme toxicity", "Safety concerns", "Safety",
+    "Study halted due to adverse events", "The intervention was not effective for the outcomes",
+    "concern over safety of rosiglitazone in heart failure", "Results were not promising",
+    "The study was discontinued after the first 10 patients because of discouraging results.",
+    "Based on data collected, the combination appeared to be poorly tolearated.",               # registry's own typo
+])
+def test_fullrun_stated_failure_or_harm_still_counts(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
+
+
+def test_fullrun_fix3_thin_score_is_held():
+    r, w = why("Lack of efficacy", scores={"Negative": 0.62})
+    assert r is None and w == mapper.HOLD_LOW_SCORE and w.detail == "score 0.62"
+    r, w = why("Lack of efficacy", scores={"Negative": 0.70})
+    assert w is None and r["counts_against_claim"] == "yes"
+    r, w = why("Lack of efficacy", scores={})  # no score kept: never counted
+    assert r is None and w == mapper.HOLD_LOW_SCORE
+    r, w = why("Drug toxicity", labels=["Safety and Side Effects"], scores={"Safety_Sideeffects": 0.91})  # raw label name
+    assert w is None and r["counts_against_claim"] == "yes"
+
+
+@pytest.mark.parametrize("text", [
+    "Animal Safety Data",                                                                        # NCT00316550
+    "Safety concerns from other studies.",                                                       # NCT00037622
+    "Following the failure to demonstrate efficacy in EIG-UBX-001, the sponsor decided to terminate the study",  # NCT02736149
+    "The study was halted after a Phase 3 study of dimebon failed to show efficacy.",            # NCT00704782
+    "Safety issues from trials in CLL",                                                          # NCT02439138
+    "Clinical study terminated due to preclinical safety findings in non-human primates.",       # NCT02555085
+])
+def test_fullrun_fix4_outside_evidence_is_held(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_OUTSIDE and w.detail
+
+
+def test_fullrun_fix4_this_study_is_not_outside():
+    assert mapper.signals.outside_evidence("No effect of the ACE inhibitor evaluated halfway in the study") is None
+    assert mapper.signals.outside_evidence("Study stopped due to safety concerns in both study arms") is None
+
+
+@pytest.mark.parametrize("text", [
+    "DSMB halted the study due to futility as a result of lower than anticipated HIV incidence rates",  # NCT00270257
+    "Futility analysis undertaken, determined that study was underpowered.",                     # NCT00432328
+    "termination due to futility (very slow patient enrollment)",                                # NCT00407147
+])
+def test_fullrun_fix2_failure_from_too_few_events_is_held(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_TOO_FEW
+
+
+def test_fullrun_fix2_lack_of_efficacy_with_slow_accrual_still_counts():
+    r, w = why("Lack of efficacy and slow accrual")                                              # NCT01514864
+    assert w is None and r["counts_against_claim"] == "yes"
+
+
+def test_fullrun_fix5_terminated_with_nobody_enrolled_is_held():
+    r, w = m(study(protocolSection__designModule__enrollmentInfo={"count": 0, "type": "ACTUAL"}))
+    assert r is None and w == mapper.HOLD_NOBODY
+
+
+def test_fullrun_fix6_empty_reason_beside_a_real_one():
+    r, w = why("Study never opened; never enrolled participants", labels=["Insufficient Enrolment", "Invalid Reason"])
+    assert w is None and r["counts_against_claim"] == "no"                                       # NCT00000270
+    assert r["stop_reasons"] == ["Insufficient Enrolment", "Invalid Reason"]                     # the model's labels kept
+    assert "gives no reason" not in r["summary"] and "too few participants enrolling" in r["summary"]
+
+
+def test_fullrun_fix7_registry_escapes_are_removed():
+    r, w = why(r"Study terminated as principal investigator \[PI\] left the university \& the site closed.",
+               labels=["Study Staff Moved"],
+               protocolSection__conditionsModule={"conditions": ["Huntington&#39;s Disease"]})
+    assert w is None
+    assert r["source"]["original_labels"]["whyStopped"] == \
+        "Study terminated as principal investigator [PI] left the university & the site closed."
+    assert "Huntington's Disease" in r["claim"] and "&#39;" not in json.dumps(r)
+    assert "escapes removed" in r["source"]["changes"]
+
+
+def test_fullrun_fix8_conditions_that_are_arms_or_controls():
+    arms_ = {"armGroups": [{"label": "Active tDCS", "type": "EXPERIMENTAL"}, {"label": "Sham tDCS", "type": "SHAM_COMPARATOR"}],
+             "interventions": [{"type": "DEVICE", "name": "Testdevice", "armGroupLabels": ["Active tDCS"]}]}
+    r, w = m(study(protocolSection__armsInterventionsModule=arms_,
+                   protocolSection__conditionsModule={"conditions": ["Active tDCS", "Sham tDCS"]}))
+    assert r is None and w.startswith("no condition named") and "Sham tDCS" in w.detail
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Test Condition", "Placebo", "Double-blind Design"]}))
+    assert w is None and r["claim"].startswith("In Test Condition, Testdrug-A meets")
+    assert "left out of the claim as not conditions: Placebo; Double-blind Design" in r["source"]["changes"]
+    assert "Placebo" in r["tested_on"]["description"]                                            # the registry's list, as listed
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Motor Vehicle Injury"]}))
+    assert w is None and "Motor Vehicle Injury" in r["claim"]                                    # "vehicle" here is not a control
+
+
+def test_fullrun_fix9_every_skipped_and_held_trial_is_listed(tmp_path):
+    studies = [study(protocolSection__identificationModule={"nctId": f"NCT0000000{i}"}) for i in range(1, 4)]
+    studies[1]["protocolSection"]["statusModule"]["overallStatus"] = "SUSPENDED"
+    studies[2]["protocolSection"]["statusModule"]["whyStopped"] = "Stopped for efficacy"
+    sp = tmp_path / "studies.jsonl"
+    sp.write_text("".join(json.dumps(s) + "\n" for s in studies))
+    lp = tmp_path / "labels.jsonl"
+    lp.write_text("".join(json.dumps({"nct": f"NCT0000000{i}", "labels": ["Negative"], "scores": {"Negative": 0.95}}) + "\n"
+                          for i in range(1, 4)))
+    lp.with_suffix(".model.json").write_text(json.dumps({"model": "m", "revision": "0123456789abcdef", "problem_type": None,
+                                                         "multi_label": True, "threshold": 0.5, "labels": ["Negative"]}))
+    out = tmp_path / "out"
+    assert run.main(["--studies", str(sp), "--labels", str(lp), "--out", str(out), "--sample", "1"]) == 0
+    skipped = [json.loads(l) for l in (out / "review" / "skipped.jsonl").read_text().splitlines()]
+    held = [json.loads(l) for l in (out / "review" / "held.jsonl").read_text().splitlines()]
+    assert [(x["nct"], x["reason"]) for x in skipped] == [("NCT00000002", "status SUSPENDED not taken in")]
+    assert [(x["nct"], x["reason"], x["detail"]) for x in held] == [("NCT00000003", mapper.HOLD_SUCCESS, "Stopped for efficacy")]
+
+
+def test_fullrun_fix11_an_early_phase_1_trial():
+    r, w = m(study(protocolSection__designModule__phases=["EARLY_PHASE1"]))
+    assert w is None and r["summary"].startswith("An early phase 1 trial of ")
+
+
+def test_fullrun_summary_always_fits():
+    names = [{"type": "DRUG", "name": "Testdrug-" + "x" * 90} for _ in range(6)]
+    conds = ["Test Condition " + "y" * 110 for _ in range(6)]
+    r, w = m(study(protocolSection__armsInterventionsModule={"interventions": names},
+                   protocolSection__conditionsModule={"conditions": conds},
+                   protocolSection__statusModule__overallStatus="WITHDRAWN",
+                   protocolSection__designModule__phases=["EARLY_PHASE1", "PHASE1"]),
+             labels=["Insufficient Enrolment", "Business or Administrative", "Logistics or Resources", "Study Staff Moved"])
+    assert w is None and len(r["summary"]) <= 300

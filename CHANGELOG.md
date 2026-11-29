@@ -2,6 +2,29 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## ClinicalTrials.gov mapper 0.3 (2026-11-29)
+
+Found by hand-checking the full run with mapper 0.2 (all 51,902 terminated and withdrawn trials, workflow run 46296006154; report in the project as `claude/ctgov-run-all.md`). Reported to Web in one go; he asked for every issue to be fixed ("fixes for everything strong, medium, minor"). The worst: trials stopped because the treatment worked were filed as counting against it.
+
+The core change: **a record counts against its claim only when two independent readers agree.** The classifier must give Negative or Safety at a score of at least 0.7, and fixed rules on the registry's own text (`ctgov/signals.py`) must find a stated failure or harm, no stated success, evidence from this trial, and no sign that the failure came from too few events. Anything else is held for a person (`review/held.jsonl`, with the words that held it) and never published as counting against its claim. The rules were set against the full run's texts; tests quote the real texts that set them.
+
+| # | Issue | Evidence from the full run | Change | Test |
+|---|---|---|---|---|
+| 1 | Trials stopped because the treatment worked were classed Negative | The classifier never gives Success (top score 0.07 in 46,232 texts), Endpoint Met (0.13), Interim Analysis, Insufficient Data or Ethical Reason, so the "stopped for success" skip never fired. About 45 "counts against" records were success stops, e.g. NCT00820612 "overwhelming benefit of indomethacin", NCT03892889 "met the primary endpoint"; about 5 more were taken in as "does not count" | Any stop reason that states success (with negation read: "showed **no** significant benefit" is not success) holds the trial, whatever the classifier says | `test_fullrun_fix1_*` |
+| 2 | Stops that say no direction counted against | "Upon recommendation of DSMB", "stopped … after an ad hoc interim analysis", "Efficacy" were classed Negative; roughly 100 to 200 records. Also futility put down to low event rates (NCT00270257) | "Counts against" needs a failure or harm stated in the registry's text; a failure put down to too few events, too little power, or (for futility alone) too few participants is held | `test_fullrun_fix2_*`, `test_fullrun_stated_failure_or_harm_still_counts` |
+| 3 | Thin classifier margins | 429 of 3,349 "counts against" rested on a score of 0.5 to 0.7, where misreads clustered ("MTD achieved in other study" → Negative) | Negative or Safety must score at least 0.7 (`YES_MIN_SCORE`) for a record to count against its claim; below it, or with no score kept, the trial is held | `test_fullrun_fix3_thin_score_is_held` |
+| 4 | Evidence from outside the trial counted against it | At least 15 safety records cite animal data or other studies (NCT00316550 "Animal Safety Data"); Negative records cite other trials (NCT02736149) | Held until the Day 7 review decides whether outside evidence counts | `test_fullrun_fix4_*` |
+| 5 | Terminated with nobody enrolled, counted against | NCT00123890, NCT01049932 | Held, as withdrawn trials already are | `test_fullrun_fix5_*` |
+| 6 | "Unclear" from an empty reason beside a real one | 9 records, e.g. NCT00000270 "Study never opened; never enrolled participants" | Format change (negative-result-record 6176f3d): Invalid Reason and No Context are ignored beside another reason. The summary no longer names them then; `stop_reasons` keeps the model's labels | `test_fullrun_fix6_*` |
+| 7 | The registry's escapes kept as text | 304 records with `\[PI\]`, `\&`; one `Huntington&#39;s` | Registry text is taken as the registry displays it: markdown backslash escapes and HTML entities removed; said in `source.changes` | `test_fullrun_fix7_*` |
+| 8 | Conditions that are arm or control names | 6 claims like "In Active tDCS and Sham tDCS, …" (NCT02570763); NCT06140420 lists "Placebo" as a condition | Entries naming an arm or intervention, a placebo or sham, or a design word are left out of the claim and listed in `source.changes`; `tested_on` still gives the registry's list; with none left the trial is skipped and the entries listed | `test_fullrun_fix8_*` |
+| 9 | Skipped and held trials not traceable | Counted, not listed | `review/skipped.jsonl` lists every skipped trial with its reason; `review/held.jsonl` every held trial with its reason, the words that held it, labels and scores | `test_fullrun_fix9_*` |
+| 10 | The classifier's 0.976 described as validation accuracy | Model card's "accuracy thresh", a per-label score a model predicting nothing would get about 0.94 on | Corrected in the format's SPEC (6176f3d) and the project docs | (docs) |
+| 11 | "A early phase 1 trial" | 625 summaries, found while fixing the above | "An early phase 1 trial" | `test_fullrun_fix11_*` |
+| 12 | One trial skipped because its summary would not fit 300 characters | Report counted 1 | Two more shortening steps (no phase, no "(and N more)" count; the full lists stay in the record) | `test_fullrun_summary_always_fits` |
+
+Also in 0.3: run output is never committed in the clear to this public repo. The workflow encrypts it (AES-256, key wrapped with the reviewer's RSA public key) and commits only the encrypted files to the branch `run-output`. The 0.1 and 0.2 run branches had their record files removed (the branch deletion itself was refused from the review workspace with HTTP 403).
+
 ## ClinicalTrials.gov mapper 0.2 (2026-11-29)
 
 Found by hand-checking the first real run (500 trials, branch `run/ctgov-500`, workflow run 46292440796). Reported to Web before any fix; all fixed together. Before/after counts are at the end.
