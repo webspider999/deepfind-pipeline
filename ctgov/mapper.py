@@ -68,7 +68,8 @@ ENTITY_TYPE = {
 PLACEBO = re.compile(r"\b(placebo|sham|vehicle)\b", re.I)
 # Fix 1: arms that are not the treatment under test.
 COMPARATOR_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "ACTIVE_COMPARATOR", "NO_INTERVENTION"}
-# Used only when the registry gives no arms: names that are controls, not the treatment.
+# Names that are controls, not the treatment: never named as the treatment (fix 1b), and the only
+# filter when the registry gives no usable arms (fix 1).
 CONTROL_NAME = re.compile(r"\b(placebo|sham|vehicle)\b|standard of care|usual care|standard care|no intervention|no treatment", re.I)
 # Fix 4: categories that say nothing about why the study stopped.
 EMPTY_REASONS = {"Invalid Reason", "No Context"}
