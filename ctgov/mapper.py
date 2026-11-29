@@ -1,7 +1,7 @@
-"""ClinicalTrials.gov stopped trials -> Negative Result Records (mapper 0.1).
+"""ClinicalTrials.gov stopped trials -> Negative Result Records (mapper 0.2).
 
 Pure mapping: one study (ClinicalTrials.gov API v2 JSON) plus its stop-reason
-labels in, one record or a skip reason out. Nothing is invented: every field
+labels in, one record or a skip reason out. Nothing unsourced: every field
 comes from the registry entry, from the classifier's labels (named in
 stop_reasons_by), or from fixed DeepFind wording built from those two.
 """
