@@ -134,7 +134,7 @@ _FAILURE = re.compile(
     r"|\black(ed|ing|s)? (of|in) " + _W + _EFFECT +
     r"|\b(no|without|absence of|absent) " + _W + _EFFECT +
     r"(?!\s+(analysis|analyses|assessment|evaluation|data|review|measurements?|endpoints? (was|were) (assessed|analy[sz]ed))\b)" +
-    r"|\binsufficient " + _W + r"(efficacy|effectiveness|benefit|activity|response|improvement|evidence)"
+    r"|\binsufficient (?!(data|information|numbers?|power|follow-?up)\b)" + _W + r"(efficacy|effectiveness|benefit|activity|response|improvement|evidence)"
     r"|\b(discouraging|disappointing|unpromising|unsatisfactory|nonsatisfactory|non-satisfactory|suboptimal|sub-optimal|underwhelming|lackluster|lacklustre|unconvincing) "
     r"|\bnot (promising|encouraging|satisfactory|convincing|obvious|attainable|achievable|feasible to (show|demonstrate))"
     r"|\b(less|lower|smaller|weaker) than (expected|anticipated|hoped|predicted)"
@@ -240,7 +240,7 @@ _OUTSIDE = re.compile(
     r"|\bwithdrawn from the market\b|\bmarket withdrawal\b"
     r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"
     r"|\bclinical development (of |for )?(\S+ ){0,5}(was |has been |had been )?(stopped|discontinued|terminated|halted|ended)"
-    r"|\bclinical hold\b|\bpost-?marketing\b"
+    r"|\bclinical hold\b|\bpost-?marketing\b|\bin the \w+ (development )?program(me)?\b"
     r"|\b(in|from) (study |trial |protocol )?(?-i:[A-Z]{2,}\d{3,}[A-Z0-9]*)\b(?!\s+(was|is|in|as|at|for|monotherapy|treatment|dose|doses|group|arm|cohort|patients|participants|subjects))"
     r"|\bclass of (drugs?|agents?|compounds?|medications?|medicines?)\b|\bdrug class\b|\b\w+ class (effect|of drug)"
     r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|independent|associated) (?-i:[A-Z][A-Z0-9-]{3,}) (studies|study|trials?)\b"
@@ -259,6 +259,7 @@ _FEW_EVENTS = re.compile(
     r"\b(low|lower|reduced|insufficient)( than (expected|anticipated|planned|projected|predicted))? (\w+ ){0,3}(incidence|event rates?|events|number of events)"
     r"|\b(incidence|event rates?|events)( \w+){0,4} (was |were |is )?(lower|fewer|less) than (expected|anticipated|planned|projected|predicted)"
     r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b"
+    r"|\b(insufficient|inadequate|not enough|lack of) (data|information|follow-?up)\b( \w+){0,2} (to|for) (determine|assess|evaluate|judge|conclude|show|demonstrate)"
     r"|\b(increased|larger|bigger|greater) sample size( \w+){0,3} (required|needed|necessary)\b"
     r"|\b(lack of|few|too few|low number of|insufficient number of|small number of) (\w+ ){0,2}events\b"
     r"|\b(mortality|death rate|event rate|incidence|decline|progression rate|disease progression)( \w+){0,4} (was |were |is )?(much |far |considerably )?(lower|smaller|less|slower) than (expected|anticipated|planned|predicted|projected)"

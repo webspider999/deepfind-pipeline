@@ -685,3 +685,17 @@ def test_fullrun_procedure_and_development_words_are_not_harm(text, reason):
 def test_fullrun_harm_words_with_context_still_count(text):
     r, w = why(text)
     assert w is None and r["counts_against_claim"] == "yes", text
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("Only Asia cohort is early terminated.Limited efficacy demonstrated in the contRAst program does not support a suitable", "HOLD_OUTSIDE"),  # NCT03970837
+    ("recommendation by the study's DSMB due to insufficient data to determine efficacy.", "HOLD_TOO_FEW"),  # NCT01628198
+])
+def test_fullrun_acceptance_round_six(text, reason):
+    r, w = why(text)
+    assert r is None and w == getattr(mapper, reason), text
+
+
+def test_fullrun_insufficient_efficacy_still_counts():
+    r, w = why("Insufficient clinical benefit to participants at the selected recommended phase 2 dose in Part A.")  # NCT03449030
+    assert w is None and r["counts_against_claim"] == "yes"
