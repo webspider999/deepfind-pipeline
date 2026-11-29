@@ -57,7 +57,9 @@ _SUCCESS = re.compile(
     r"|\bsuccessfully (met|meeting|achieved|achieving|reached|reaching|demonstrated|showed|concluded with)\b(?! (recruitment|enrolment|enrollment))"
     r"|\bearly success\b"
     r"|\b(significant(ly)? )?beneficial (effect|effects|outcome|outcomes|response)\b"
-    r"|\b(activity|efficacy|response) signal (had been |has been |was |were )?(observed|seen|detected|identified)",
+    r"|\b(activity|efficacy|response) signal (had been |has been |was |were )?(observed|seen|detected|identified)"
+    r"|(identified|achieved|reached|observed|demonstrated|showed|shown|found)[^.;]{0,20}\bclinically meaningful\b[^.;]{0,40}\b(reduction|improvement|benefit|effect|response|change)"
+    r"|\b(study|trial|primary) (goal|aim|objective)s? (was |were |has been |had been )?(reached|achieved|met|attained)|\(study goal\)",
     re.I,
 )
 # A success phrase is not read as success when a negation sits just before it in the same clause.
@@ -94,11 +96,18 @@ def success_statement(text: str) -> str | None:
 
 # ----- failure or harm (fixes 2 and 3) -----
 # Phrases that mention safety or efficacy only to rule them out are removed before looking.
+_HARM_WORD = r"(safety|tolerability|toxicity|toxicities|dose[- ]limiting toxicit\w*|adverse (events?|reactions?|effects?)|side[- ]effects?|SAEs?)"
 _RULED_OUT = re.compile(
-    # "no safety concerns", "without new safety findings", "no safety or efficacy signals"
-    r"\b(no|without|absence of|nor|neither)\s+(new |relevant |significant |major |unexpected |serious |any )?"
-    r"(safety|tolerability|toxicity)( (or|and|nor) (safety|efficacy|tolerability|toxicity))?"
-    r"( (concerns?|issues?|signals?|findings?|problems?|risks?|events?|reasons?))?"
+    # "no safety concerns", "no evidence of safety concerns", "No dose-limiting toxicity was observed",
+    # "had no concerns with safety", "no safety or efficacy signals"
+    r"\b(no|without|absence of|nor|neither|not any)\s+([\w-]+\s+){0,3}?" + _HARM_WORD +
+    r"( (or|and|nor|&) (safety|efficacy|tolerability|toxicity|integrity))?"
+    r"((\s+(?!(and|or|but|no|nor)\b)[\w-]+){0,2}\s+(concerns?|issues?|signals?|findings?|problems?|risks?|events?|reasons?|observed|seen|identified|noted|reported|occurred))?"
+    # "did not demonstrate any safety concerns"
+    r"|\b(did|does|do|has|have|had) not (show|demonstrate|reveal|raise|identify|indicate|find|detect)\s+(any )?(new |unexpected |significant )?" + _HARM_WORD + r"(\s+(concerns?|issues?|signals?|problems?|findings?))?"
+    # "was not terminated for safety reasons", "not stopped due to safety concerns", "not due to patient safety"
+    r"|\bnot\b(\s+[\w-]+){0,3}?\s+(due to|for|because of|related to|based on|driven by|linked to|a result of|attributable to|associated with)\s+([\w-]+\s+){0,2}" + _HARM_WORD +
+    r"\b(?:(?!\b(but|because|due to|since|rather|instead)\b)[^.;])*"
     # "not due to safety ...", "non-safety reasons", "not related to safety concerns or lack of efficacy":
     # set aside up to the next "but", full stop or semicolon, so "not due to safety but lack of efficacy" still counts
     r"|\b(not|non)[- ]?\s*((related|due|because|based|driven|linked|attributable|connected)( to| of| on| by| with)?|for|as a result of)?"
@@ -114,6 +123,7 @@ _FAILURE = re.compile(
     r"futil\w*"
     r"|\black(ed|ing|s)? (of|in) " + _W + _EFFECT +
     r"|\b(no|without|absence of|absent) " + _W + _EFFECT +
+    r"(?!\s+(analysis|analyses|assessment|evaluation|data|review|measurements?|endpoints? (was|were) (assessed|analy[sz]ed))\b)" +
     r"|\binsufficient " + _W + r"(efficacy|effectiveness|benefit|activity|response|improvement|evidence)"
     r"|\b(discouraging|disappointing|unpromising|unsatisfactory|nonsatisfactory|non-satisfactory|suboptimal|sub-optimal|underwhelming|lackluster|lacklustre|unconvincing) "
     r"|\bnot (promising|encouraging|satisfactory|convincing|obvious|attainable|achievable|feasible to (show|demonstrate))"
@@ -125,7 +135,9 @@ _FAILURE = re.compile(
     r"|\b(patient|participant|subject)s?'? safety\b|\bsafety (of|for) (the )?(patients|participants|subjects)\b|\bfor safety reasons?\b|\bdue to safety\b|^\s*safety\s*\.?\s*$"
     r"|\b(increased|higher|excess|elevated|unexpected|greater) (\w+ ){0,2}(risks?|rates?|incidence|numbers?|frequency|occurrence|mortality|deaths?|events?)\b"
     r"|\b(convulsions?|seizures?|GVHD|graft[- ]versus[- ]host|passed away|hospitali[sz]ations?|arrhythmi\w*|tachycardia|QTc?|cancer events|tumou?r (growth|progression))\b"
-    r"|\bpoorly tol\w*"
+    r"|\bpoorly tol\w*|\bnot (well )?tolerat\w*|\b(intolerable|untolerable|not tolerable)\b"
+    r"|\b(low|small|limited|poor) (probability|likelihood|chance) (that|of)\b"
+    r"|\b(did|does|do) not (believe|expect|anticipate|think)\b[^.;]{0,60}\b(would|could|will|can) (be met|be reached|be achieved|succeed|meet|reach|show)"
     r"|\black(ed|ing|s)? (of |in )?(sufficient |adequate |clinical |significant |meaningful |statistical |substantive |robust |convincing |any |demonstrable |proven |expected |anticipated |a |an )*"
     r"(efficacy|benefit|effect|effects|effectiveness|response|responses|activity|improvement|advantage|signal|difference|superiority)"
     r"|\bno (clinical(ly)? |statistical(ly)? |significant |additional |survival |meaningful |apparent |substantive |further |relevant |clear |obvious |measurable |detectable |sufficient |therapeutic |treatment |positive |real |overall |objective |convincing |evidence of |signs? of |indication of )*"
@@ -200,6 +212,8 @@ _OUTSIDE = re.compile(
     r"|(?-i:\b[A-Z][A-Za-z]*\d*-[A-Z0-9-]*\d[A-Z0-9-]*\b)[^.;]{0,25}\b(study|trial)\b"
     r"|\bNCT ?\d{8}\b|\b(core|main|extension|feeder|lead-?in|base) (study|trial)\b"
     r"|\b(in|from|of|with) (?-i:[A-Z][A-Z0-9]*-[A-Z0-9-]*\d[A-Z0-9-]*)\b"
+    r"|\b(results?|outcomes?|data|findings?|failure) (of|from) (the )?(?-i:[A-Z][A-Z0-9-]*\d[A-Z0-9-]*)\b"
+    r"|(?-i:\b[A-Z][A-Z0-9-]{3,}\b) (trial|study)('s)? (results?|data|findings?|outcomes?)\b"
     r"|\b(first|second|third|other|another|earlier|previous|initial|parallel|ongoing) phase (i{1,3}|iv|[1-4][ab]?)\b"
     r"|\b(development )?program(me)?s? (was |were |has been |had been )?(terminated|discontinued|stopped|halted|ended|closed)"
     r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"

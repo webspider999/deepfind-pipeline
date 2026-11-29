@@ -522,3 +522,46 @@ def test_fullrun_fix2_harm_in_the_control_arm_is_held():
 def test_fullrun_fix2_futility_of_enrolment_is_about_recruiting():
     r, w = why("The study was terminated early due to futility of enrolment and not for safety reasons.")  # NCT03221842
     assert r is None and w == mapper.HOLD_TOO_FEW
+
+
+@pytest.mark.parametrize("text", [
+    "Early termination not due to patient safety",                                               # NCT03603964
+    "Study was terminated early by Heron, and was not terminated for safety reasons.",           # NCT04470622
+    "The study was not stopped due to safety reasons",                                           # NCT05626751
+    "Unanticipated and extremely high screen failure rate. There was no evidence of safety concerns in the study.",  # NCT05027867
+    "No dose-limiting toxicity was observed. The sponsor concluded the study after 3 subjects at the higher dose level.",  # NCT00726687
+    "Slow recruitment limited feasibility. No interim efficacy analysis was performed.",           # NCT02976766 (shape)
+])
+def test_fullrun_more_denials_are_not_failures(text):
+    r, w = why(text)
+    assert r is None and w.startswith(mapper.HOLD), text
+    assert w != mapper.HOLD_SUCCESS
+
+
+@pytest.mark.parametrize("text", [
+    "The study was terminated early as the combination was deemed to be not tolerable, hence no efficacy analysis was conducted.",  # NCT01133990
+    "The interim analysis showed a low probability that the study would meet the primary endpoint. The interim analysis did not demonstrate any safety concerns.",  # NCT02006069
+    "No efficacy (interim.analysis)",                                                            # NCT01103583
+    "No signal of significant toxicity and no signal of activity in the population of the study",  # NCT06162351
+    "Based interim analysis results, Data Monitoring Committee did not believe the primary efficacy endpoint would be met. No patient safety concerns.",  # NCT02964325
+    "Because of the low probability of achieving the primary endpoint.",                         # NCT00102791
+])
+def test_fullrun_more_failures_still_count(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
+
+
+def test_fullrun_clinically_meaningful_goal_is_success():
+    t = ("Study was terminated early having identified clinically meaningful magnitude of proteinuria reduction due to "
+         "cemdisiran (study goal).")                                                            # NCT03841448
+    r, w = why(t)
+    assert r is None and w == mapper.HOLD_SUCCESS
+
+
+@pytest.mark.parametrize("text", [
+    "As a consequence of the results of IBM4809 which did not meet any of its efficacy endpoints.",  # NCT04049097
+    "RECOVERY Trial results - no efficacy",                                                      # NCT04345692
+])
+def test_fullrun_named_other_trials_are_outside(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_OUTSIDE, text
