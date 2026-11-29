@@ -439,6 +439,18 @@ def test_fullrun_fix8_conditions_that_are_arms_or_controls():
     assert "Placebo" in r["tested_on"]["description"]                                            # the registry's list, as listed
     r, w = m(study(protocolSection__conditionsModule={"conditions": ["Motor Vehicle Injury"]}))
     assert w is None and "Motor Vehicle Injury" in r["claim"]                                    # "vehicle" here is not a control
+    # Arms are often labelled by condition: that does not make the condition an arm (regression found in the 0.3 run).
+    by_cond = {"armGroups": [{"label": "Breast Cancer", "type": "EXPERIMENTAL"}, {"label": "Placebo Comparator: Placebo", "type": "PLACEBO_COMPARATOR"}],
+               "interventions": [{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["Breast Cancer"]},
+                                 {"type": "DRUG", "name": "Placebo", "armGroupLabels": ["Placebo Comparator: Placebo"]}]}
+    r, w = m(study(protocolSection__armsInterventionsModule=by_cond, protocolSection__conditionsModule={"conditions": ["Breast Cancer"]}))
+    assert w is None and r["claim"].startswith("In Breast Cancer, Testdrug-A meets")
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Active Crohn's Disease"]}))
+    assert w is None and "Active Crohn's Disease" in r["claim"]                                  # "Active" alone is not an arm
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Test Condition", "Testdrug-A"]}))
+    assert w is None and r["claim"].startswith("In Test Condition, Testdrug-A meets")              # the intervention is not a condition
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Testdrug-A HCl 50 MG Oral Tablet", "Placebo"]}))
+    assert r is None and w.startswith("no condition named")                                      # NCT06140420's shape
 
 
 def test_fullrun_fix9_every_skipped_and_held_trial_is_listed(tmp_path):

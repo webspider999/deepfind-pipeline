@@ -97,9 +97,12 @@ YES_CATEGORIES = {"Negative", "Safety and Side Effects"}
 # Fix 8 (full run): entries in the registry's conditions field that are really arms, controls or design words.
 NOT_A_CONDITION = re.compile(
     r"\b(placebo|sham)\b|^(double|single|triple|quadruple)[- ]blind\b|\b(double|single)[- ]blind (design|study|trial)\b"
-    r"|^(randomi[sz]ed|controlled|crossover|open[- ]label|parallel)( (design|study|trial|controlled))?$|-controlled$",
+    r"|^(randomi[sz]ed|controlled|crossover|open[- ]label|parallel)( (design|study|trial|controlled))?$|-controlled$"
+    r"|\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|ml|iu|mg/kg|mg/m2)\b",  # a dose is a product, not a condition
     re.I,
 )
+# Arm labels that name an arm as a control or as the active one, rather than by the people in it.
+ARM_WORDS = re.compile(r"(active|experimental|control|sham|placebo|intervention|treatment|usual care|standard care)\b", re.I)
 # Fix 5: conditions that mean healthy volunteers.
 HEALTHY = re.compile(r"(?i)healthy( (volunteers?|subjects?|participants?|adults?|individuals?|people|controls?))?")
 
@@ -194,18 +197,28 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
 
 
 def _conditions(ps: dict) -> tuple[list[str], list[str]]:
-    """Fix 8 (full run): (conditions, left out). Entries that name an arm or an intervention, or are
-    controls or design words, are not conditions; NCT06140420 lists "Placebo" as a condition."""
+    """Fix 8 (full run): (conditions, left out). Left out: placebo, sham and design words (NCT03237754 lists
+    "Double-blind Design"); entries naming an intervention (NCT06140420 lists "Placebo" and the drug); entries
+    naming a control arm, or an arm labelled as active or experimental ("Active tDCS" beside "Sham tDCS",
+    NCT03647943). An arm label alone does not disqualify a condition: many trials label arms by condition."""
     aim = ps.get("armsInterventionsModule") or {}
-    arm_names = {(a.get("label") or "").strip().lower() for a in (aim.get("armGroups") or [])}
-    arm_names |= {(signals.clean(i.get("name")) or "").strip().lower() for i in (aim.get("interventions") or [])}
-    arm_names.discard("")
+    intervention_names = {(signals.clean(i.get("name")) or "").strip().lower() for i in (aim.get("interventions") or [])}
+    control_arms = set()
+    for a in aim.get("armGroups") or []:
+        label = (a.get("label") or "").strip().lower()
+        bare = re.sub(r"^[\w ]{2,30}:\s*", "", label)  # "placebo comparator: placebo" -> "placebo"
+        if a.get("type") in COMPARATOR_ARMS or ARM_WORDS.match(bare):
+            control_arms |= {label, bare}
+    raw = [signals.clean(c).strip() for c in (_get(ps, "conditionsModule", "conditions") or [])]
+    raw = [c for c in raw if c]
+    shams = {m.group(2).lower() for c in raw for m in [re.match(r"(?i)(sham|placebo)\s+(.+)", c)] if m}
     keep, dropped = [], []
-    for c in _get(ps, "conditionsModule", "conditions") or []:
-        c = signals.clean(c).strip()
-        if not c:
-            continue
-        (dropped if NOT_A_CONDITION.search(c) or c.lower() in arm_names else keep).append(c)
+    for c in raw:
+        low = c.lower()
+        active = re.match(r"(?i)active\s+(.+)", c)
+        out = (NOT_A_CONDITION.search(c) or low in intervention_names or low in control_arms
+               or (active and active.group(1).lower() in shams))
+        (dropped if out else keep).append(c)
     return keep, dropped
 
 
@@ -271,7 +284,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     conditions, not_conditions = _conditions(ps)
     if not conditions:
         return None, ("no condition named" if not not_conditions
-                      else Reason("no condition named (the conditions field lists only arms, controls or design words)",
+                      else Reason("no condition named (the conditions field lists only controls, interventions or design words)",
                                   "; ".join(not_conditions)))
     if not labels:
         return None, "classifier gave no confident stop reason"
