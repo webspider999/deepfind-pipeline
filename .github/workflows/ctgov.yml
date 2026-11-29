@@ -1,10 +1,13 @@
 name: ctgov
 # Mapper 1: fetch terminated and withdrawn trials from ClinicalTrials.gov, classify their
-# stop reasons with the Open Targets model, map them onto the record format, validate
-# every record, and commit the result to data/ctgov on this branch.
-# Runs on a push to a branch named run/ctgov-* (the branch's last part sets the limit:
-# run/ctgov-500 fetches 500 trials, run/ctgov-all fetches every one; anything after a
-# further dash is a run label, e.g. run/ctgov-500-r2), or by hand.
+# stop reasons with the Open Targets model, map them onto the record format and validate
+# every record.
+# The output is NOT committed to this public repo: unreviewed records must not be readable
+# by crawlers or models (Web, 29 Nov 2026). It is kept as a workflow artifact for one day,
+# fetched for review, then deleted.
+# Runs by hand (workflow_dispatch, input: limit) or on a push to a branch named run/ctgov-*
+# (the branch's last part sets the limit: run/ctgov-500 fetches 500 trials, run/ctgov-all
+# every one; anything after a further dash is a run label, e.g. run/ctgov-500-r2).
 on:
   push:
     branches: ["run/ctgov-*"]
@@ -13,8 +16,12 @@ on:
       limit:
         description: "How many trials to fetch (0 = all)"
         default: "500"
+      fetch_only:
+        description: "Only fetch, and keep the registry entries for local mapping (no classify, no map)"
+        type: boolean
+        default: false
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: ctgov-${{ github.ref }}
   cancel-in-progress: false
@@ -45,11 +52,26 @@ jobs:
           echo "limit=$L" >> "$GITHUB_OUTPUT"
       - name: Fetch
         run: python -m ctgov.fetch --out work/studies.jsonl --limit ${{ steps.lim.outputs.limit }}
+      - name: Keep the registry entries (one day; public registry data, no DeepFind records)
+        if: ${{ github.event.inputs.fetch_only == 'true' }}
+        run: gzip -k work/studies.jsonl
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.fetch_only == 'true' }}
+        with:
+          name: ctgov-studies-${{ github.run_id }}
+          path: |
+            work/studies.jsonl.gz
+            work/studies.meta.json
+          retention-days: 1
+          compression-level: 0
       - name: Classify stop reasons
+        if: ${{ github.event.inputs.fetch_only != 'true' }}
         run: python -m ctgov.classify --studies work/studies.jsonl --out work/labels.jsonl
       - name: Map and validate
+        if: ${{ github.event.inputs.fetch_only != 'true' }}
         run: python -m ctgov.run --studies work/studies.jsonl --labels work/labels.jsonl --out data/ctgov
       - name: Keep a few raw registry entries as test fixtures
+        if: ${{ github.event.inputs.fetch_only != 'true' }}
         run: |
           mkdir -p data/ctgov/registry-samples
           python - <<'EOF'
@@ -61,10 +83,11 @@ jobs:
           EOF
           cp work/labels.model.json data/ctgov/classifier.json
           cp work/studies.meta.json data/ctgov/fetch.json
-      - name: Commit the result to this branch
-        run: |
-          git config user.name "deepfind-pipeline"
-          git config user.email "actions@users.noreply.github.com"
-          git add data/ctgov
-          git commit -m "ctgov run: limit ${{ steps.lim.outputs.limit }}" || echo "nothing to commit"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Keep the output for review (one day, never committed)
+        if: ${{ github.event.inputs.fetch_only != 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctgov-run-${{ github.run_id }}
+          path: data/ctgov
+          retention-days: 1
+          if-no-files-found: error
