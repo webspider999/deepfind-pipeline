@@ -224,6 +224,23 @@ def _conditions(ps: dict) -> tuple[list[str], list[str]]:
     return keep, dropped
 
 
+def _named_control_group(ps: dict, why: str) -> str | None:
+    """The stop reason places harm or failure in a group named after this trial's comparator, e.g.
+    "higher rate of acute rejection in the Cyclosporin A group" when Cyclosporin A is the comparator."""
+    aim = ps.get("armsInterventionsModule") or {}
+    arm_type = {a.get("label"): a.get("type") for a in (aim.get("armGroups") or []) if a.get("label")}
+    names = set()
+    for i in aim.get("interventions") or []:
+        types = {arm_type.get(l) for l in (i.get("armGroupLabels") or [])}
+        if types and types <= COMPARATOR_ARMS:
+            names.add((signals.clean(i.get("name")) or "").strip())
+    names |= {re.sub(r"^[\w ]{2,30}:\s*", "", l).strip() for l, t in arm_type.items() if t in COMPARATOR_ARMS}
+    for n in sorted(names, key=len, reverse=True):
+        if len(n) >= 4 and re.search(r"\bin (the )?" + re.escape(n) + r"( \w+){0,2} (group|arm|cohort)s?\b", why, re.I):
+            return f"in the {n} group"
+    return None
+
+
 def _yes_score(cats: list[str], scores: dict | None) -> float | None:
     """The classifier's score behind the categories that make a record count against its claim."""
     if not scores:
@@ -310,7 +327,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         outside = signals.outside_evidence(why)
         if outside:  # fix 4 (full run), until the Day 7 review decides
             return None, Reason(HOLD_OUTSIDE, outside)
-        in_control = signals.control_arm(why)
+        in_control = signals.control_arm(why) or _named_control_group(ps, why)
         if in_control:  # fix 2 (full run): NCT04402580 "high rate of relapse in the active comparator arm"
             return None, Reason(HOLD_CONTROL_ARM, in_control)
         failure = signals.failure_statement(why)

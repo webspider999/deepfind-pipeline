@@ -58,6 +58,9 @@ _SUCCESS = re.compile(
     r"|\bearly success\b"
     r"|\b(significant(ly)? )?beneficial (effect|effects|outcome|outcomes|response)\b"
     r"|\b(activity|efficacy|response) signal (had been |has been |was |were )?(observed|seen|detected|identified)"
+    r"|\bnon-?inferiority( (criterion|criteria|margin|boundary|hypothesis|end ?point|objective|goal))? (was |were |has been |had been )?(met|reached|demonstrated|established|shown|achieved|confirmed|proven)"
+    r"|\b(confidence interval|CI)[^.;]{0,15}\bfor non-?inferiority (was |were )?(met|reached|achieved)"
+    r"|\b(demonstrated|established|showed|shown|confirmed|proved|met) (the )?non-?inferiority"
     r"|(identified|achieved|reached|observed|demonstrated|showed|shown|found)[^.;]{0,20}\bclinically meaningful\b[^.;]{0,40}\b(reduction|improvement|benefit|effect|response|change)"
     r"|\b(study|trial|primary) (goal|aim|objective)s? (was |were |has been |had been )?(reached|achieved|met|attained)|\(study goal\)",
     re.I,
@@ -74,7 +77,7 @@ _NEGATED_BEFORE = re.compile(
 _NEGATED_AFTER = re.compile(
     r"^[^.;:]{0,25}\b(not|was not|were not|could not|did not|futility|unlikely|less than|below|lower than)\b"
     r"|^[^.;:]{0,60}\bin favou?r of (the )?(control|placebo|comparator|standard|usual|sham|reference)", re.I)
-_NEGATION_INSIDE = re.compile(r"\b(no|not|non|never|without|lack|failed|futil\w*|unlikely|insufficient|limited)\b", re.I)
+_NEGATION_INSIDE = re.compile(r"\b(no|not|non(?!-?inferior)|never|without|lack|failed|futil\w*|unlikely|insufficient|limited)\b", re.I)
 
 
 def _unnegated(pattern: re.Pattern, text: str) -> list[str]:
@@ -156,7 +159,7 @@ _FAILURE = re.compile(
     r"(clinical |therapeutic |treatment |anti-?tumou?r |preliminary |interim )?(efficacy|benefit|activity|response|responses|effect|results?|outcomes?|findings?|data|trend|signal)"
     r"|\b(ineffective|inefficac\w*|non-?efficac\w*|ineffectiveness)\b"
     r"|\bnegative (study|trial|results?|outcomes?|findings?|data|trend|interim)"
-    r"|\b(inferior|inferiority|worse|worsening|detrimental)\b"
+    r"|(?<!non-)(?<!non)(?<!non )\b(inferior|inferiority)\b|\bnot non-?inferior|\b(worse|worsening|detrimental)\b"
     r"|in favou?r of (the )?(control|placebo|comparator|standard|usual|sham)"
     r"|\b(toxicit\w*|toxic|hepatotox\w*|cardiotox\w*|nephrotox\w*|neurotox\w*)\b"
     r"|\b(adverse|serious) (events?|reactions?|effects?|outcomes?)\b|\b(SAEs?|AEs?|SUSARs?)\b"
@@ -169,7 +172,7 @@ _FAILURE = re.compile(
     r"|\b(risk[- /]benefit|benefit[- /]risk) (profile |ratio |balance )?(was |is )?(not|no longer) (favou?rable|acceptable|positive|sufficient)"
     r"|\b(increased|higher|excess|elevated|unexpected) (rate|incidence|number|risk|frequency|occurrence)s? of\b"
     r"|\b(complications?|infections?|bleeding|haemorrhage|hemorrhage|thrombo\w*|embol\w*|rejection|relapses?|progression)\b"
-    r"|\b(halting|stopping) (rules?|criteri\w*)\b[^.;]{0,30}\b(met|reached|triggered)"
+    r"|\b(halting|stopping) (rules?|criteri\w*) \((safety|toxicity)\)|\b(safety|toxicity|tolerability) (halting |stopping )(rules?|criteri\w*)"
     r"|too (small|low|few responses)|did not respond|non-?respon\w*|\bno (objective |partial |complete )?respon",
     re.I,
 )
@@ -231,6 +234,9 @@ _OUTSIDE = re.compile(
     r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"
     r"|\bclinical development (of |for )?(\S+ ){0,5}(was |has been |had been )?(stopped|discontinued|terminated|halted|ended)"
     r"|\bclinical hold\b"
+    r"|\bclass of (drugs?|agents?|compounds?|medications?|medicines?)\b|\bdrug class\b|\b\w+ class (effect|of drug)"
+    r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|independent|associated) (?-i:[A-Z][A-Z0-9-]{3,}) (studies|study|trials?)\b"
+    r"|\b(results?|outcomes?|data|findings?) (of|from) (the )?(?-i:\d+[A-Z]+\d+)\b"
     r"|\b(previously|elsewhere|externally) (reported|published|observed|seen)\b"
     r"|\b(published|external|new) (data|literature|evidence|information|results)\b"
     r"|\bclass effect\b|\b(FDA|EMA|MHRA|regulatory) (warning|alert|safety communication|communication)\b"
@@ -244,14 +250,16 @@ _FEW_EVENTS = re.compile(
     r"\b(low|lower|reduced|insufficient)( than (expected|anticipated|planned|projected|predicted))? (\w+ ){0,3}(incidence|event rates?|events|number of events)"
     r"|\b(incidence|event rates?|events)( \w+){0,4} (was |were |is )?(lower|fewer|less) than (expected|anticipated|planned|projected|predicted)"
     r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b"
-    r"|\b(increased|larger|bigger|greater) sample size( \w+){0,3} (required|needed|necessary)\b",
+    r"|\b(increased|larger|bigger|greater) sample size( \w+){0,3} (required|needed|necessary)\b"
+    r"|\b(lack of|few|too few|low number of|insufficient number of|small number of) (\w+ ){0,2}events\b",
     re.I,
 )
 _FEW_PEOPLE = re.compile(
     r"\b(low|lower|slow|slower|poor|insufficient|inadequate)( than (expected|anticipated|planned|projected))? (\w+ ){0,2}(accrual|enrol+ment|recruitment)",
     re.I,
 )
-_FUTILE_RECRUITING = re.compile(r"\bfutil\w* (of|in|for) (the )?(\w+ )?(enrol\w*|recruit\w*|accrual|feasibility)", re.I)
+_FUTILE_RECRUITING = re.compile(
+    r"\bfutil\w* (of|in|for) (the )?(\w+ )?(enrol\w*|recruit\w*|accrual|feasibility)|\b(enrol\w*|recruit\w*|accrual) futil\w*", re.I)
 
 
 def too_few(text: str, failure: str | None) -> str | None:

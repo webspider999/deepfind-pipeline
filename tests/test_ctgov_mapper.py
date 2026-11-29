@@ -596,3 +596,48 @@ def test_fullrun_programme_and_independent_study_are_outside(text):
 def test_fullrun_larger_sample_needed_is_too_few():
     r, w = why("interim analysis revealed no significant difference between study groups & increased sample size required to gain significance")  # NCT02518971
     assert r is None and w == mapper.HOLD_TOO_FEW
+
+
+@pytest.mark.parametrize("text", [
+    "Pre-specified non-inferiority criterion met at interim analysis.",                          # NCT03796650
+    "The 95% confidence interval for non-inferiority was met before planned enrollment was reached.",  # NCT06369077
+])
+def test_fullrun_non_inferiority_met_is_success(text):
+    r, w = why(text)
+    assert r is None and w == mapper.HOLD_SUCCESS, text
+
+
+@pytest.mark.parametrize("text", [
+    "primary efficacy analysis at Week 24 did not demonstrate non-inferiority of raltegravir versus lopinavir",  # NCT00443703
+    "Interim results showed that the HATCP material was not non-inferior to the AUTO graft.",    # NCT01770574
+])
+def test_fullrun_non_inferiority_not_shown_is_a_failure(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("Study stopped since it was considered that one of the pre-defined stopping criterion was met.", "HOLD_NO_FAILURE"),  # NCT01016951
+    ("The stopping rule was met and hence the study was closed", "HOLD_NO_FAILURE"),                # NCT01135329
+    ("Phase 2 completed normally, Phase 3 terminated for futility due to lack of aggravation events.", "HOLD_TOO_FEW"),  # NCT04417257
+    ("Enrollment futility", "HOLD_TOO_FEW"),                                                        # NCT01715012
+    ("Safety concerns with the COX-2 specific inhibitor class of drug.", "HOLD_OUTSIDE"),            # NCT00904605
+    ("LTS15823 was stopped after protocol specified interim analysis for futility of the parent EFC15392 study", "HOLD_OUTSIDE"),  # NCT04705051
+])
+def test_fullrun_acceptance_round_three(text, reason):
+    r, w = why(text, labels=["Negative", "Safety and Side Effects"])
+    assert r is None and w == getattr(mapper, reason), text
+
+
+def test_fullrun_harm_in_the_comparators_group_is_held():
+    arms_ = {"armGroups": [{"label": "Testdrug-A", "type": "EXPERIMENTAL"}, {"label": "Standard", "type": "ACTIVE_COMPARATOR"}],
+             "interventions": [{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["Testdrug-A"]},
+                               {"type": "DRUG", "name": "Cyclosporin A", "armGroupLabels": ["Standard"]}]}
+    r, w = m(study(protocolSection__armsInterventionsModule=arms_,
+                   protocolSection__statusModule__whyStopped="Terminated: higher rate of acute rejection in the Cyclosporin A group"),  # NCT01002339
+             labels=["Safety and Side Effects"])
+    assert r is None and w == mapper.HOLD_CONTROL_ARM and w.detail == "in the Cyclosporin A group"
+    r, w = m(study(protocolSection__armsInterventionsModule=arms_,
+                   protocolSection__statusModule__whyStopped="higher rate of acute rejection in the Testdrug-A group"),
+             labels=["Safety and Side Effects"])
+    assert w is None and r["counts_against_claim"] == "yes"                                       # harm in the treatment's own group still counts
