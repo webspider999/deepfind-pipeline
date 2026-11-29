@@ -88,6 +88,7 @@ HOLD_WITHDRAWN = f"{HOLD}: withdrawn before enrolling, yet classed as negative o
 HOLD_NOBODY = f"{HOLD}: terminated with nobody enrolled, yet classed as negative or safety"
 HOLD_OUTSIDE = f"{HOLD}: the stop reason rests on evidence from outside this trial"
 HOLD_TOO_FEW = f"{HOLD}: the failure may come from too few events or participants, not the treatment"
+HOLD_CONTROL_ARM = f"{HOLD}: the stop reason puts the failure or harm in the control arm"
 HOLD_LOW_SCORE = f"{HOLD}: the classifier is not sure enough to count it against the claim"
 HOLD_NO_FAILURE = f"{HOLD}: the stop reason does not say the treatment failed or caused harm"
 # Fix 3 (full run): below this score the classifier's Negative or Safety is not trusted. In the full run,
@@ -308,6 +309,9 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         outside = signals.outside_evidence(why)
         if outside:  # fix 4 (full run), until the Day 7 review decides
             return None, Reason(HOLD_OUTSIDE, outside)
+        in_control = signals.control_arm(why)
+        if in_control:  # fix 2 (full run): NCT04402580 "high rate of relapse in the active comparator arm"
+            return None, Reason(HOLD_CONTROL_ARM, in_control)
         failure = signals.failure_statement(why)
         few = signals.too_few(why, failure)
         if few:

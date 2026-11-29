@@ -486,3 +486,39 @@ def test_fullrun_summary_always_fits():
                    protocolSection__designModule__phases=["EARLY_PHASE1", "PHASE1"]),
              labels=["Insufficient Enrolment", "Business or Administrative", "Logistics or Resources", "Study Staff Moved"])
     assert w is None and len(r["summary"]) <= 300
+
+
+@pytest.mark.parametrize("text", [
+    "Terminated for non-safety reasons.",                                                        # NCT03466216
+    "Terminated for non-safety reasons when Sponsor felt that sufficient long-term safety data was obtained.",  # NCT01349673
+    "Not related to safety concerns or lack of efficacy",                                        # NCT04190628
+    "The early termination is not related to safety/toxicity but to initiate new Phase III with biomarker",  # NCT01444118
+    "Following a serious adverse event that is unrelated to the study product, the sponsor paused the study",
+])
+def test_fullrun_fix2_denied_safety_or_efficacy_is_not_a_failure(text):
+    r, w = why(text, labels=["Safety and Side Effects"])
+    assert r is None and w == mapper.HOLD_NO_FAILURE, text
+
+
+@pytest.mark.parametrize("text", [
+    "Not due to safety but due to a lack of efficacy at the 5 mg azeliragon dose.",              # NCT02080364
+    "This study was terminated due to lack of clinical activity and not due to safety reasons.",  # NCT02296476
+    "Terminated not based on safety concerns, but due to insufficient efficacy.",                # NCT01198002
+    "The study has been terminated due to Non-Safety reasons because of lack of efficacy in the short-term acute phase.",  # NCT04947579
+    "Risk of death at 3 months higher in Albumin group than in control group",                   # NCT01359813: harm in the treatment arm
+])
+def test_fullrun_fix2_failure_stated_beside_a_denied_safety_still_counts(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
+
+
+def test_fullrun_fix2_harm_in_the_control_arm_is_held():
+    for text in ["due to unexpectedly high rate of relapse in the active comparator arm.",       # NCT04402580
+                 "too many side effect in the control arm (DMSO)"]:                              # NCT04268810
+        r, w = why(text, labels=["Negative", "Safety and Side Effects"])
+        assert r is None and w == mapper.HOLD_CONTROL_ARM, text
+
+
+def test_fullrun_fix2_futility_of_enrolment_is_about_recruiting():
+    r, w = why("The study was terminated early due to futility of enrolment and not for safety reasons.")  # NCT03221842
+    assert r is None and w == mapper.HOLD_TOO_FEW

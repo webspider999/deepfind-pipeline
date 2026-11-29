@@ -8,6 +8,8 @@ They only ever hold a trial for a person; they never make a record count against
   success_statement(text)   the text says the treatment worked or the endpoint was met
   failure_statement(text)   the text says the treatment failed, or caused harm
   outside_evidence(text)    the text rests on evidence from outside this trial
+  control_arm(text)         the text puts the failure or harm in the control arm
+  too_few(text, failure)    the failure may come from too few events or participants
   clean(text)               the registry's markdown and HTML escapes removed
 """
 from __future__ import annotations
@@ -93,10 +95,17 @@ def success_statement(text: str) -> str | None:
 # ----- failure or harm (fixes 2 and 3) -----
 # Phrases that mention safety or efficacy only to rule them out are removed before looking.
 _RULED_OUT = re.compile(
-    r"\b(no|not|without|unrelated to|not related to|not due to|not because of|not based on|not for|"
-    r"not driven by|nor|neither|no new|no relevant|no significant)\b[^.;]{0,25}?"
-    r"\b(safety|efficacy|tolerability|toxicity|adverse|side effects?)\b"
-    r"( (or|and|nor) (safety|efficacy|tolerability|toxicity))?( (concerns?|issues?|signals?|findings?|reasons?|problems?|events?|data))?",
+    # "no safety concerns", "without new safety findings", "no safety or efficacy signals"
+    r"\b(no|without|absence of|nor|neither)\s+(new |relevant |significant |major |unexpected |serious |any )?"
+    r"(safety|tolerability|toxicity)( (or|and|nor) (safety|efficacy|tolerability|toxicity))?"
+    r"( (concerns?|issues?|signals?|findings?|problems?|risks?|events?|reasons?))?"
+    # "not due to safety ...", "non-safety reasons", "not related to safety concerns or lack of efficacy":
+    # set aside up to the next "but", full stop or semicolon, so "not due to safety but lack of efficacy" still counts
+    r"|\b(not|non)[- ]?\s*((related|due|because|based|driven|linked|attributable|connected)( to| of| on| by| with)?|for|as a result of)?"
+    r"\s*(any |the |new |a |an )?(safety|toxicity|tolerability|efficacy)\b(?:(?!\b(but|because|due to|since|rather|instead)\b)[^.;])*"
+    r"|\bunrelated to\s+(\w+ ){0,2}(safety|efficacy|toxicity)\b(?:(?!\b(but|because|due to|since|rather|instead)\b)[^.;])*"
+    # "a serious adverse event that is unrelated to the study drug"
+    r"|\b(serious )?(adverse (events?|reactions?)|SAEs?|AEs?)\b[^.;]{0,40}\b(unrelated|not related|not attributable|not considered related)\b[^.;]*",
     re.I,
 )
 _W = r"(?:[\w-]+ ){0,3}"  # up to three words in between, e.g. "lack of improved clinical efficacy"
@@ -166,6 +175,19 @@ def failure_statement(text: str) -> str | None:
     return m.group(0) if m else None
 
 
+# ----- harm or failure reported in the control arm, not the treatment arm (fix 2) -----
+_CONTROL_ARM = re.compile(
+    r"(?<!than )(?<!versus )(?<!vs\. )(?<!vs )\bin (the )?(active |placebo |standard |usual[- ]care |sham |reference )?(comparator|control|placebo|standard[- ]of[- ]care|SOC|reference|usual[- ]care) (arm|group|cohort)s?\b",
+    re.I,
+)
+
+
+def control_arm(text: str) -> str | None:
+    """The phrase placing the failure or harm in the control arm, or None."""
+    m = _CONTROL_ARM.search(text or "")
+    return m.group(0) if m else None
+
+
 # ----- evidence from outside this trial (fix 4) -----
 _OUTSIDE = re.compile(
     r"\b(pre-?clinical|non-?clinical|animal|animals|monkeys?|primates?|non-?human|rats?|mice|mouse|"
@@ -202,6 +224,7 @@ _FEW_PEOPLE = re.compile(
     r"\b(low|lower|slow|slower|poor|insufficient|inadequate)( than (expected|anticipated|planned|projected))? (\w+ ){0,2}(accrual|enrol+ment|recruitment)",
     re.I,
 )
+_FUTILE_RECRUITING = re.compile(r"\bfutil\w* (of|in|for) (the )?(\w+ )?(enrol\w*|recruit\w*|accrual|feasibility)", re.I)
 
 
 def too_few(text: str, failure: str | None) -> str | None:
@@ -211,6 +234,9 @@ def too_few(text: str, failure: str | None) -> str | None:
     is futility alone, since "lack of efficacy and slow accrual" still says the treatment did not work."""
     m = _FEW_EVENTS.search(text or "")
     if m:
+        return m.group(0)
+    m = _FUTILE_RECRUITING.search(text or "")
+    if m:  # "futility of enrolment" is about recruiting, not the treatment
         return m.group(0)
     m = _FEW_PEOPLE.search(text or "")
     if m and (failure is None or failure.lower().startswith("futil")):
