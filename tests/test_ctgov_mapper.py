@@ -282,3 +282,12 @@ def test_fix7_draft_id_is_stable_and_from_the_nct_number():
     a, _ = m(study(protocolSection__identificationModule={"nctId": "NCT01739348"}))
     b, _ = m(study(protocolSection__identificationModule={"nctId": "NCT01739348"}))
     assert a["id"] == b["id"] == nrr.id_make(9_001_739_348) and nrr.is_draft_id(a["id"])
+
+
+def test_fix1b_control_name_filed_as_experimental_is_still_not_the_treatment():
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Score group", "ACTIVE_COMPARATOR"), ("Usual group", "EXPERIMENTAL"),
+        interventions=[{"type": "OTHER", "name": "Testscore", "armGroupLabels": ["Score group"]},
+                       {"type": "OTHER", "name": "Typical Standard of Care", "armGroupLabels": ["Usual group"]}]))
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "trial of Testscore in" in r["summary"] and "Standard of Care" not in r["summary"]

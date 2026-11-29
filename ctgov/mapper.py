@@ -145,7 +145,9 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
     if arm_type and any(i.get("armGroupLabels") for i in interventions):
         def types(i):
             return {arm_type.get(l) for l in (i.get("armGroupLabels") or []) if l in arm_type}
-        in_test = [i for i in interventions if types(i) - COMPARATOR_ARMS - {None}]
+        # Fix 1b: a control-sounding name is never the treatment, even when the registry files it under an
+        # experimental arm (NCT04093557 lists "Typical Standard of Care" as experimental).
+        in_test = [i for i in interventions if types(i) - COMPARATOR_ARMS - {None} and not CONTROL_NAME.search(i["name"])]
         only_test = [i for i in in_test if not (types(i) & COMPARATOR_ARMS)]
         if only_test:
             return only_test, "arms"
