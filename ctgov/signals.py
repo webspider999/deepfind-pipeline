@@ -96,11 +96,15 @@ def success_statement(text: str) -> str | None:
 
 # ----- failure or harm (fixes 2 and 3) -----
 # Phrases that mention safety or efficacy only to rule them out are removed before looking.
-_HARM_WORD = r"(safety|tolerability|toxicity|toxicities|dose[- ]limiting toxicit\w*|adverse (events?|reactions?|effects?)|side[- ]effects?|SAEs?)"
+_HARM_WORD = (r"(safety|tolerability|toxicity|toxicities|dose[- ]limiting toxicit\w*|DLTs?|adverse (events?|reactions?|effects?)|"
+              r"side[- ]effects?|SAEs?|AEs?|deaths?|(grade|gr\.?)\s*\d(/\d)?\s*(AEs?|adverse events?|toxicit\w*))")
+# one "no" can cover a list: "no DLTs, no related deaths, SAEs or Gr. 3/4 AEs"
+_HARM_LIST = (_HARM_WORD + r"((\s*,\s*|\s+or\s+|\s+and\s+|\s*/\s*|\s*&\s*)(no\s+)?(related\s+|serious\s+|treatment[- ]related\s+|drug[- ]related\s+)?"
+              + _HARM_WORD + r")*")
 _RULED_OUT = re.compile(
     # "no safety concerns", "no evidence of safety concerns", "No dose-limiting toxicity was observed",
     # "had no concerns with safety", "no safety or efficacy signals"
-    r"\b(no|without|absence of|nor|neither|not any)\s+([\w-]+\s+){0,3}?" + _HARM_WORD +
+    r"\b(no|without|absence of|nor|neither|not any)\s+([\w-]+\s+){0,3}?" + _HARM_LIST +
     r"( (or|and|nor|&) (safety|efficacy|tolerability|toxicity|integrity))?"
     r"((\s+(?!(and|or|but|no|nor)\b)[\w-]+){0,2}\s+(concerns?|issues?|signals?|findings?|problems?|risks?|events?|reasons?|observed|seen|identified|noted|reported|occurred))?"
     # "did not demonstrate any safety concerns"
@@ -180,6 +184,12 @@ _NOT_A_FINDING = re.compile(
 )
 
 
+def harm_denied(text: str) -> str | None:
+    """The first phrase in which the text denies harm ("no safety issues arose"), or None."""
+    m = _RULED_OUT.search(text or "")
+    return m.group(0) if m and re.search(_HARM_WORD, m.group(0), re.I) else None
+
+
 def failure_statement(text: str) -> str | None:
     """The first phrase saying the treatment failed or caused harm, or None."""
     t = _NOT_A_FINDING.sub(" ", _RULED_OUT.sub(" ", text or ""))
@@ -204,7 +214,7 @@ def control_arm(text: str) -> str | None:
 _OUTSIDE = re.compile(
     r"\b(pre-?clinical|non-?clinical|animal|animals|monkeys?|primates?|non-?human|rats?|mice|mouse|"
     r"dogs?|rodents?|in vitro|toxicology (study|studies|findings?|data))\b"
-    r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|ongoing|confirmatory|different) "
+    r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|ongoing|confirmatory|different|independent|associated) "
     r"(phase \w+ )?(studies|study|trials?|programs?|programmes?|cohorts?)\b"
     r"|\bphase (i{1,3}|iv|[1-4][ab]?)(/(i{1,3}|[1-4]))? (study|trial)\b(?!\s*(was |has been |is )?(halted|terminated|stopped|closed|discontinued|ended))"
     r"|\b(results?|data|findings?) (from|of|in) (the |a |an )?(?-i:[A-Z0-9][A-Z0-9-]{2,})\b[^.;]{0,20}(study|studies|trial|trials|program|programme)\b"
@@ -215,7 +225,9 @@ _OUTSIDE = re.compile(
     r"|\b(results?|outcomes?|data|findings?|failure) (of|from) (the )?(?-i:[A-Z][A-Z0-9-]*\d[A-Z0-9-]*)\b"
     r"|(?-i:\b[A-Z][A-Z0-9-]{3,}\b) (trial|study)('s)? (results?|data|findings?|outcomes?)\b"
     r"|\b(first|second|third|other|another|earlier|previous|initial|parallel|ongoing) phase (i{1,3}|iv|[1-4][ab]?)\b"
-    r"|\b(development )?program(me)?s? (was |were |has been |had been )?(terminated|discontinued|stopped|halted|ended|closed)"
+    r"|\b(development )?program(me)?s?\b[^.;]{0,50}\b(was |were |has been |had been )?(terminated|discontinued|stopped|halted|ended|closed)\b"
+    r"|\b(termination|discontinuation|closure|end) of (the )?(\w+ ){0,3}(development )?program(me)?s?\b"
+    r"|\bwithdrawn from the market\b|\bmarket withdrawal\b"
     r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"
     r"|\bclinical development (of |for )?(\S+ ){0,5}(was |has been |had been )?(stopped|discontinued|terminated|halted|ended)"
     r"|\bclinical hold\b"
@@ -231,7 +243,8 @@ _OUTSIDE = re.compile(
 _FEW_EVENTS = re.compile(
     r"\b(low|lower|reduced|insufficient)( than (expected|anticipated|planned|projected|predicted))? (\w+ ){0,3}(incidence|event rates?|events|number of events)"
     r"|\b(incidence|event rates?|events)( \w+){0,4} (was |were |is )?(lower|fewer|less) than (expected|anticipated|planned|projected|predicted)"
-    r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b",
+    r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b"
+    r"|\b(increased|larger|bigger|greater) sample size( \w+){0,3} (required|needed|necessary)\b",
     re.I,
 )
 _FEW_PEOPLE = re.compile(

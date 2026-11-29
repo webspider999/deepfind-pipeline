@@ -497,7 +497,7 @@ def test_fullrun_summary_always_fits():
 ])
 def test_fullrun_fix2_denied_safety_or_efficacy_is_not_a_failure(text):
     r, w = why(text, labels=["Safety and Side Effects"])
-    assert r is None and w == mapper.HOLD_NO_FAILURE, text
+    assert r is None and w in (mapper.HOLD_NO_FAILURE, mapper.HOLD_HARM_DENIED), text
 
 
 @pytest.mark.parametrize("text", [
@@ -565,3 +565,34 @@ def test_fullrun_clinically_meaningful_goal_is_success():
 def test_fullrun_named_other_trials_are_outside(text):
     r, w = why(text)
     assert r is None and w == mapper.HOLD_OUTSIDE, text
+
+
+def test_fullrun_safety_label_with_harm_denied_is_held():
+    for text in ["Safety reasons, though no safety issues arose.",                                  # NCT00577356
+                 "No signal of significant toxicity and no signal of activity in the population"]:  # NCT06162351
+        r, w = why(text, labels=["Safety and Side Effects"])
+        assert r is None and w == mapper.HOLD_HARM_DENIED, text
+    r, w = why("No signal of significant toxicity and no signal of activity in the population")  # labelled Negative: a failure
+    assert w is None and r["counts_against_claim"] == "yes"
+
+
+def test_fullrun_one_no_covers_a_list_of_harms():
+    t = ("The Sponsor terminated study after dosing 2 dose groups (7 pts). RTX-224 was well-tolerated with no DLTs, "
+         "no related deaths, SAEs or Gr. 3/4 AEs and cleared rapidly.")                          # NCT05219578
+    assert mapper.signals.failure_statement(t) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Toxicity in an independent study IMEX. The trial was subsequently terminated (54 pts instead of 140)",  # NCT00169221
+    "Study stopped early following termination of associated clinical development program (due to lack of efficacy)",  # NCT03212690
+    "This study was prematurely discontinued because the program for progressive supranuclear palsy was discontinued due to lack of efficacy",  # NCT03391765
+    "Rofecoxib was withdrawn from the market due to safety concerns.",                           # NCT00904397
+])
+def test_fullrun_programme_and_independent_study_are_outside(text):
+    r, w = why(text, labels=["Safety and Side Effects", "Negative"])
+    assert r is None and w == mapper.HOLD_OUTSIDE, text
+
+
+def test_fullrun_larger_sample_needed_is_too_few():
+    r, w = why("interim analysis revealed no significant difference between study groups & increased sample size required to gain significance")  # NCT02518971
+    assert r is None and w == mapper.HOLD_TOO_FEW
