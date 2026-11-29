@@ -233,10 +233,12 @@ _OUTSIDE = re.compile(
     r"|\bwithdrawn from the market\b|\bmarket withdrawal\b"
     r"|\b(from|in|across) (\w+ ){0,2}(trials|studies)\b"
     r"|\bclinical development (of |for )?(\S+ ){0,5}(was |has been |had been )?(stopped|discontinued|terminated|halted|ended)"
-    r"|\bclinical hold\b"
+    r"|\bclinical hold\b|\bpost-?marketing\b"
+    r"|\b(in|from) (study |trial |protocol )?(?-i:[A-Z]{2,}\d{3,}[A-Z0-9]*)\b(?!\s+(was|is|in|as|at|for|monotherapy|treatment|dose|doses|group|arm|cohort|patients|participants|subjects))"
     r"|\bclass of (drugs?|agents?|compounds?|medications?|medicines?)\b|\bdrug class\b|\b\w+ class (effect|of drug)"
     r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|independent|associated) (?-i:[A-Z][A-Z0-9-]{3,}) (studies|study|trials?)\b"
     r"|\b(results?|outcomes?|data|findings?) (of|from) (the )?(?-i:\d+[A-Z]+\d+)\b"
+    r"|\b(results?|outcomes?|data|findings?) (of|from|in) (the )?(study|trial|protocol) (?-i:[A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*)\b"
     r"|\b(previously|elsewhere|externally) (reported|published|observed|seen)\b"
     r"|\b(published|external|new) (data|literature|evidence|information|results)\b"
     r"|\bclass effect\b|\b(FDA|EMA|MHRA|regulatory) (warning|alert|safety communication|communication)\b"
@@ -251,7 +253,9 @@ _FEW_EVENTS = re.compile(
     r"|\b(incidence|event rates?|events)( \w+){0,4} (was |were |is )?(lower|fewer|less) than (expected|anticipated|planned|projected|predicted)"
     r"|\bunder-?powered\b|\b(insufficient|inadequate|not enough) (statistical )?power\b"
     r"|\b(increased|larger|bigger|greater) sample size( \w+){0,3} (required|needed|necessary)\b"
-    r"|\b(lack of|few|too few|low number of|insufficient number of|small number of) (\w+ ){0,2}events\b",
+    r"|\b(lack of|few|too few|low number of|insufficient number of|small number of) (\w+ ){0,2}events\b"
+    r"|\b(mortality|death rate|event rate|incidence|decline|progression rate|disease progression)( \w+){0,4} (was |were |is )?(much |far |considerably )?(lower|smaller|less|slower) than (expected|anticipated|planned|predicted|projected)"
+    r"|\b(lower|smaller|slower) than (expected|anticipated) (\w+ ){0,2}(decline|mortality|incidence|event rate|progression)",
     re.I,
 )
 _FEW_PEOPLE = re.compile(

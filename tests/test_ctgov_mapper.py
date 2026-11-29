@@ -641,3 +641,26 @@ def test_fullrun_harm_in_the_comparators_group_is_held():
                    protocolSection__statusModule__whyStopped="higher rate of acute rejection in the Testdrug-A group"),
              labels=["Safety and Side Effects"])
     assert w is None and r["counts_against_claim"] == "yes"                                       # harm in the treatment's own group still counts
+
+
+@pytest.mark.parametrize("text,reason", [
+    ("At 75% patient completion overall mortality was much lower than expected and without significant difference", "HOLD_TOO_FEW"),  # NCT02392689
+    ("High dropout, problems recruiting, and smaller than expected decline in FEV1.", "HOLD_TOO_FEW"),  # NCT00839644
+    ("Post-marketing reports of hepatotoxicity associated with obeticholic acid emerged", "HOLD_OUTSIDE"),  # NCT02039219
+    ("Based on lack of efficacy in PAI2003, sponsor made the decision to discontinue the trial.", "HOLD_OUTSIDE"),  # NCT00973024
+    ("This study was terminated due to the lack of efficacy of GSK1605786A in Crohn's disease based on the results of Study CCX114151.", "HOLD_OUTSIDE"),  # NCT01316939
+])
+
+def test_fullrun_acceptance_round_four(text, reason):
+    r, w = why(text, labels=["Negative", "Safety and Side Effects"])
+    assert r is None and w == getattr(mapper, reason), text
+
+
+@pytest.mark.parametrize("text", [
+    "Study terminated due to lack of efficacy of GSK2798745 in chronic cough.",                   # NCT03372603: the drug's code, this trial
+    "Interim futility analyses identified a lack of SYNB1020 efficacy.",                         # NCT03447730
+    "No clear benefit of GB1275 was observed either as monotherapy or in combination with pembrolizumab.",  # NCT04060342
+])
+def test_fullrun_a_drug_code_is_not_another_trial(text):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "yes", text
