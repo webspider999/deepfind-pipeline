@@ -2,9 +2,11 @@ name: ctgov
 # Mapper 1: fetch terminated and withdrawn trials from ClinicalTrials.gov, classify their
 # stop reasons with the Open Targets model, map them onto the record format and validate
 # every record.
-# The output is NOT committed to this public repo: unreviewed records must not be readable
-# by crawlers or models (Web, 29 Nov 2026). It is kept as a workflow artifact for one day,
-# fetched for review, then deleted.
+# Unreviewed records must not be readable by crawlers or models (Web, 29 Nov 2026), so the
+# output is never committed in the clear: it is packed, encrypted with a fresh AES-256 key,
+# and the key is encrypted with the reviewer's RSA public key (.github/run-output-key.pub.pem).
+# Only the two encrypted files are committed, to the branch run-output. The private key
+# stays with the reviewer and is never in this repo.
 # Runs by hand (workflow_dispatch, input: limit) or on a push to a branch named run/ctgov-*
 # (the branch's last part sets the limit: run/ctgov-500 fetches 500 trials, run/ctgov-all
 # every one; anything after a further dash is a run label, e.g. run/ctgov-500-r2).
@@ -16,12 +18,11 @@ on:
       limit:
         description: "How many trials to fetch (0 = all)"
         default: "500"
-      fetch_only:
-        description: "Only fetch, and keep the registry entries for local mapping (no classify, no map)"
-        type: boolean
-        default: false
+      raw_ncts:
+        description: "NCT numbers (comma-separated) whose raw registry entries are kept with the output"
+        default: ""
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: ctgov-${{ github.ref }}
   cancel-in-progress: false
@@ -52,42 +53,48 @@ jobs:
           echo "limit=$L" >> "$GITHUB_OUTPUT"
       - name: Fetch
         run: python -m ctgov.fetch --out work/studies.jsonl --limit ${{ steps.lim.outputs.limit }}
-      - name: Keep the registry entries (one day; public registry data, no DeepFind records)
-        if: ${{ github.event.inputs.fetch_only == 'true' }}
-        run: gzip -k work/studies.jsonl
-      - uses: actions/upload-artifact@v4
-        if: ${{ github.event.inputs.fetch_only == 'true' }}
-        with:
-          name: ctgov-studies-${{ github.run_id }}
-          path: |
-            work/studies.jsonl.gz
-            work/studies.meta.json
-          retention-days: 1
-          compression-level: 0
       - name: Classify stop reasons
-        if: ${{ github.event.inputs.fetch_only != 'true' }}
         run: python -m ctgov.classify --studies work/studies.jsonl --out work/labels.jsonl
       - name: Map and validate
-        if: ${{ github.event.inputs.fetch_only != 'true' }}
         run: python -m ctgov.run --studies work/studies.jsonl --labels work/labels.jsonl --out data/ctgov
       - name: Keep a few raw registry entries as test fixtures
-        if: ${{ github.event.inputs.fetch_only != 'true' }}
+        env:
+          RAW_NCTS: ${{ github.event.inputs.raw_ncts }}
         run: |
           mkdir -p data/ctgov/registry-samples
           python - <<'EOF'
-          import json, random
+          import json, os, random
           rows = [json.loads(l) for l in open("work/studies.jsonl")]
-          for s in random.Random(1).sample(rows, min(5, len(rows))):
+          want = {x.strip() for x in os.environ.get("RAW_NCTS", "").split(",") if x.strip()}
+          picked = random.Random(1).sample(rows, min(5, len(rows)))
+          picked += [s for s in rows if s["protocolSection"]["identificationModule"]["nctId"] in want]
+          for s in picked:
               nct = s["protocolSection"]["identificationModule"]["nctId"]
               json.dump(s, open(f"data/ctgov/registry-samples/{nct}.json", "w"), indent=2)
           EOF
           cp work/labels.model.json data/ctgov/classifier.json
           cp work/studies.meta.json data/ctgov/fetch.json
-      - name: Keep the output for review (one day, never committed)
-        if: ${{ github.event.inputs.fetch_only != 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctgov-run-${{ github.run_id }}
-          path: data/ctgov
-          retention-days: 1
-          if-no-files-found: error
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data ctgov
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/ctgov "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of ctgov run $ID [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
