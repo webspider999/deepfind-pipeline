@@ -1,0 +1,60 @@
+name: nullregistry
+# Mapper 3: download the Null Registry (index, record files, spec; CC0) from nullregistry.org, which this
+# workspace cannot reach, map it onto the record format when the mapper is present, and validate every record.
+# As for the other mappers, unreviewed records are never committed in the clear: the output is encrypted with a
+# fresh AES-256 key wrapped by the reviewer's RSA public key, and only the encrypted files go to run-output.
+# Runs by hand, or on a push to main that changes the Null Registry mapper or this workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["nullreg/**", ".github/workflows/nullregistry.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: nullregistry
+  cancel-in-progress: false
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: webspider999/negative-result-record
+          path: negative-result-record
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Fetch the Null Registry
+        run: python -m nullreg.fetch --out data/nullreg/source
+      - name: Map and validate
+        run: |
+          if [ -f nullreg/run.py ]; then python -m nullreg.run --source data/nullreg/source --out data/nullreg; else echo "no mapper yet: source only"; fi
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="nullregistry-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data nullreg
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/nullreg "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of nullregistry run ${GITHUB_RUN_ID} [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
