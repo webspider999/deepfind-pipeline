@@ -17,6 +17,10 @@ from pathlib import Path
 BASE = "https://nullregistry.org/"
 INDEX = BASE + "registry-index.json"
 SPEC = BASE + "SPEC.md"
+# The site's landing page names this public Git repository as the registry itself (one JSON file per record,
+# with the full record: environment, detail, evidence, created date, provenance, signature). The index above
+# carries only a summary of each record.
+REPO = "therealcodyinman/nullregistry"
 
 
 def get(url, tries=4):
@@ -105,7 +109,20 @@ def main():
             (out / "probe" / name).write_bytes(body)
     (out / "probe.json").write_text(json.dumps(probes, indent=1))
     print(json.dumps({u: (v["status"], v["bytes"]) for u, v in probes.items()}, indent=1))
-    meta = {"index": INDEX, "retrieved": time.strftime("%Y-%m-%d", time.gmtime()), "files": files,
+    # The full records: the repository at its current main commit.
+    repo = {}
+    try:
+        commit = json.loads(get(f"https://api.github.com/repos/{REPO}/commits/main"))
+        sha = commit["sha"]
+        tar = get(f"https://codeload.github.com/{REPO}/tar.gz/{sha}")
+        (out / "repo.tar.gz").write_bytes(tar)
+        files["repo.tar.gz"] = hashlib.sha256(tar).hexdigest()
+        repo = {"repo": f"https://github.com/{REPO}", "commit": sha,
+                "commit_date": commit.get("commit", {}).get("committer", {}).get("date")}
+        print("repository", repo)
+    except Exception as exc:  # noqa: BLE001
+        print("could not fetch the repository:", exc)
+    meta = {"index": INDEX, **repo, "retrieved": time.strftime("%Y-%m-%d", time.gmtime()), "files": files,
             "linked_record_files": len(seen)}
     (out / "fetch.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps({k: v for k, v in meta.items() if k != "files"}, indent=1), len(files), "files")
