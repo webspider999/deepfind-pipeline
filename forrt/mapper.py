@@ -320,3 +320,191 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
             "dates": {"added": added, "result": str(year_r)}}
     rec["content_hash"] = nrr.content_hash(rec)
     return rec, None
+
+
+# ---------------------------------------------------------------- FLoRA (FORRT Library of Reproduction and Replication Attempts)
+# FLoRA pairs an original paper with one replication or reproduction report (one row per pair of references). It holds
+# no description of the effect, no sample size and no numbers: those are in FReD, for the pairs FReD covers. So:
+#  - a pair FReD already holds (same DOIs, or the same titles) is left to FReD, which states each effect;
+#  - for any other pair the claim is the original paper's central finding, named by its title;
+#  - replications: failed and mixed as for FReD; reproductions: robustness challenges count against the claim (degree
+#    "unstable", judged by the source); computational issues alone leave it unclear; computational issues with robust
+#    conclusions do not count; a reproduction that could not be run (technical failure) is left out.
+FLORA_NAME = "FORRT Library of Reproduction and Replication Attempts (FLoRA)"
+FLORA_PREFIX = {"FLORA": 9_200_000_000, "VAL": 9_210_000_000, "REPL": 9_220_000_000, "REPRO": 9_230_000_000,
+                "FRED": 9_240_000_000, "MAN": 9_250_000_000}
+
+
+def flora_number(fid: str) -> int:
+    m = re.fullmatch(r"([A-Z]+)-0*(\d+)", fid)
+    if not m or m.group(1) not in FLORA_PREFIX or int(m.group(2)) >= 10_000_000:
+        raise ValueError(f"unknown FLoRA ID: {fid}")
+    return FLORA_PREFIX[m.group(1)] + int(m.group(2))
+
+
+def norm_doi(v) -> str | None:
+    d = first_doi(v)
+    return d.lower() if d else None
+
+
+def norm_title(v) -> str | None:
+    t = re.sub(r"[^a-z0-9]+", " ", (text(v) or "").lower()).strip()
+    return t if t and t != "na" else None
+
+
+def fred_keys(row) -> set:
+    keys = set()
+    do, dr = norm_doi(row.get("doi_o")), norm_doi(row.get("doi_r"))
+    if do and dr:
+        keys.add(("doi", do, dr))
+    to, tr = norm_title(row.get("title_o")), norm_title(row.get("title_r"))
+    if to and tr:
+        keys.add(("title", to, tr))
+    return keys
+
+
+def apa_authors(ref, year) -> str | None:
+    """'Zhang et al. 2018' from an APA reference: the authors are what comes before '(year)'."""
+    ref = text(ref)
+    if not ref:
+        return None
+    head = ref.split(" (")[0]
+    parts = [x for x in re.split(r"\.,\s*(?:&\s*)?|\s*&\s*|\.\.\.\s*", head) if "," in x]
+    names = [x.split(",")[0].strip() for x in parts if x.split(",")[0].strip()]
+    if not names:
+        return None
+    name = names[0] if len(names) == 1 else f"{names[0]} and {names[1]}" if len(names) == 2 else f"{names[0]} et al."
+    return f"{name} {year}" if year else name
+
+
+def quoted(quote, src) -> str | None:
+    q, s = text(quote), text(src) or ""
+    if (q and len(q) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(s) and not NOT_THE_AUTHORS.search(s)
+            and not NOT_THE_AUTHORS.search(q)):
+        return f"In their words ({s}): \"{q.strip(chr(34))}\""
+    return None
+
+
+def is_published_doi(doi) -> bool:
+    return bool(doi) and not doi.lower().startswith(PREPRINT_DOI)
+
+
+def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_pairs: set) -> tuple[dict | None, str | None]:
+    fid = text(row.get("id"))
+    if not fid:
+        return None, "no FLoRA ID"
+    if fred_keys(row) & fred_pairs:
+        return None, "already in FReD, which states each effect: the FReD records stand for this pair"
+    kind = (text(row.get("type")) or "").lower()
+    year_o, year_r = whole(row.get("year_o")), whole(row.get("year_r"))
+    title = text(row.get("title_o"))
+    if not title:
+        return None, "no title for the original study, so the claim would have to be guessed"
+    if not year_r:
+        return None, "no year for the report"
+    orig, rep = apa_authors(row.get("apa_ref_o"), year_o), apa_authors(row.get("apa_ref_r"), year_r)
+    doi_o, doi_r = first_doi(row.get("doi_o")), first_doi(row.get("doi_r"))
+    url_o, url_r = first_url(row.get("url_o")), first_url(row.get("url_r"))
+    is_pub = is_published_doi(doi_r)
+    how = ("published " if is_pub else "") + kind + (" report listed in FLoRA" if not is_pub else "")
+    degree, out = None, []
+    if kind == "replication":
+        outcome = (text(row.get("outcome")) or "").lower()
+        if outcome not in TAKEN:
+            return None, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")
+        mixed = outcome == "mixed"
+        failure, counts = "failed_replication", "yes"
+        degree = "partial" if mixed else None
+        what = "held only in part (a mixed result)" if mixed else "did not hold"
+        tries = [f"\"{title.rstrip('.')}\"{' (' + orig + ')' if orig else ''}: its central finding {what} in a replication"
+                 f"{' by ' + rep if rep else ''}, as the replication's authors report ({how}).",
+                 f"\"{title.rstrip('.')}\": its central finding {what} in a replication, as the replication's authors report ({how}).",
+                 f"A study{' by ' + orig if orig else ''}: its central finding {what} in a replication{' by ' + rep if rep else ''}, "
+                 f"as the replication's authors report ({how}; the title is in the claim)."]
+        out.append(f"The replication's authors report the outcome as {outcome}.")
+        q = quoted(row.get("outcome_quote"), row.get("outcome_quote_source"))
+        if q:
+            out.append(q)
+    elif kind == "reproduction":
+        comp = (text(row.get("outcome_computation")) or "").lower()
+        rob = (text(row.get("outcome_robustness")) or "").lower()
+        failure = "failed_reproduction"
+        if rob == "robustness challenges":
+            counts, degree = "yes", "unstable"
+            what = "its conclusions did not hold up under robustness checks"
+        elif comp == "computational issues":
+            counts = "no" if rob == "robust" else "unclear"
+            what = ("re-running the original data or code did not give the reported results, though the conclusions held up"
+                    if rob == "robust" else "re-running the original data or code did not give the reported results")
+        elif comp == "technical failure":
+            return None, "the reproduction could not be run (technical failure): it says nothing about the claim or the results"
+        else:
+            return None, f"the reproduction's authors report no failure (computation: {comp or 'not coded'}; robustness: {rob or 'not coded'})"
+        tries = [f"\"{title.rstrip('.')}\"{' (' + orig + ')' if orig else ''}: {what}, in a reproduction"
+                 f"{' by ' + rep if rep else ''}, as its authors report ({how}).",
+                 f"\"{title.rstrip('.')}\": {what}, in a reproduction, as its authors report ({how}).",
+                 f"A study{' by ' + orig if orig else ''}: {what}, in a reproduction{' by ' + rep if rep else ''}, "
+                 f"as its authors report ({how}; the title is in the claim)."]
+        out.append(f"Computational reproducibility, as the reproduction's authors report it: {comp or 'not coded'}. "
+                   f"Robustness: {rob or 'not coded'}.")
+        for qv, qs in (("outcome_computational_quote", "out_quote_computational_source"), ("outcome_robustness_quote", "out_quote_robust_source")):
+            q = quoted(row.get(qv), row.get(qs))
+            if q:
+                out.append(q)
+    else:
+        return None, f"unknown attempt type ({kind or 'empty'})"
+    summary = next((s for s in tries if len(s) <= SUMMARY_MAX), None)
+    if not summary:
+        return None, "summary sentence would not fit 300 characters"
+
+    links = {}
+    if doi_o or url_o:
+        links["tested_work"] = "https://doi.org/" + doi_o if doi_o else url_o
+    if doi_r or url_r:
+        links["report"] = "https://doi.org/" + doi_r if doi_r else url_r
+    ref_o, ref_r = text(row.get("apa_ref_o")), text(row.get("apa_ref_r"))
+    overlap = number(row.get("author_overlap_pct"))
+    bits = [("Replication" if kind == "replication" else "Reproduction (the original data, analysed again)") + " of the original study."]
+    if ref_o:
+        bits.append(f"Original: {ref_o}")
+    if ref_r:
+        bits.append(f"{kind.capitalize()}: {ref_r}")
+    if overlap is not None:
+        bits.append("No author of the report is an author of the original." if overlap == 0 else
+                    f"{overlap:.0f}% of the report's authors are also authors of the original.")
+    labels = {"id": fid, "type": kind}
+    for k in ("outcome", "outcome_computation", "outcome_robustness", "source", "author_overlap_pct",
+              "outcome_quote_source", "out_quote_computational_source", "out_quote_robust_source"):
+        v = text(row.get(k))
+        if v is not None and v != "NA":
+            labels[k] = v
+    claim = f"The central finding of the original study holds (\"{title.rstrip('.')}\"{', ' + orig if orig else ''})."
+    rid = nrr.id_make(flora_number(fid))
+    rec = {
+        "format_version": "0.1", "id": rid, "url": nrr.URL_PREFIX + rid, "version": 1, "status": "active",
+        "record_licence": "CC-BY-4.0", "summary": summary, "claim": claim,
+        "tested_on": {"description": "The replication's own sample (the report gives its size)" if kind == "replication"
+                      else "The original study's data, analysed again"},
+        "method": {"description": " ".join(bits), "design": kind},
+        "outcome": {"description": " ".join(out)}, "failure_type": failure,
+    }
+    if degree:
+        rec["failure_degree"], rec["failure_degree_by"] = degree, "source"
+    rec |= {"counts_against_claim": counts, "transferability": {"scope": "unknown", "does_not_apply_when": None},
+            "confidence_tier": "published" if is_pub else "registry", "tags": [kind]}
+    if links:
+        rec["links"] = links
+    rec["source"] = {
+        "name": FLORA_NAME, "record_id": fid, "url": release.get("url") or "https://doi.org/10.5281/zenodo.24477135",
+        "licence": SOURCE_LICENCE, "retrieved": retrieved,
+        "changes": (f"Rewritten into this format by the {MAPPER}: claim from the original paper's title (FLoRA holds no "
+                    "description of the effect); summary sentence written by DeepFind; tier set by DeepFind (published when "
+                    "the report has a DOI that is not a preprint's, registry otherwise)"
+                    + ("; the authors' words quoted as FLoRA records them" if len(out) > 1 else "")
+                    + (f". FLoRA release {release.get('version')} ({release.get('doi')})." if release.get("version") else ".")),
+        "original_labels": labels,
+    }
+    rec |= {"origin": "import", "depositor": {"kind": "import", "name": "DeepFind"}, "performed_by": "humans",
+            "dates": {"added": added, "result": str(year_r)}}
+    rec["content_hash"] = nrr.content_hash(rec)
+    return rec, None

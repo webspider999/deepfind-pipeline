@@ -50,7 +50,7 @@ The `ctgov` workflow runs all three steps on GitHub's runners (this needs intern
 | Step | Command | What it does |
 |---|---|---|
 | Fetch | `python -m forrt.fetch --out data/forrt/source` | The latest FLoRA and FReD releases from Zenodo, with each release's version, DOI, licence and a SHA-256 of every file (`fetch.json`) |
-| Map | `python -m forrt.run --source data/forrt/source --out data/forrt` | Records from FReD (`fred/fred.csv`), every row left out with its reason (`review/left-out.jsonl`), a report |
+| Map | `python -m forrt.run --source data/forrt/source --out data/forrt` | Records from FReD (`fred/fred.csv`), then from every FLoRA pair FReD does not hold (`flora/flora.csv`); every row left out with its reason (`review/left-out.jsonl`); a report |
 
 FReD, the FORRT Replication Database (CC BY 4.0), pairs an original finding with one replication of it and codes the outcome the way the replication's own authors report it. What goes in:
 - **failed**: `failed_replication`, counts against the claim.
@@ -65,7 +65,12 @@ How a record is built:
 - **Tier:** `published` when the replication appeared in a journal; `registry` (on file in a curated database) when it is a preprint (PsyArXiv, OSF, SSRN, Zenodo, arXiv DOIs), a report or a thesis.
 - **Method** names both papers, the original sample, and how many of the replication's authors were authors of the original.
 
-The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov. FLoRA (the FORRT Library of Replication Attempts, with the 225 reproductions FReD does not hold) is fetched alongside; mapping it is the next step for this mapper.
+FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), pairs an original paper with one replication or reproduction report, but holds no description of the effect, no sample size and no numbers. So:
+- **A pair FReD already holds** (same DOIs, or the same titles) is left to FReD, which states each effect.
+- **Any other pair:** the claim is that the original study's central finding holds, named by the paper's title and authors. Replications: failed and mixed as for FReD. Reproductions (`failed_reproduction`): robustness challenges count against the claim with `failure_degree: unstable`, judged by the source; computational issues alone leave it unclear; computational issues with robust conclusions do not count; a reproduction that could not be run (technical failure) is left out.
+- **Tier:** `published` when the report has a DOI that is not a preprint's, `registry` otherwise.
+
+The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
 ## Tests
 
@@ -75,7 +80,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-177 tests, at least one per logged fix (159 for ClinicalTrials.gov, 18 for FORRT). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row and change one field at a time.
+181 tests, at least one per logged fix (159 for ClinicalTrials.gov, 22 for FORRT). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time.
 
 ## Licence
 

@@ -141,3 +141,57 @@ def test_draft_numbers_are_stable_distinct_and_never_issued():
     assert a != b and a >= 9_150_000_000 and draft_number("score_e3G7_single-trace") == a
     with pytest.raises(ValueError):
         draft_number("x99")
+
+
+# ---------------------------------------------------------------- FLoRA
+from forrt.mapper import flora_number, fred_keys, map_flora_row  # noqa: E402
+
+FL = {  # shaped like a FLoRA 2026.11.2 row (https://doi.org/10.5281/zenodo.24477135, CC BY 4.0)
+    "id": "FLORA-000123", "type": "replication", "title_o": "Mental contrasting instigates goal pursuit",
+    "year_o": "2012", "doi_o": "10.1016/j.jesp.2012.02.002", "url_o": "NA",
+    "apa_ref_o": "Kappes, A., & Oettingen, G. (2012). Mental contrasting instigates goal pursuit. JESP.",
+    "year_r": "2019", "doi_r": "10.1177/0956797619835000", "url_r": "NA",
+    "apa_ref_r": "Milyavskaya, M., Smith, A., & Jones, B. (2019). A replication. Psychological Science.",
+    "author_overlap_pct": "0", "outcome": "failed", "outcome_quote": "We did not find the effect.",
+    "outcome_quote_source": "abstract", "outcome_computation": "NA", "outcome_robustness": "NA", "source": "manual entry",
+}
+
+
+def flora(fred_pairs=frozenset(), **change):
+    row = dict(FL, **change)
+    return map_flora_row(row, retrieved="2026-11-30", added="2026-11-30", release=REL, fred_pairs=set(fred_pairs))
+
+
+def test_flora_replication_is_mapped_with_the_title_as_the_claim():
+    rec, why = flora()
+    assert why is None and nrr.validate(rec) == ([], [])
+    assert rec["claim"] == "The central finding of the original study holds (\"Mental contrasting instigates goal pursuit\", Kappes and Oettingen 2012)."
+    assert rec["summary"].startswith("\"Mental contrasting instigates goal pursuit\" (Kappes and Oettingen 2012): its central finding did not hold "
+                                     "in a replication by Milyavskaya et al. 2019")
+    assert rec["counts_against_claim"] == "yes" and rec["failure_type"] == "failed_replication"
+    assert rec["confidence_tier"] == "published" and rec["source"]["record_id"] == "FLORA-000123"
+
+
+def test_a_pair_fred_holds_is_left_to_fred():
+    pair = fred_keys({"doi_o": FL["doi_o"], "doi_r": FL["doi_r"]})
+    rec, why = flora(fred_pairs=pair)
+    assert rec is None and "already in FReD" in why
+
+
+def test_reproductions():
+    rec, _ = flora(type="reproduction", outcome="NA", outcome_computation="computationally reproducible", outcome_robustness="robustness challenges")
+    assert rec["failure_type"] == "failed_reproduction" and rec["counts_against_claim"] == "yes"
+    assert rec["failure_degree"] == "unstable" and rec["failure_degree_by"] == "source"
+    rec, _ = flora(type="reproduction", outcome="NA", outcome_computation="computational issues", outcome_robustness="not checked")
+    assert rec["counts_against_claim"] == "unclear"
+    rec, _ = flora(type="reproduction", outcome="NA", outcome_computation="computational issues", outcome_robustness="robust")
+    assert rec["counts_against_claim"] == "no"
+    assert flora(type="reproduction", outcome="NA", outcome_computation="technical failure", outcome_robustness="not checked")[0] is None
+    assert flora(type="reproduction", outcome="NA", outcome_computation="computationally reproducible", outcome_robustness="robust")[0] is None
+
+
+def test_flora_ids_map_to_distinct_draft_numbers():
+    assert flora_number("FLORA-000123") == 9_200_000_123
+    assert len({flora_number(x) for x in ("FLORA-000001", "VAL-000001", "REPL-000001", "REPRO-000001", "FRED-000001", "MAN-000001")}) == 6
+    with pytest.raises(ValueError):
+        flora_number("XYZ-1")

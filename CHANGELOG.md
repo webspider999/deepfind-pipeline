@@ -4,9 +4,11 @@ Every fix is logged here: the issue, the evidence, the change, the test that gua
 
 ## FORRT mapper 0.1 (2026-11-30, Day 5)
 
-First version. Built against FReD release 2026.11.2 (https://doi.org/10.5281/zenodo.24475962), read from the offline copy that FORRT ship inside their own package (github.com/forrtproject/FReD, `inst/extdata/snapshot/data.RDS`), because this workspace cannot reach Zenodo and the push that would run the fetch on GitHub was refused (HTTP 403). The workflow fetches the same release from Zenodo when it runs.
+First version. Built against FReD release 2026.11.2 (https://doi.org/10.5281/zenodo.24475962), first from the offline copy that FORRT ship inside their own package (github.com/forrtproject/FReD, `inst/extdata/snapshot/data.RDS`), because this workspace cannot reach Zenodo and the first push of the fetch workflow was refused (HTTP 403). Once the push went through, the workflow fetched FReD and FLoRA 2026.11.2 from Zenodo (run 46478752959) and gave the same 1,061 FReD records, so the offline copy was the release.
 
-Run on all 2,175 FReD rows: **1,061 records** (717 failed, 344 mixed; 932 published, 129 registry), 1,114 left out (987 successful, 101 with no description of the effect, 12 statistically successful but flawed, 8 descriptive only, 4 uninformative, 1 summary too long, 1 no replication year).
+FReD, all 2,175 rows: **1,061 records** (717 failed, 344 mixed; 932 published, 129 registry), 1,114 left out (987 successful, 101 with no description of the effect, 12 statistically successful but flawed, 8 descriptive only, 4 uninformative, 1 summary too long, 1 no replication year).
+
+FLoRA, all 2,884 rows, added the same day: **1,284 more records** for pairs FReD does not hold (681 failed and 508 mixed replications; 95 reproductions: 53 whose conclusions did not hold up under robustness checks, 42 with computational issues, of which 2 with robust conclusions count `no` and 40 are `unclear`). Left out: 737 successful replications, 721 pairs FReD already states effect by effect, 124 reproductions with no failure, 6 that could not be run, 12 flawed, descriptive-only or uninformative replications. FLoRA holds no description of the effect, so its claims name the original paper's title. Total: **2,345 records** (2,303 count against the claim, 40 unclear, 2 do not; 1,968 published, 377 registry).
 
 Found by reading the output before accepting it, and fixed before the first commit:
 
@@ -19,7 +21,9 @@ Found by reading the output before accepting it, and fixed before the first comm
 | 5 | A preprint DOI under a journal name would have been tier `published` | 10.31234/osf.io/mtsx8 filed with "Judgment and Decision Making" | Preprint DOIs (PsyArXiv, OSF, SSRN, Zenodo, arXiv, bioRxiv, Research Square) and repository or university names give `registry` | `test_a_preprint_or_a_report_is_registry_not_published` |
 | 6 | Descriptions wrapped in quote marks | "\"Critically, L-DOPA also increases …\"" | Outer quote marks and spaces removed | `test_quoted_descriptions_lose_their_quote_marks` |
 
-Known limits: FLoRA is not mapped yet, so its 225 reproductions and any rows FReD lacks are missing; a finding replicated several times gives several records, not yet linked to one another (`related`); `reproduced` (the same failure found again by an independent team) is not assigned yet, though 80 records name a replication with authors from the original and the rest are independent.
+| 7 | Authors of APA references with three or more names were read as two | "Milyavskaya, M., Smith, A., & Jones, B." read as "Milyavskaya and Jones" | Names are split at "., " and "&" | `test_flora_replication_is_mapped_with_the_title_as_the_claim` |
+
+Known limits: FLoRA codes "failed" also when a failed manipulation check kept the hypothesis from being tested (its FAQ), so a few such records count against a claim that was not reached; a finding replicated several times gives several records, not yet linked to one another (`related`); `reproduced` (the same failure found again by an independent team) is not assigned yet, though 80 records name a replication with authors from the original and the rest are independent.
 
 ## ClinicalTrials.gov mapper 0.3 (2026-11-29)
 
