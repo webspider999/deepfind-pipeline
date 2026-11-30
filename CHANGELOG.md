@@ -2,6 +2,26 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## Null Registry mapper 0.1 (2026-11-30, Day 6)
+
+First version. The workspace cannot reach nullregistry.org, so the `nullregistry` workflow fetches on GitHub's runners. Its first run (46479894507) found that the public index (`registry-index.json`, generated 10 Aug 2026, 31 records) carries only a summary of each record; the second (46480418043) looked for the full records on the site and found none, but the site's own landing page links the registry's Git repository; the third (46480671048) fetched it at commit 22f7eca9de4f (10 Aug 2026).
+
+All 31 record files: **31 records**, none left out. All hashes and Ed25519 signatures check; there are no verification records, tombstones or superseded records. Domains: software 21, ml 4, math 3, ops 3. Failure modes: incorrect result 15, outside constraint 6, performance 4, dead-end reasoning 3, instability 2, resource exhaustion 1. Scope: broad 22, setup-bound 9. Tier: all `deposited`. Every record is authored `mixed`: 20 by "claude code (builder) + human executor", 11 by "claude (nullregistry architect) + human executor". 29 set their own confidence to `reproduced_once`, 2 to `single_attempt`. Most give vendor documentation, a standard or a textbook result as their evidence, not a logged run; the record says so in its outcome, in the author's words.
+
+Found by reading the source and the output before accepting them, and fixed before the first commit:
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | The index the format's table pointed to holds no environment, detail, evidence, author or date | `registry-index.json` records have 10 keys; the record schema requires `failure.evidence` and `provenance` | The mapper reads the signed record files from the registry's Git repository, pinned to a commit; each record links to its file at that commit | `test_fields_map_as_the_format_table_says` |
+| 2 | A record could be taken in that was changed after signing, or signed by someone else | Content-addressed, signed records are the registry's whole trust model | ID = SHA-256 of the RFC 8785 body, file name = ID, Ed25519 signature verified; tombstoned, superseded and refuted records left out | `test_a_signed_record_checks_and_any_change_breaks_it`, `test_the_run_leaves_out_tampered_superseded_refuted_and_tombstoned_records` |
+| 3 | The author's own confidence would read as checked | 29 of 31 say `reproduced_once` with no verification record; the registry's own rule is that authors cannot raise it | Kept in `original_labels`, not used; tier `deposited`; `reproduced` only with a signed confirmation by another identity | `test_only_someone_elses_confirmation_raises_the_tier` |
+| 4 | Where the failure does not apply would have been dropped | The format's worked example had `does_not_apply_when: null`; the source says "Does not transfer to multiprocessing, NumPy/C extensions releasing the GIL, PyPy-STM, or CPython free-threaded builds" | `transferability.notes` goes to `does_not_apply_when`; the worked example is now the mapper's output | `test_fields_map_as_the_format_table_says` |
+| 5 | `broad` said "failed across several independent settings" | `universal` is the author's judgment on one deposit | Format: `broad` = "not tied to one setup"; the record page says whose judgment it is (format and record-page changelogs) | record page: `test_scope_is_the_sources_judgment_and_its_limits_are_in_its_words` |
+| 6 | The authoring date would have read as the date of the result | The registry's DECISIONS.md, item 8: `created` records when the record was written; "several of these dead ends are decades old" | `dates.result` left empty; `created` kept in `original_labels` | `test_fields_map_as_the_format_table_says` |
+| 7 | DeepFind's own count of confirmations was listed among the source's codes | `verifications.confirmed: 0` in `original_labels` | Removed; the tier and the summary carry it | `test_fields_map_as_the_format_table_says` |
+
+Known limits: the claim is built mechanically ("This approach reaches the goal. Goal: … Approach: …"), so it reads less naturally than a hand-written one; the site's robots.txt carries Cloudflare's managed content signals (`search=yes, ai-train=no, use=reference`) next to the operator's own line welcoming all crawlers and AI agents, while the records are CC0 in the repository, which is where the mapper reads them.
+
 ## FORRT mapper 0.1 (2026-11-30, Day 5)
 
 First version. Built against FReD release 2026.11.2 (https://doi.org/10.5281/zenodo.24475962), first from the offline copy that FORRT ship inside their own package (github.com/forrtproject/FReD, `inst/extdata/snapshot/data.RDS`), because this workspace cannot reach Zenodo and the first push of the fetch workflow was refused (HTTP 403). Once the push went through, the workflow fetched FReD and FLoRA 2026.11.2 from Zenodo (run 46478752959) and gave the same 1,061 FReD records, so the offline copy was the release.
@@ -20,7 +40,6 @@ Found by reading the output before accepting it, and fixed before the first comm
 | 4 | "replication" twice in the keywords | fe02707 | Keywords are unique, "replication" once, last | same test |
 | 5 | A preprint DOI under a journal name would have been tier `published` | 10.31234/osf.io/mtsx8 filed with "Judgment and Decision Making" | Preprint DOIs (PsyArXiv, OSF, SSRN, Zenodo, arXiv, bioRxiv, Research Square) and repository or university names give `registry` | `test_a_preprint_or_a_report_is_registry_not_published` |
 | 6 | Descriptions wrapped in quote marks | "\"Critically, L-DOPA also increases …\"" | Outer quote marks and spaces removed | `test_quoted_descriptions_lose_their_quote_marks` |
-
 | 7 | Authors of APA references with three or more names were read as two | "Milyavskaya, M., Smith, A., & Jones, B." read as "Milyavskaya and Jones" | Names are split at "., " and "&" | `test_flora_replication_is_mapped_with_the_title_as_the_claim` |
 
 Known limits: FLoRA codes "failed" also when a failed manipulation check kept the hypothesis from being tested (its FAQ), so a few such records count against a claim that was not reached; a finding replicated several times gives several records, not yet linked to one another (`related`); `reproduced` (the same failure found again by an independent team) is not assigned yet, though 80 records name a replication with authors from the original and the rest are independent.

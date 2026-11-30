@@ -1,8 +1,8 @@
 # DeepFind pipeline
 
-DeepFind's data pipeline: turns recorded research failures (stopped clinical trials, failed replications, agent dead ends) into validated [Negative Result Records](https://github.com/webspider999/negative-result-record).
+DeepFind's data pipeline: turns recorded research failures (stopped clinical trials, failed replications, agent and software dead ends) into validated [Negative Result Records](https://github.com/webspider999/negative-result-record).
 
-Every record is checked with the format's own validator (`nrr.py`) before it is written. Nothing unsourced (the format's rule 1): each field comes from the source, from a named classifier, or from fixed DeepFind wording built from those two. Until IDs are issued, every record carries a draft ID that stays the same across runs: `DF9` + the trial's NCT number for ClinicalTrials.gov, `DF91…` from FReD's permanent effect ID for FORRT. The `DF9` range is never issued.
+Every record is checked with the format's own validator (`nrr.py`) before it is written. Nothing unsourced (the format's rule 1): each field comes from the source, from a named classifier, or from fixed DeepFind wording built from those two. Until IDs are issued, every record carries a draft ID that stays the same across runs: `DF9` + the trial's NCT number for ClinicalTrials.gov, `DF91…` and `DF92…` from FReD's and FLoRA's IDs for FORRT, `DF93…` from the record's content hash for the Null Registry. The `DF9` range is never issued.
 
 Every fix to a mapper is logged in [`CHANGELOG.md`](CHANGELOG.md): the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
@@ -72,6 +72,24 @@ FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), p
 
 The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
+## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.1)
+
+| Step | Command | What it does |
+|---|---|---|
+| Fetch | `python -m nullreg.fetch --out data/nullreg/source` | The public index and spec from nullregistry.org, and the registry's Git repository (github.com/therealcodyinman/nullregistry, linked from the site) as an archive at its current `main` commit, with a SHA-256 of every file (`fetch.json`) |
+| Map | `python -m nullreg.run --source data/nullreg/source --out data/nullreg` | Reads `registry/records/` and `registry/verifications/` from the archive in memory; records, every record left out with its reason (`review/left-out.jsonl`), a report |
+
+The Null Registry (records CC0) keeps one signed JSON file per agent or software dead end. Its public index carries only a summary of each (no environment, evidence, author or date), so the mapper reads the record files themselves. What goes in:
+
+- **Checked first.** The ID must be the SHA-256 of the record's canonical body (RFC 8785, without `id` and the signature), the file name must match it, and the Ed25519 signature must verify against the key in `provenance.author.identity`. Tombstoned, superseded and refuted records are left out (refuted ones for a person at DeepFind to look at).
+- **Claim:** "This approach reaches the goal. Goal: <problem.statement> Approach: <approach.summary>". **Tested on:** `environment.description`. **Method:** `approach.detail`, or `approach.summary` when there is none. **Outcome:** `failure.point` and `failure.evidence`, in the record's words.
+- **Counts against the claim:** `yes`; `failure_type: method_dead_end`.
+- **Scope:** renamed from the author's own (`universal` to `broad`, `environment_bound` to `setup_bound`, `data_bound` to `sample_bound`); `transferability.notes` goes to `does_not_apply_when`. It stays the author's judgment.
+- **Tier:** `deposited`. `reproduced` only with a signed verification record that confirms it, by someone other than the author. The author's own `confidence.level` is kept in `original_labels` and not used.
+- **Work done by:** the record's author type (`agent`, `human`, `mixed`). **Result date:** left empty; the registry's `created` is when the record was written.
+
+The `nullregistry` workflow runs both steps on GitHub's runners (this workspace cannot reach nullregistry.org), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`.
+
 ## Tests
 
 ```
@@ -80,7 +98,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-181 tests, at least one per logged fix (159 for ClinicalTrials.gov, 22 for FORRT). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time.
+188 tests, at least one per logged fix (159 for ClinicalTrials.gov, 22 for FORRT, 7 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

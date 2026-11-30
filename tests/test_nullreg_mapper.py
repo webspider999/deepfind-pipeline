@@ -1,0 +1,178 @@
+"""Null Registry mapper: signature checks, field mapping and the run's left-out rules."""
+import base64
+import copy
+import gzip
+import hashlib
+import io
+import json
+import tarfile
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from ctgov.nrr_import import nrr
+from nullreg import run as nr_run
+from nullreg.mapper import canonical_body, check, map_record, summary_of
+
+COMMIT = "22f7eca9de4f590f4a1043dc768f029ffc59b075"
+
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def identity(key):
+    return "ed25519:" + b64u(key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo))
+
+
+def sign(rec, key, prefix="nr"):
+    rec = copy.deepcopy(rec)
+    rec.pop("id", None)
+    rec["provenance"].pop("signature", None)
+    rec["provenance"]["author"]["identity"] = identity(key)
+    body = canonical_body(rec)
+    rec["id"] = f"{prefix}:sha256:" + hashlib.sha256(body).hexdigest()
+    rec["provenance"]["signature"] = b64u(key.sign(body))
+    return rec
+
+
+DRAFT = {
+    "nrs_version": "0.1",
+    "created": "2026-08-06T18:30:00Z",
+    "problem": {"statement": "Use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup.",
+                "fingerprint": {"domain": "software", "tags": ["python", "gil", "python"]}},
+    "approach": {"summary": "Split a pure-Python CPU-bound computation across threading.Thread workers."},
+    "failure": {"mode": "performance", "point": "Only one thread runs Python bytecode at a time.",
+                "evidence": "CPython documentation (threading module) says so"},
+    "environment": {"description": "CPython with the GIL enabled"},
+    "transferability": {"scope": "environment_bound", "notes": "Does not transfer to multiprocessing."},
+    "confidence": {"level": "reproduced_once", "notes": "Documented upstream."},
+    "provenance": {"author": {"type": "mixed", "identity": "x", "model": "claude + human executor"}},
+}
+KEY = Ed25519PrivateKey.generate()
+OTHER = Ed25519PrivateKey.generate()
+
+
+def mapped(rec, **kw):
+    path = f"registry/records/{rec['id'][10:12]}/{rec['id'][10:]}.json"
+    return map_record(rec, commit=COMMIT, path=path, retrieved="2026-11-30", added="2026-11-30", **kw)
+
+
+def test_a_signed_record_checks_and_any_change_breaks_it():
+    rec = sign(DRAFT, KEY)
+    assert check(rec, rec["id"][10:]) is None
+    bad = copy.deepcopy(rec)
+    bad["failure"]["point"] = "It works fine."
+    assert check(bad) == "ID is not the hash of the record's canonical body"
+    assert check(rec, "0" * 64) == "file name does not match the ID"
+    forged = copy.deepcopy(rec)
+    forged["provenance"]["signature"] = sign(DRAFT, OTHER)["provenance"]["signature"]
+    assert check(forged) == "signature does not verify"
+    unsigned = copy.deepcopy(rec)
+    unsigned["provenance"]["signature"] = ""
+    assert check(unsigned) == "unsigned"
+
+
+def test_fields_map_as_the_format_table_says():
+    rec = sign(DRAFT, KEY)
+    out, why = mapped(rec)
+    assert why is None and nrr.validate(out)[0] == []
+    assert out["claim"].startswith("This approach reaches the goal. Goal: Use CPython threads")
+    assert out["tested_on"]["description"] == "CPython with the GIL enabled"
+    assert out["method"]["description"] == DRAFT["approach"]["summary"]
+    assert out["outcome"]["description"].endswith("Evidence in the record: CPython documentation (threading module) says so.")
+    assert (out["failure_type"], out["counts_against_claim"]) == ("method_dead_end", "yes")
+    assert out["transferability"] == {"scope": "setup_bound", "does_not_apply_when": "Does not transfer to multiprocessing."}
+    assert out["confidence_tier"] == "deposited"
+    assert out["performed_by"] == "mixed" and out["field"] == "Computer Science"
+    assert out["tags"] == ["python", "gil"]
+    assert out["source"]["licence"] == "CC0-1.0" and out["source"]["record_id"] == rec["id"]
+    assert out["source"]["url"].startswith(f"https://github.com/therealcodyinman/nullregistry/blob/{COMMIT}/registry/records/")
+    assert out["id"].startswith("DF93") and nrr.is_draft_id(out["id"])
+    # The author's own confidence is kept as their label, never used; the authoring date is not a result date.
+    assert out["source"]["original_labels"]["confidence.level"] == "reproduced_once"
+    assert "result" not in out["dates"]
+    assert out["summary"] == ("Trying to use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup: "
+                              "it fell short on performance (one Null Registry deposit, not yet checked by anyone else).")
+
+
+def test_scope_and_author_type_are_renamed_not_judged():
+    for src, ours in (("universal", "broad"), ("data_bound", "sample_bound"), ("unknown", "unknown")):
+        d = copy.deepcopy(DRAFT)
+        d["transferability"]["scope"] = src
+        assert mapped(sign(d, KEY))[0]["transferability"]["scope"] == ours
+    d = copy.deepcopy(DRAFT)
+    d["provenance"]["author"]["type"] = "agent"
+    assert mapped(sign(d, KEY))[0]["performed_by"] == "ai_agent"
+
+
+def test_detail_is_the_method_when_there_is_one_and_no_evidence_means_no_record():
+    d = copy.deepcopy(DRAFT)
+    d["approach"]["detail"] = "threading.Thread x 8 on a 16-core box"
+    assert mapped(sign(d, KEY))[0]["method"]["description"] == "threading.Thread x 8 on a 16-core box"
+    d = copy.deepcopy(DRAFT)
+    d["failure"]["evidence"] = "  "
+    assert mapped(sign(d, KEY)) == (None, "no evidence in the record")
+
+
+def test_only_someone_elses_confirmation_raises_the_tier():
+    rec = sign(DRAFT, KEY)
+    mine = {"provenance": {"author": {"identity": identity(KEY)}}}
+    theirs = {"provenance": {"author": {"identity": identity(OTHER)}}}
+    assert mapped(rec, confirmations=[mine])[0]["confidence_tier"] == "deposited"
+    out = mapped(rec, confirmations=[mine, theirs])[0]
+    assert out["confidence_tier"] == "reproduced"
+    assert "confirmed by 1 independent check)" in out["summary"]
+
+
+def test_a_long_goal_falls_back_to_the_approach_and_the_summary_is_one_sentence():
+    s = summary_of("Do " + "a " * 200 + "thing.", "Split the job.", "performance", 0)
+    assert s.startswith("Trying to split the job: ") and len(s) <= 300
+    assert summary_of("Do " + "a " * 200, "Do " + "b " * 200, "performance", 0) is None
+
+
+def _archive(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name, obj in files.items():
+            data = json.dumps(obj).encode()
+            info = tarfile.TarInfo("nullregistry-abc/" + name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_the_run_leaves_out_tampered_superseded_refuted_and_tombstoned_records(tmp_path):
+    def path(r, kind="records"):
+        h = r["id"].split(":")[-1]
+        return f"registry/{kind}/{h[:2]}/{h}.json"
+    good = sign(DRAFT, KEY)
+    d = copy.deepcopy(DRAFT); d["problem"]["statement"] = "Use CPython threads for a speed-up, second attempt here."
+    old = sign(d, KEY)
+    d = copy.deepcopy(DRAFT); d["problem"]["statement"] = "Use CPython threads for a speed-up, third attempt here."
+    d["provenance"]["supersedes"] = old["id"]
+    new = sign(d, KEY)
+    d = copy.deepcopy(DRAFT); d["problem"]["statement"] = "Use CPython threads for a speed-up, fourth attempt here."
+    refuted = sign(d, KEY)
+    d = copy.deepcopy(DRAFT); d["problem"]["statement"] = "Use CPython threads for a speed-up, fifth attempt here."
+    tampered = sign(d, KEY); tampered["failure"]["point"] = "Changed after signing."
+    tomb = {"tombstone_version": "0.1", "id": "nr:sha256:" + "a" * 64}
+    v = {"nrs_version": "0.1", "created": "2026-09-01T00:00:00Z", "references": refuted["id"], "verdict": "refuted",
+         "environment": {"description": "CPython 3.13 free-threaded"}, "evidence": "It scaled on 8 cores.",
+         "provenance": {"author": {"type": "human", "identity": "x"}}}
+    v = sign(v, OTHER, prefix="nrv")
+    files = {path(good): good, path(old): old, path(new): new, path(refuted): refuted, path(tampered): tampered,
+             "registry/records/aa/" + "a" * 64 + ".json": tomb, path(v, "verifications"): v,
+             "README.md": {"not": "a record"}}
+    src = tmp_path / "source"; src.mkdir()
+    (src / "repo.tar.gz").write_bytes(_archive(files))
+    (src / "fetch.json").write_text(json.dumps({"commit": COMMIT, "retrieved": "2026-11-30", "repo": "x"}))
+    assert nr_run.main(["--source", str(src), "--out", str(tmp_path / "out")]) == 0
+    recs = [json.loads(l) for l in gzip.open(tmp_path / "out" / "records.jsonl.gz", "rt")]
+    assert sorted(r["source"]["record_id"] for r in recs) == sorted([good["id"], new["id"]])
+    left = {x["id"]: x["reason"] for x in map(json.loads, open(tmp_path / "out" / "review" / "left-out.jsonl"))}
+    assert left[old["id"]] == f"superseded by {new['id']}"
+    assert left[refuted["id"]].startswith("refuted by a verification record")
+    assert left[tampered["id"]] == "ID is not the hash of the record's canonical body"
+    assert left[tomb["id"]] == "tombstoned by the registry (body removed)"
