@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,24 @@ def get(url, tries=4):
                 raise
             print(f"retry {i + 1} for {url}: {exc}")
             time.sleep(3 * (i + 1))
+
+
+PROBES = ["", "index.html", "v1/search?domain=software", "v1/search", "registry/", "records/", "schema.json",
+          "nrs-0.1.schema.json", "robots.txt", "sitemap.xml"]
+RECORD_PATHS = ["records/{h}.json", "r/{h}.json", "registry/{h}.json", "records/nr-sha256-{h}.json",
+                "registry/records/{h}.json", "v1/records/{h}"]
+
+
+def probe(url):
+    """GET a URL that may not exist; return (status, bytes) without raising."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "deepfind-pipeline"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, b""
+    except Exception as exc:  # noqa: BLE001
+        return str(exc)[:80], b""
 
 
 def links(obj):
@@ -72,6 +91,20 @@ def main():
         name = urllib.parse.urlparse(url).path.strip("/").replace("/", "__")
         (out / "records" / name).write_bytes(data)
         files["records/" + name] = hashlib.sha256(data).hexdigest()
+    # The index carries a summary of each record (no environment, detail, evidence, provenance or date).
+    # Look for the full records: the spec's query endpoint, and a few likely per-record paths for one record.
+    probes = {}
+    (out / "probe").mkdir(exist_ok=True)
+    first = (index.get("records") or [{}])[0].get("id", "").split(":")[-1]
+    tries = [BASE + p for p in PROBES] + [BASE + p.format(h=first) for p in RECORD_PATHS if first]
+    for url in tries:
+        status, body = probe(url)
+        probes[url] = {"status": status, "bytes": len(body), "start": body[:120].decode("utf-8", "replace")}
+        if status == 200 and body:
+            name = urllib.parse.quote(url[len(BASE):] or "root", safe="")[:120]
+            (out / "probe" / name).write_bytes(body)
+    (out / "probe.json").write_text(json.dumps(probes, indent=1))
+    print(json.dumps({u: (v["status"], v["bytes"]) for u, v in probes.items()}, indent=1))
     meta = {"index": INDEX, "retrieved": time.strftime("%Y-%m-%d", time.gmtime()), "files": files,
             "linked_record_files": len(seen)}
     (out / "fetch.json").write_text(json.dumps(meta, indent=2))
