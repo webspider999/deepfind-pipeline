@@ -1,0 +1,61 @@
+name: forrt
+# Mapper 2: download the latest FLoRA and FReD releases from Zenodo (this workspace cannot reach
+# Zenodo), map them onto the record format when the mapper is present, and validate every record.
+# As for ClinicalTrials.gov, unreviewed records are never committed in the clear: the output is
+# packed, encrypted with a fresh AES-256 key, the key encrypted with the reviewer's RSA public key
+# (.github/run-output-key.pub.pem), and only the two encrypted files go to the branch run-output.
+# Runs by hand, or on a push to main that changes the FORRT mapper or this workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["forrt/**", ".github/workflows/forrt.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: forrt
+  cancel-in-progress: false
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: webspider999/negative-result-record
+          path: negative-result-record
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Fetch FLoRA and FReD from Zenodo
+        run: python -m forrt.fetch --out data/forrt/source
+      - name: Map and validate
+        run: |
+          if [ -f forrt/run.py ]; then python -m forrt.run --source data/forrt/source --out data/forrt; else echo "no mapper yet: source only"; fi
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="forrt-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data forrt
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/forrt "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of forrt run ${GITHUB_RUN_ID} [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
