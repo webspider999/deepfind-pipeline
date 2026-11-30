@@ -2,6 +2,25 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## FORRT mapper 0.1 (2026-11-30, Day 5)
+
+First version. Built against FReD release 2026.11.2 (https://doi.org/10.5281/zenodo.24475962), read from the offline copy that FORRT ship inside their own package (github.com/forrtproject/FReD, `inst/extdata/snapshot/data.RDS`), because this workspace cannot reach Zenodo and the push that would run the fetch on GitHub was refused (HTTP 403). The workflow fetches the same release from Zenodo when it runs.
+
+Run on all 2,175 FReD rows: **1,061 records** (717 failed, 344 mixed; 932 published, 129 registry), 1,114 left out (987 successful, 101 with no description of the effect, 12 statistically successful but flawed, 8 descriptive only, 4 uninformative, 1 summary too long, 1 no replication year).
+
+Found by reading the output before accepting it, and fixed before the first commit:
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | Some descriptions only name the effect, so the claim was not a statement that could be true or false | "Induced-compliance.", "Flanker Task.", "Association between ApaLI allele presence … and schizophrenia." (283 of 1,061) | A description without a verb becomes "The original finding holds: <FReD's words>", with the original paper's title after a short name | `test_a_name_becomes_the_claim_that_the_original_finding_holds` |
+| 2 | A coder's note was shown as the replication authors' words | "subjective replication success rating 0.75", "no marked in Replicate column", "0 [… I am coding 0 as …]" | The quote is used only when FReD took it from the replication report (abstract, page, table, appendix, supplement, OSF report) and is not a note | `test_a_coders_note_is_never_shown_as_the_authors_words` |
+| 3 | Several links in one cell broke the record | `prereg_r` = "https://osf.io/mhwbe/ https://osf.io/j4rpc/" | The first link is used; the source's cell is unchanged | `test_several_links_in_one_cell_keep_the_first_and_tags_stay_unique` |
+| 4 | "replication" twice in the keywords | fe02707 | Keywords are unique, "replication" once, last | same test |
+| 5 | A preprint DOI under a journal name would have been tier `published` | 10.31234/osf.io/mtsx8 filed with "Judgment and Decision Making" | Preprint DOIs (PsyArXiv, OSF, SSRN, Zenodo, arXiv, bioRxiv, Research Square) and repository or university names give `registry` | `test_a_preprint_or_a_report_is_registry_not_published` |
+| 6 | Descriptions wrapped in quote marks | "\"Critically, L-DOPA also increases …\"" | Outer quote marks and spaces removed | `test_quoted_descriptions_lose_their_quote_marks` |
+
+Known limits: FLoRA is not mapped yet, so its 225 reproductions and any rows FReD lacks are missing; a finding replicated several times gives several records, not yet linked to one another (`related`); `reproduced` (the same failure found again by an independent team) is not assigned yet, though 80 records name a replication with authors from the original and the rest are independent.
+
 ## ClinicalTrials.gov mapper 0.3 (2026-11-29)
 
 Found by hand-checking the full run with mapper 0.2 (all 51,902 terminated and withdrawn trials, workflow run 46296006154; report in the project as `claude/ctgov-run-all.md`). Reported to Web in one go; he asked for every issue to be fixed ("fixes for everything strong, medium, minor"). The worst: trials stopped because the treatment worked were filed as counting against it.

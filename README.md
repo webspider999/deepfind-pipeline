@@ -2,7 +2,7 @@
 
 DeepFind's data pipeline: turns recorded research failures (stopped clinical trials, failed replications, agent dead ends) into validated [Negative Result Records](https://github.com/webspider999/negative-result-record).
 
-Every record is checked with the format's own validator (`nrr.py`) before it is written. Nothing unsourced (the format's rule 1): each field comes from the source, from a named classifier, or from fixed DeepFind wording built from those two. Until IDs are issued, every record carries a draft ID: `DF9` + the trial's NCT number, so the same trial keeps the same draft ID across runs. The `DF9` range is never issued.
+Every record is checked with the format's own validator (`nrr.py`) before it is written. Nothing unsourced (the format's rule 1): each field comes from the source, from a named classifier, or from fixed DeepFind wording built from those two. Until IDs are issued, every record carries a draft ID that stays the same across runs: `DF9` + the trial's NCT number for ClinicalTrials.gov, `DF91…` from FReD's permanent effect ID for FORRT. The `DF9` range is never issued.
 
 Every fix to a mapper is logged in [`CHANGELOG.md`](CHANGELOG.md): the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
@@ -45,6 +45,28 @@ How a record is built:
 
 The `ctgov` workflow runs all three steps on GitHub's runners (this needs internet access to ClinicalTrials.gov and Hugging Face), by hand (`limit`, and `raw_ncts` to keep chosen raw registry entries) or when a branch named `run/ctgov-<N>` or `run/ctgov-all` is pushed. **Unreviewed records are never committed in the clear to this public repo**: the output is encrypted (AES-256, with the key wrapped by the reviewer's RSA public key in `.github/run-output-key.pub.pem`) and only the encrypted files are committed, to the branch `run-output`.
 
+## Mapper 2: FORRT replication data (`forrt/`, mapper 0.1)
+
+| Step | Command | What it does |
+|---|---|---|
+| Fetch | `python -m forrt.fetch --out data/forrt/source` | The latest FLoRA and FReD releases from Zenodo, with each release's version, DOI, licence and a SHA-256 of every file (`fetch.json`) |
+| Map | `python -m forrt.run --source data/forrt/source --out data/forrt` | Records from FReD (`fred/fred.csv`), every row left out with its reason (`review/left-out.jsonl`), a report |
+
+FReD, the FORRT Replication Database (CC BY 4.0), pairs an original finding with one replication of it and codes the outcome the way the replication's own authors report it. What goes in:
+- **failed**: `failed_replication`, counts against the claim.
+- **mixed**: the same, with `failure_degree: partial` judged by the source (the replication's authors).
+- Left out, with the reason: successful, "statistically successful but flawed", "descriptive only", "uninformative", and rows with no description of the effect (the claim would have to be guessed).
+
+How a record is built:
+- **Claim:** FReD's description of the effect when it is a statement ("Awe leads to humility."). When the description only names the effect ("Association between X and Y", "Flanker Task"), the claim is that the original finding holds, in FReD's words, with the original paper's title after a short name.
+- **Summary:** the finding, the original authors and year, what happened ("did not hold", or "held only in part (a mixed result)") in a replication by whom, "as the replication's authors report", the replication's sample in its critical test, and whether the replication is published. A description too long for 300 characters is replaced by FReD's first three keywords for the topic.
+- **Outcome:** the authors' reported outcome; their own words only when FReD took them from the replication report (abstract, a page, a table) and they are under 300 characters. A coder's note in that cell ("subjective replication success rating 0.75") is never shown as the authors' words.
+- **Numbers:** effect sizes and the p-value only when FReD holds them as plain numbers (an exact p-value only).
+- **Tier:** `published` when the replication appeared in a journal; `registry` (on file in a curated database) when it is a preprint (PsyArXiv, OSF, SSRN, Zenodo, arXiv DOIs), a report or a thesis.
+- **Method** names both papers, the original sample, and how many of the replication's authors were authors of the original.
+
+The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov. FLoRA (the FORRT Library of Replication Attempts, with the 225 reproductions FReD does not hold) is fetched alongside; mapping it is the next step for this mapper.
+
 ## Tests
 
 ```
@@ -53,7 +75,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-159 tests, at least one per logged fix. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials.
+177 tests, at least one per logged fix (159 for ClinicalTrials.gov, 18 for FORRT). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row and change one field at a time.
 
 ## Licence
 
