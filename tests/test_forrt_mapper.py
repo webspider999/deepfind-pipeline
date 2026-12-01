@@ -471,6 +471,16 @@ def test_day7_tier_needs_a_peer_reviewed_paper():
     assert not peer_reviewed("10.71889/x", None, "Smith, R. N. (2019). Determined To Conform? [Appalachian State University].", kinds)[0]
     assert not peer_reviewed("10.31234/osf.io/x", None, "Doe (2020).", kinds)[0]
     assert peer_reviewed("10.1/other", None, "Doe, J. (2010). On the hypothesis of X. Journal.", kinds)[0]  # "hypothesis" is no thesis
+    # words in a title are not what kind of work it is (FLORA-000256, FLORA-000635)
+    assert peer_reviewed("10.1/other", None, "Zahnow, R. (2019). A Partial Replication and Extension of Invariance Thesis. Policing, 15(2).", kinds)[0]
+    assert peer_reviewed("10.1/other", None, "Friedrich, J. (2018). Statistical Training in Undergraduate Psychology Programs. Teaching of Psychology.", kinds)[0]
+    assert not peer_reviewed("10.1/other", None, "Bischoff, M. (2024). A replication study (Master's thesis, University of Twente).", kinds)[0]
+    assert not peer_reviewed(None, None, "Lee, F. (2013). Replication of X [Unpublished manuscript].", kinds)[0]       # FLORA-002814
+    assert not peer_reviewed("10.1/other", None, "Bachler, S. (2023). Replication report (I4R Discussion Paper Series No. 43).", kinds)[0]
+    assert not peer_reviewed("10.1/other", None, "Khan, H. (2020). A Partial Replication. McNair Research Journal SJSU, 16.", kinds)[0]
+    k2 = {("doi", "10.1/conf"): ("conference-paper", "conference", "ICSE"), ("doi", "10.18718/x"): ("article", "repository", "ZBW")}
+    assert peer_reviewed("10.1/conf", None, "Doe (2022). A replicated study. Proceedings of ICSE.", k2)[0]           # peer-reviewed proceedings
+    assert peer_reviewed("10.18718/x", None, "Roodman, D. (2018). A replication. Journal of Comments and Replications in Economics.", k2)[0]
 
 
 def test_day7_opposite_direction_is_contradicted_only_when_not_a_null():

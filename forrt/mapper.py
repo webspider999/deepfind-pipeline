@@ -94,12 +94,18 @@ HYPOTHESIS_LEAD = re.compile(r"^(this (study|paper|experiment) (predicts|predict
                              r"|h\d+[a-z]?\s*[:.)]\s*)", re.I)
 # What a report is, from its reference (mapper 0.4): these are not peer-reviewed papers, whatever their DOI.
 NOT_PEER_REVIEWED_REF = re.compile(
-    r"\[[^\]]*\b(university|college|institute|thesis|dissertation)\b[^\]]*\]|\bunpublished\b|\bthesis\b|\bdissertation\b"
-    r"|\bworking paper\b|\bdiscussion paper\b|\bundergraduate\b|\bmcnair\b|\bpreprint\b|\btechnical report\b"
-    r"|\bconference (abstract|poster|presentation)\b|\bposter\b", re.I)
+    # where a reference says what kind of work it is, not words in its title ("… of Invariance Thesis", "… in Undergraduate
+    # Psychology Programs" are journal articles): a bracket or parenthesis naming a thesis, a university or an unpublished
+    # manuscript, "Unpublished." after the title, a working or discussion paper series, a student research journal
+    r"\[[^\]]*\b(thesis|dissertation|university|college|institute|unpublished|preprint)\b[^\]]*\]"
+    r"|\(\s*(doctoral|master'?s|phd|ph\.d\.|honou?rs|bachelor'?s|senior|undergraduate)\s+(thesis|dissertation)\b"
+    r"|\.\s+unpublished( manuscript)?\.(\s|$)|\bunpublished (manuscript|thesis|dissertation|report)\b"
+    r"|\b(working|discussion) papers?( series)?\b[^.]{0,20}\bno\.|\b(working|discussion) paper series\b"
+    r"|\bundergraduate (research )?journal\b|\bmcnair\b|\bposter (presented|session)\b|\btheses by\b", re.I)
 # OpenAlex's own word for a peer-reviewed paper, and the venues they appear in.
-PEER_REVIEWED_TYPES = {"article", "review", "letter"}
-PEER_REVIEWED_VENUES = {"journal", "conference"}
+PEER_REVIEWED_TYPES = {"article", "review", "letter", "conference-paper", "data-paper"}
+PEER_REVIEWED_VENUES = {"journal", "conference", "book series", "ebook platform"}
+JOURNAL_IN_REF = re.compile(r"\b(journal|review|proceedings|transactions|letters|annals|quarterly)\b", re.I)
 
 
 def report_kinds(openalex: dict | None) -> dict:
@@ -128,9 +134,14 @@ def peer_reviewed(doi: str | None, oa_id: str | None, ref: str | None, kinds: di
     if kinds:
         k = kinds.get(("openalex", oa_id or "")) or kinds.get(("doi", (doi or "").lower()))
     if k:
-        typ, venue, _ = k
-        ok = typ in PEER_REVIEWED_TYPES and (venue in PEER_REVIEWED_VENUES or venue is None)
-        return ok, f"OpenAlex gives the report as {typ or 'unknown'}" + (f" in a {venue}" if venue else "")
+        typ, venue, name = k
+        said = f"OpenAlex gives the report as {typ or 'unknown'}" + (f" in a {venue}" if venue else "")
+        if typ in PEER_REVIEWED_TYPES and venue == "repository":
+            # a journal OpenAlex files as a repository (Journal of Comments and Replications in Economics, at ZBW): the
+            # reference decides
+            ok = bool(JOURNAL_IN_REF.search((name or "") + " " + (ref or "")))
+            return ok, said + (", and the reference names a journal" if ok else "")
+        return typ in PEER_REVIEWED_TYPES and (venue in PEER_REVIEWED_VENUES or venue is None), said
     return bool(doi), "the report has a DOI that is not a preprint's (OpenAlex gave no type)" if doi else "the report has no DOI"
 
 
@@ -213,8 +224,8 @@ def published(row, kinds: dict | None = None) -> bool:
     if NOT_PEER_REVIEWED_REF.search(text(row.get("ref_r")) or ""):
         return False
     k = (kinds or {}).get(("doi", doi)) if doi else None
-    if k and (k[0] not in PEER_REVIEWED_TYPES or (k[1] and k[1] not in PEER_REVIEWED_VENUES)):
-        return False
+    if k and (k[0] not in PEER_REVIEWED_TYPES or (k[1] and k[1] not in PEER_REVIEWED_VENUES | {"repository"})):
+        return False                     # a journal OpenAlex files as a repository keeps FReD's named journal
     return True
 
 
