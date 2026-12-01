@@ -134,7 +134,8 @@ def main():
     meta["retrieved"] = time.strftime("%Y-%m-%d", time.gmtime())
     meta["openalex"] = openalex(out)
     (out / "fetch.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
-    print(json.dumps({k: (v if k == "retrieved" else {x: v[x] for x in ("record_id", "version", "licence")}) for k, v in meta.items()}, indent=1))
+    print(json.dumps({k: (v if k in ("retrieved", "openalex") else {x: v[x] for x in ("record_id", "version", "licence")})
+                      for k, v in meta.items()}, indent=1))
 
 
 if __name__ == "__main__":
