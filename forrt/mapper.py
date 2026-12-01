@@ -27,7 +27,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.2"
+MAPPER = "FORRT mapper 0.3"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None
@@ -164,17 +164,54 @@ PREDICATE = re.compile(
     r"outperform(s|ed)?|compensate[sd]?|complement(s|ed)?|view(s|ed)?|yield(s|ed)?|produce[sd]?|elicit(s|ed)?|"
     r"facilitate[sd]?|promote[sd]?|undermine[sd]?|hurt(s)?|help(s|ed)?|benefit(s|ed)?|depend(s|ed)?)\b", re.I)
 SHORT_NAME = 6
+# "The effect of X on perceived Y", "effects of presentation rate on … recalled": a description that starts by naming an
+# effect is a name unless a finite verb follows outside brackets and relative clauses ("The impact of God salience on AI
+# acceptance is mediated by …" is a statement). Mapper 0.2 read 23 such names as statements because of "perceived",
+# "rate" or "were" inside them.
+NOMINAL = re.compile(r"^(the |a |an )?(main |interaction |simple |overall |significant )?(effects?|impact|influence|role|"
+                     r"association|relationship|relation|correlation|differences?|interaction)\b( of| between| on| in)\b", re.I)
+FINITE = re.compile(r"(?<!that )(?<!which )(?<!who )\b(is|are|was|were|depends|differs?|differed|varies|varied|holds|remains|"
+                    r"predicts|predicted|increases|decreases|reduces|affects|emerges|exists)\b", re.I)
 
 
 def claim_of(desc: str, title_o: str | None) -> tuple[str, str]:
     """(claim, where it came from)."""
-    d = desc.strip().rstrip(".")
-    if len(d.split()) >= 3 and PREDICATE.search(d):
+    d = balanced(desc.strip().rstrip("."))
+    statement = len(d.split()) >= 3 and bool(PREDICATE.search(d))
+    if NOMINAL.match(d):
+        statement = bool(FINITE.search(re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", d)))
+    if statement:
         return d[0].upper() + d[1:] + ".", "FReD's description of the effect"
     c = f"The original finding holds: {d}"      # FReD's words as they are, capitals included
     if len(d.split()) < SHORT_NAME and title_o:
         return c + f" (in the original paper \"{title_o.strip().rstrip('.')}\").", "FReD's name for the effect and the original paper's title"
     return c + ".", "FReD's name for the effect"
+
+
+# Some of FReD's descriptions describe the replication, not the original finding: "The replication tested whether money
+# priming increases system justification. It did not replicate: d = -0.02 …", "Replicated the effect of clipboard weight
+# on perceived importance. No significant differences were observed". As a claim that read as a result (one said "It
+# found a small but statistically significant effect" on a record that says the finding held only in part). The claim is
+# the part that names what was tested, in FReD's words; the whole description goes to the outcome as FReD's.
+ABOUT_REPLICATION = re.compile(r"^(the )?replication (tested|tests|examined|failed|found|showed|confirm)|^replicated\b|"
+                               r"\bit did not replicate\b|\breplication (confirms|confirmed|failed to|found|showed)\b|"
+                               r"\bit found a\b", re.I)
+TESTED_PART = [                                     # (pattern, whether the words are a clause: "whether X", "that X")
+    (re.compile(r"^the replication tested whether (?P<s>.+?)(?=\.\s|\.?$)", re.I), True),
+    (re.compile(r"^replicated the original study testing (?:if|whether) (?P<s>.+?)(?=\.\s|\.?$)", re.I), True),
+    (re.compile(r"^original study proposed that (?P<s>.+?)(?=;|\.\s|\.?$)", re.I), True),
+    (re.compile(r"^the replication tested (?P<s>the .+?)(?=,\s*showing\b|\.\s|\.?$)", re.I), False),
+    (re.compile(r"^replicated (?P<s>the .+?)(?=\.\s|\.?$)", re.I), False),
+]
+
+
+def tested_part(desc: str) -> tuple[str, bool] | None:
+    """For a description of the replication, the words that name what it tested and whether they are a clause."""
+    for p, clause in TESTED_PART:
+        m = p.match(desc.strip())
+        if m:
+            return m.group("s").strip(), clause
+    return None
 
 
 SMALL = {"and", "or", "of", "the", "in", "on", "for", "to", "a", "an", "with", "at", "by"}
@@ -198,8 +235,12 @@ def cut(s: str, room: int) -> str | None:
         return None
     if len(s) <= room:
         return s
-    head = s[: room - 1].rsplit(" ", 1)[0].rstrip(",;:-–— ")
-    return head + "…" if len(head) >= 20 else None
+    for r in range(room - 1, room - 8, -1):          # room for the brackets a cut inside one must close
+        head = s[:r].rsplit(" ", 1)[0].rstrip(",;:-–— ")
+        c = balanced(head + "…")
+        if len(c) <= room:
+            return c if len(head) >= 20 else None
+    return None
 
 
 def cut_middle(s: str, room: int) -> str | None:
@@ -210,10 +251,74 @@ def cut_middle(s: str, room: int) -> str | None:
     if len(s) <= room:
         return s
     a = int(room * 0.55)
-    head = s[:a].rsplit(" ", 1)[0].rstrip(",;:-–— ")
-    tail = s[len(s) - (room - len(head) - 3):]
-    tail = tail.split(" ", 1)[1] if " " in tail else tail
-    return f"{head} … {tail}" if len(head) >= 15 and tail else None
+    head = balanced(s[:a].rsplit(" ", 1)[0].rstrip(",;:-–— "))      # a bracket opened before the gap is closed before it
+    for extra in (0, 1, 2):
+        tail = s[len(s) - (room - len(head) - 3 - extra):]
+        tail = tail.split(" ", 1)[1] if " " in tail else tail
+        pre = openers(tail)                          # a bracket closed after the gap is opened after it
+        if len(pre) <= extra:
+            break
+    tail = pre + tail
+    return f"{head} … {tail}" if len(head) >= 15 and tail.strip("([") else None
+
+
+OPEN, CLOSE = "([", ")]"
+
+
+def unquote(d: str) -> str:
+    """Quote marks around the whole description are FReD's, not part of the effect; a quote that ends it
+    ('... i.e. "in"') is part of it and stays (stripping every end quote left 'i.e. "in' in mapper 0.2)."""
+    d = d.strip()
+    if len(d) > 1 and d[0] in '"\u201c' and d[-1] in '"\u201d':
+        d = d[1:-1].strip()
+    if sum(d.count(q) for q in '"\u201c\u201d') % 2:     # a lone quote mark at one end ('... model fit."') is FReD's too
+        if d[-1:] in ('"', "\u201d"):
+            d = d[:-1].strip()
+        elif d[:1] in ('"', "\u201c"):
+            d = d[1:].strip()
+    return d
+
+
+def openers(s: str) -> str:
+    """The brackets to put before S so that every bracket it closes was opened ('salient)' needs '(')."""
+    need, depth = [], []
+    for ch in s:
+        if ch in OPEN:
+            depth.append(ch)
+        elif ch in CLOSE:
+            o = OPEN[CLOSE.index(ch)]
+            if depth and depth[-1] == o:
+                depth.pop()
+            else:
+                need.append(o)
+    return "".join(reversed(need))
+
+
+def balanced(s: str) -> str:
+    """Close a bracket left open, so text DeepFind writes after it does not read as inside it: FReD's own
+    'cleanliness priming effect (scrambled…' or a cut at a word inside a bracket."""
+    stack = []
+    for ch in s:
+        if ch in OPEN:
+            stack.append(CLOSE[OPEN.index(ch)])
+        elif ch in CLOSE and stack and stack[-1] == ch:
+            stack.pop()
+    return s + "".join(reversed(stack))
+
+
+def study_phrase(s: str | None, whose: str) -> str | None:
+    """FReD's study label as words: 'its study 2', 'its Experiment 1', 'its study 4.6, as labeled in Many Labs 3
+    supplement'; a code or other label is named as FReD's ('its study, FReD's label "birch2007_1"'). Before, a label
+    was put after "study" as it stood: "its study Study 1 Survey 2", "(study 4.6 (as labeled …).)"."""
+    s = text(s)
+    if not s:
+        return None
+    s = re.sub(r"\s*\(([^()]*)\)", r", \1", s).strip().rstrip(".").strip()
+    if re.match(r"\d", s) and not re.match(r"10\.\d{4,}/", s):
+        return f"{whose} study {s}"
+    if re.match(r"(study|experiment|replication|survey|sample|wave|phase)\b", s, re.I):
+        return f"{whose} {s}"
+    return f"{whose} study, FReD's label \"{s}\""
 
 
 def span(ns: list[int]) -> str:
@@ -229,16 +334,14 @@ def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=Non
     When the whole description will not fit, its start is kept with an ellipsis: a sentence that names the effect
     tells records apart, which a list of keywords did not (84 FReD records shared a sentence in mapper 0.1)."""
     held = "held only in part (a mixed result)" if mixed else "did not hold"
-    def num(x):                                          # FReD's "1 (Effect 1)" reads "1, Effect 1" inside a bracket
-        return re.sub(r"\s*\(([^()]*)\)", r", \1", x)
-    notes = (([f"its study {num(study)}"] if study else []) + ([f"the original's study {num(study_o)}"] if study_o else [])
-             + ([note] if note else []))
+    notes = ([study_phrase(study, "its")] if study else []) + ([study_phrase(study_o, "the original's")] if study_o else []) \
+        + ([note] if note else [])
     if of_all and of_all > effects:
         held += f" for {effects} of the {of_all} effects tested"
     elif effects > 1:
         notes.append(f"{effects} effects tested")
     how = "published replication" if is_pub else "replication report listed in FReD"
-    d = desc.rstrip(". ")
+    d = balanced(desc.rstrip(". "))
     d = d[0].upper() + d[1:]
     by = f" by {rep}" if rep else ""
     st = f" ({'; '.join(notes)})" if notes else ""
@@ -344,7 +447,7 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     uids = [text(r.get("effect_uid")) for r in rows]
     outcome = (text(row.get("reported_success")) or "").lower()
     desc = text(row.get("description"))
-    desc = desc.strip(' "“”').lstrip(".… ") if desc else desc        # an excerpt's leading dots are not words
+    desc = unquote(desc).lstrip(".… ") if desc else desc        # an excerpt's leading dots are not words
     if not desc:
         return None, "FReD gives no description of the effect, so the claim would have to be guessed"
     ns = [whole(r.get("n_r")) for r in rows]
@@ -357,7 +460,18 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     orig = authors(row.get("author_o"), year_o)
     rep = authors(row.get("author_r"), year_r)
     tags = tags_of(row)
+    about_rep = None
+    if ABOUT_REPLICATION.search(desc):
+        part = tested_part(desc)
+        if not part:
+            return None, "FReD's description is of the replication, not of the original finding, and names no claim"
+        about_rep, (desc, clause) = desc, part
     claim, claim_from = claim_of(desc, text(row.get("title_o")))
+    if about_rep and clause:                         # "tested whether X", "proposed that X": X is the claim as it stands
+        claim = balanced(desc.rstrip("."))
+        claim = claim[0].upper() + claim[1:] + "."
+    if about_rep:
+        claim_from = "the part of FReD's description that names what was tested (the description is of the replication; the outcome quotes it)"
     k, m = len(rows), len(rows) + len(others)
     study_r = text(row.get("study_r"))
     summary = summary_of(summary_desc or desc, orig, rep, n, mixed, is_pub, tags, effects=k, of_all=m if others else None,
@@ -381,8 +495,8 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     study_o = text(row.get("study_o"))
     ref_o, ref_r = text(row.get("ref_o")), text(row.get("ref_r"))
     overlap = number(row.get("author_overlap_pct"))
-    bits = [f"Replication{' (study ' + study_r + ')' if study_r else ''} of the original finding"
-            f"{' (study ' + study_o + ')' if study_o else ''}."]
+    pr, po = study_phrase(study_r, "the replication's"), study_phrase(study_o, "the original's")
+    bits = [f"Replication of the original finding{' (' + po + ')' if po else ''}{' in ' + pr if pr else ''}."]
     if ref_o:
         bits.append(f"Original: {ref_o}")
     if ref_r:
@@ -417,6 +531,8 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
         if (quote and len(quote) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(qsrc)
                 and not NOT_THE_AUTHORS.search(qsrc) and not NOT_THE_AUTHORS.search(quote)):
             out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
+    if about_rep:
+        out.append(f"FReD describes this replication: \"{about_rep.rstrip()}\"")
     quoted_ = any(x.startswith("In their words") for x in out)
     o = {"description": " ".join(out)}
     if k == 1:
@@ -465,6 +581,7 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
                "in a journal, registry otherwise)"
                + (f"; FReD's {k} effect rows for this finding in this study ({', '.join(uids)}) are one record, one attempt" if k > 1 else "")
                + (f"; field from {fld_from}" if fld and fld_from != "FReD's discipline" else "")
+               + ("; a bracket FReD's description leaves open is closed" if balanced(desc) != desc else "")
                + ("; the replication authors' outcome statement quoted as FReD records it" if quoted_ else "")
                + (f". FReD release {release.get('version')} ({release.get('doi')})." if release.get("version") else "."))
 

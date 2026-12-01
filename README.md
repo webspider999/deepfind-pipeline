@@ -45,7 +45,7 @@ How a record is built:
 
 The `ctgov` workflow runs all three steps on GitHub's runners (this needs internet access to ClinicalTrials.gov and Hugging Face), by hand (`limit`, and `raw_ncts` to keep chosen raw registry entries) or when a branch named `run/ctgov-<N>` or `run/ctgov-all` is pushed. **Unreviewed records are never committed in the clear to this public repo**: the output is encrypted (AES-256, with the key wrapped by the reviewer's RSA public key in `.github/run-output-key.pub.pem`) and only the encrypted files are committed, to the branch `run-output`.
 
-## Mapper 2: FORRT replication data (`forrt/`, mapper 0.2)
+## Mapper 2: FORRT replication data (`forrt/`, mapper 0.3)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -58,12 +58,12 @@ FReD, the FORRT Replication Database (CC BY 4.0), pairs an original finding with
 - Left out, with the reason: successful, "statistically successful but flawed", "descriptive only", "uninformative", and rows with no description of the effect (the claim would have to be guessed).
 
 How a record is built:
-- **Claim:** FReD's description of the effect when it is a statement ("Awe leads to humility."). When the description only names the effect ("Association between X and Y", "Flanker Task"), the claim is that the original finding holds, in FReD's words, with the original paper's title after a short name.
+- **Claim:** FReD's description of the effect when it is a statement ("Awe leads to humility."). When the description only names the effect ("Association between X and Y", "Flanker Task", "The effect of X on perceived Y"), the claim is that the original finding holds, in FReD's words, with the original paper's title after a short name. When the description is of the replication ("The replication tested whether money priming increases system justification. It did not replicate …"), the claim is the part that names what was tested ("Money priming increases system justification.") and the whole description is quoted in the outcome as FReD's. Quote marks around the whole description are dropped; a bracket FReD leaves open is closed, and `source.changes` says so.
 - **Summary:** the finding, the original authors and year, what happened ("did not hold", or "held only in part (a mixed result)", or "did not hold for 2 of the 3 effects tested") in a replication by whom, "as the replication's authors report", the replication's sample in its critical test, and whether the replication is published. A description too long for 300 characters is cut at a word, with an ellipsis. **No two records share a sentence:** where they would, the sentence takes what tells them apart (the start and end of the description, the words that differ, the study of the report or of the original).
 - **Outcome:** the authors' reported outcome; their own words only when FReD took them from the replication report (abstract, a page, a table) and they are under 300 characters. A coder's note in that cell ("subjective replication success rating 0.75") is never shown as the authors' words.
 - **Numbers:** effect sizes and the p-value only when FReD holds them as plain numbers (an exact p-value only).
 - **Tier:** `published` when the replication appeared in a journal; `registry` (on file in a curated database) when it is a preprint (PsyArXiv, OSF, SSRN, Zenodo, arXiv DOIs), a report or a thesis.
-- **Method** names both papers, the original sample, and how many of the replication's authors were authors of the original.
+- **Method** names both papers, the studies in each ("the original's study 1a", "the replication's Experiment 2"; a label that is a code is given as FReD's label), the original sample, and how many of the replication's authors were authors of the original.
 - **Field:** FReD's discipline, one spelling per field ("Cognitive psychology" and "Cognitive Psychology" are one field; FReD's own spelling stays in its codes).
 
 FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), pairs an original paper with one replication or reproduction report, but holds no description of the effect, no sample size and no numbers. So:
@@ -102,7 +102,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-200 tests, at least one per logged fix (160 for ClinicalTrials.gov, 32 for FORRT, 8 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+217 tests, at least one per logged fix (160 for ClinicalTrials.gov, 49 for FORRT, 8 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

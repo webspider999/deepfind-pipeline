@@ -247,6 +247,73 @@ def test_the_review_list_never_points_to_a_record_that_was_not_made():
     assert why["fe00002"] == "the replication's authors report it as successful"
 
 
+def test_a_quote_that_ends_the_description_stays_and_brackets_are_closed():
+    # FReD fe01884: 'Main Effect of Verb Type at Word 15 i.e. "in"' lost its closing quote in mapper 0.2.
+    rec, _ = run(description='Main Effect of Verb Type at Word 15 i.e. "in"')
+    assert rec["claim"].count('"') % 2 == 0 and 'i.e. "in"' in rec["claim"] and 'i.e. "in"' in rec["summary"]
+    # FReD fe04220 leaves its own bracket open; what DeepFind writes after it must not read as inside it.
+    rec, _ = run(description="cleanliness priming effect (scrambled\u2026")
+    for s in (rec["claim"], rec["summary"]):
+        assert s.count("(") == s.count(")"), s
+    assert "(scrambled\u2026)" in rec["summary"] and "a bracket FReD's description leaves open is closed" in rec["source"]["changes"]
+    # A cut inside a bracket closes it (fe04764: "(rather than\u2026 (Tel\u00f3 et al. 2022)").
+    long = "A significant three-way interaction was driven by the treatment preference ratings given to Tagalog speakers (rather than English speakers) in low-performance scenarios, where Tagalog speakers received higher ratings in low- versus high-prestige jobs"
+    rec, _ = run(description=long)
+    assert rec["summary"].count("(") == rec["summary"].count(")") and len(rec["summary"]) <= 300
+    # A lone quote mark at the end of FReD's description is FReD's (fe05184: '... with an excellent model fit."').
+    rec, _ = run(description='Judgments of trustworthiness are strongly predicted by interactions, with an excellent model fit."')
+    assert '"' not in rec["claim"] and '"' not in rec["summary"]
+    # Leaving out the middle never leaves a bracket closed that was not opened (fe02749: "brand … salient) (Lee et al.").
+    from forrt.mapper import cut_middle
+    s = ("Unearned luxury consumption will lead to lower brand attitude than earned luxury consumption when the cues "
+         "are many (effect in the earned conditions when fairness was salient)")
+    c = cut_middle(s, 110)
+    assert c.count("(") == c.count(")") and c.endswith("fairness was salient)") and len(c) <= 110
+
+
+@pytest.mark.parametrize("label, said", [
+    ("2", "its study 2"), ("1 (Effect 1)", "its study 1, Effect 1"), ("Study 1 Survey 2", "its Study 1 Survey 2"),
+    ("Experiment 1", "its Experiment 1"), ("4.6 (as labeled in Many Labs 3 supplement).", "its study 4.6, as labeled in Many Labs 3 supplement"),
+    ("birch2007_1", "its study, FReD's label \"birch2007_1\""), ("combined", "its study, FReD's label \"combined\""),
+])
+def test_fred_study_labels_read_as_words(label, said):
+    from forrt.mapper import study_phrase
+    assert study_phrase(label, "its") == said
+    rec, _ = run(study_r=label)
+    assert "study study" not in rec["method"]["description"].lower() and ".)" not in rec["method"]["description"]
+
+
+@pytest.mark.parametrize("desc, claim", [
+    ("The replication tested whether money priming increases system justification. It did not replicate: d = -0.02, p = .43.",
+     "Money priming increases system justification."),
+    ("Replicated the effect of clipboard weight on perceived importance. No significant differences were observed (p = .54).",
+     "The original finding holds: the effect of clipboard weight on perceived importance."),
+    ("Original study proposed that visual working memory supports mental rotation; replication confirms object-based rather than spatial memory is implicated.",
+     "Visual working memory supports mental rotation."),
+])
+def test_a_description_of_the_replication_is_not_used_as_the_claim(desc, claim):
+    # FReD fe00691, fe02366, fe02206: the description says what the replication found; as a claim it read as a result.
+    rec, _ = run(description=desc)
+    assert rec["claim"] == claim
+    assert "did not replicate" not in rec["summary"] and "No significant" not in rec["summary"] and "confirms" not in rec["summary"]
+    assert f'FReD describes this replication: "{desc}"' in rec["outcome"]["description"]
+    assert "the description is of the replication" in rec["source"]["changes"]
+    assert run(description="The replication found nothing at all")[1].startswith("FReD's description is of the replication")
+
+
+@pytest.mark.parametrize("desc, statement", [
+    ("impact of code variants on code perceived readability", False),                 # fe00502: "perceived" is no verb
+    ("effects of presentation rate [...] on total number of [...] correctly recalled times", False),   # fe02874: "rate"
+    ("effects of recall delay [...] percentage of items that were correctly recalled", False),         # fe02879
+    ("The effect of product units displayed on the package on perceived product quantity", False),      # fe02933
+    ("The impact of God salience on AI acceptance is mediated by feelings of smallness.", True),         # fe02415
+    ("The influence of congruency on task performance depends on alignment", True),                     # fe05381
+])
+def test_a_name_for_an_effect_is_not_read_as_a_statement(desc, statement):
+    rec, _ = run(description=desc)
+    assert rec["claim"].startswith("The original finding holds") is not statement, rec["claim"]
+
+
 def test_different_samples_give_a_range_not_one_number():
     rows = fred_rows({"effect_uid": "fe00001", "n_r": "133"}, {"effect_uid": "fe00002", "n_r": "140"})
     rec = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)[0][0]
