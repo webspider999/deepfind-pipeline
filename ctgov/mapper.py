@@ -18,9 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9.2"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9.3"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.9.2"
+RULES = "rules:deepfind-ctgov@0.9.3"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -158,9 +158,10 @@ LEAD_TAG = re.compile(r"^\s*(part|phase|cohort|group|arm|stage|period|step)\s*([
 # Mapper 0.9.2: the same tag with no colon after it ("Part 1 OMS302" and "Part 2 OMS302", NCT02093689; "Arm B-Ipilimumab",
 # NCT01984255; "Phase Ib - nivolumab", NCT03307603; "Part B, Cohort 1- VS-4718", NCT02651727), and a design word before the
 # name ("Arm A Double-blind Phase: TMC207", NCT01600963). 60 records of the 0.9 run named their treatments with the tag on.
+# Mapper 0.9.3: also before a semicolon ("Phase 2; Low Dose MYOBLOC (15,000 Units)", NCT04099667 and NCT04815967).
 # Not when what follows joins two names ("Group 1 or Orencia treated group") or names a bacterium's group ("Group B Streptococcus").
 BARE_TAG = re.compile(r"^\s*(part|phase|cohort|group|arm|stage|period)\s*([0-9]+[a-z]?|(?-i:[A-Z])|(?-i:[IVX]+)b?)(?![\w])\s*(\([^)]{0,60}\))?\s*"
-                      r"([:,\-\u2013\u2014)]+\s*|\s+(?=[^\W_]))", re.I)
+                      r"([:;,\-\u2013\u2014)]+\s*|\s+(?=[^\W_]))", re.I)
 TAG_KEEP = re.compile(r"(?i)^(or|and|vs\.?(?=\s)|versus|plus|with|&|\+|strep\w*|streptococ\w*|meningococ\w*)\b")
 DESIGN_LEAD = re.compile(r"(?i)^(double[- ]blind(ed)?|single[- ]blind(ed)?|blinded|open[- ]label|OLE|extension)( (phase|period|part|treatment))?\s*[:\-\u2013]\s*(?=\S)")
 

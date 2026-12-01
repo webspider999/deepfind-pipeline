@@ -1329,6 +1329,7 @@ def test_v092_an_arm_that_measures_before_and_after_another_is_not_under_test():
     (["Stage 1-Low dose Testgene", "Stage 2-High dose Testgene"], "Low dose Testgene and High dose Testgene meets"),  # NCT03404024
     (["Group B Streptococcus Testvaccine"], "Group B Streptococcus Testvaccine meets"),              # a bacterium's group stays
     (["Group 1 or Testcept treated group"], "Group 1 or Testcept treated group meets"),            # two names joined stay as written
+    (["Phase 2; Low Dose Testbloc", "Phase 3; Testbloc"], "Low Dose Testbloc and Testbloc meets"),  # 0.9.3: NCT04099667
 ])
 def test_v092_part_tags_without_a_colon_leave_the_names(names, claimed):
     labels = [f"Arm {k}" for k in range(len(names))]

@@ -2,6 +2,16 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## ClinicalTrials.gov mapper 0.9.3 (2026-12-01)
+
+Found by scanning every treatment name in the 0.9.2 run's claims for a part, group or arm tag left on it. The rules' judge is `rules:deepfind-ctgov@0.9.3`.
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A tag before a semicolon stayed on the name | NCT04099667 and NCT04815967: "Phase 2; Low Dose MYOBLOC (15,000 Units)" and "Phase 2; High Dose MYOBLOC (20,000 Units)" | A semicolon after the tag is taken off like a colon | `test_v092_part_tags_without_a_colon_leave_the_names` (a tenth case) |
+
+The only name the scan still finds with a tag on is "Group 1 or Orencia treated group" (NCT01717846), kept as written on purpose: what follows the tag joins two names. Effect on the 4,534 fetched trials (registry entries of the two: run 46711720328): those 2 claims change and nothing else. Effect on the full run: below, once run.
+
 ## ClinicalTrials.gov mapper 0.9.2 (2026-12-01)
 
 Found by reading the 0.9.1 run (GitHub run 46697534188) against the 0.9 run, with the registry entries of the 1,007 trials not fetched before (run 46697593481), so that every trial with an intervention on the procedure list was read beside its arms; and by scanning every name the 0.9 run's claims give for a part, group or arm tag left on it (registry entries of the 56 such trials not yet fetched: run 46698789052). The rules' judge is `rules:deepfind-ctgov@0.9.2`.
@@ -13,7 +23,7 @@ Found by reading the 0.9.1 run (GitHub run 46697534188) against the 0.9 run, wit
 | 3 | Claims named treatments with the registry's part, group or arm tag still on | 60 records of the 0.9 run, all but 4 `no` or `unclear`: "Part 1 OMS302 and Part 2 OMS302" (NCT02093689), "Stage 1 Active Methylenedioxymethamphetamine and Stage 2 Active Methylenedioxymethamphetamine" (NCT00252174), "Arm B-Ipilimumab …" (NCT01984255), "Phase Ib - nivolumab" (NCT03307603), "Part B, Cohort 1- VS-4718, …" (NCT02651727), "Arm A Double-blind Phase: TMC207" (NCT01600963): 0.9's rule took a tag off only before a colon or a spaced dash | A tag is taken off with no colon after it, before a dash with or without spaces, with a bracket after it, or several in a row ("Part B, Cohort 1-"), and a design word before the name ("Double-blind Phase:"); the same treatment is then named once. Not when what follows joins two names ("Group 1 or …") or is a bacterium's group ("Group B Streptococcus") | `test_v092_part_tags_without_a_colon_leave_the_names` (9 cases) |
 | 4 | A control behind a part tag was named as the treatment | NCT05449665 "Control and High Fibre (and 1 more)" from "Phase 1 - Control" | The control, group and procedure checks also read the name without its tag | `test_v092_a_control_behind_a_part_tag_is_a_control` |
 
-Effect on the 4,532 fetched trials, re-mapped with the 0.9 run's labels: 26 claims change, no count changes and nothing moves between held, skipped and mapped. Effect on the full run: below, once run.
+Effect on the 4,532 fetched trials, re-mapped with the 0.9 run's labels: 26 claims change, no count changes and nothing moves between held, skipped and mapped. Effect on the full run (GitHub run 46704772281, commit 84c8acd): exactly the same 26 claims change, word for word as re-mapped; 30,476 records, 1,859 counting against their claim, 1,174 `unclear`, 27,443 `no`, as in 0.9.1; no two records share a sentence. Reading it found two more names with the tag left on, before a semicolon, fixed in 0.9.3.
 
 Known limit: NCT04450212 still names "Buccal Swab Collection for DNA Isolation" beside the vitamin K it tests: the registry files the swab, a screening step, as an experimental arm of its own, and nothing in the arms tells it from a procedure under comparison. It is a `no` record, and 0.9 named it the same way.
 
