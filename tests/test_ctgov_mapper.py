@@ -988,15 +988,15 @@ def test_day7_a_treatment_every_arm_gives_is_background():
                        {"type": "DRUG", "name": "Teststatin", "armGroupLabels": ["Combination Therapy", "Monotherapy"]}]))
     r, w = m(s)
     assert w is None and "Testacin meets" in r["claim"] and "Teststatin" not in r["claim"]
-    # Two arms under test, one the shared treatment alone, the other it with something added (mapper 0.8): the shared
-    # one is what was tested, alone and in combination (NCT01034657 LBH589 alone or with epoetin alfa had claimed
-    # "Epoetin Alfa"; NCT03135028 entospletinib alone or with daunorubicin and cytarabine had claimed the chemotherapy)
+    # Two arms under test, one the shared treatment alone, the other it with something added: the registry cannot say
+    # which is new (mapper 0.8 named both in registry order, 0.7 the added one); mapper 0.9 says what the arms gave
+    # (NCT01034657 LBH589 alone or with epoetin alfa; NCT06571708 gemcitabine, cisplatin and cemiplimab with or without fianlimab)
     s = study(protocolSection__armsInterventionsModule=arms(
         ("Combination Therapy", "EXPERIMENTAL"), ("Monotherapy", "EXPERIMENTAL"),
         interventions=[{"type": "DRUG", "name": "Testacin", "armGroupLabels": ["Combination Therapy"]},
                        {"type": "DRUG", "name": "Teststatin", "armGroupLabels": ["Combination Therapy", "Monotherapy"]}]))
     r, w = m(s)
-    assert w is None and "Testacin and Teststatin meets" in r["claim"]
+    assert w is None and "Teststatin with or without Testacin meets" in r["claim"]
 
 
 # ----- mapper 0.8: the fix round after the Day 7 runs (each case is a 0.7 record read in the full run) -----
@@ -1022,7 +1022,7 @@ def test_v08_new_drug_alone_and_with_a_backbone_is_the_new_drug():
         interventions=[{"type": "DRUG", "name": "Testnib", "armGroupLabels": ["Testnib alone", "Testnib + Testumab"]},
                        {"type": "DRUG", "name": "Testumab", "armGroupLabels": ["Testnib + Testumab"]}]))
     r, w = m(s)
-    assert w is None and "Testnib and Testumab meets" in r["claim"]
+    assert w is None and "Testnib with or without Testumab meets" in r["claim"]  # mapper 0.9 wording
 
 
 def test_v08_dose_text_followed_by_does_not_explain_a_control_arm():
@@ -1133,3 +1133,135 @@ def test_v08_names_that_are_groups_and_conditions_that_are_not():
         s = study(protocolSection__conditionsModule={"conditions": [cond]})
         r, w = m(s)
         assert r is None and w.startswith("no condition named"), cond
+
+
+# ----- mapper 0.9: the fix round after the 0.8 run (each case is a 0.8 record read in the full run) -----
+
+def test_v09_a_regimen_with_or_without_an_added_drug_names_both():
+    # NCT06571708 "Gemcitabine/Cisplatin Plus Cemiplimab With or Without Fianlimab": 0.8 claimed "Gemcitabine and
+    # Cisplatin (and 2 more interventions)", the added drug out of sight; both arms filed as experimental
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Group 1: Testcitabine/Testplatin/Testlimab", "EXPERIMENTAL"), ("Group 2: Testcitabine/Testplatin/Testlimab/Fianotest", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": n, "armGroupLabels": ["Group 1: Testcitabine/Testplatin/Testlimab",
+                                                                      "Group 2: Testcitabine/Testplatin/Testlimab/Fianotest"]}
+                       for n in ("Testcitabine", "Testplatin", "Testlimab")]
+        + [{"type": "DRUG", "name": "Fianotest", "armGroupLabels": ["Group 2: Testcitabine/Testplatin/Testlimab/Fianotest"]}]))
+    r, w = m(s)
+    assert w is None
+    assert r["claim"].startswith("In Test Condition, Testcitabine and Testplatin (and 1 more intervention) with or without Fianotest meets")
+    assert "with or without Fianotest in Test Condition" in r["summary"]
+    assert "the registry does not say which is new" in r["source"]["changes"]
+    # a new drug alone and with one partner or another (NCT05006794 zamzetoclax alone, with docetaxel, with sacituzumab)
+    s = study(protocolSection__designModule__designInfo={"allocation": "NON_RANDOMIZED", "interventionModel": "SEQUENTIAL"},
+              protocolSection__armsInterventionsModule=arms(
+        ("Part A: Testoclax", "EXPERIMENTAL"), ("Part B: Testoclax + Testaxel", "EXPERIMENTAL"), ("Part C: Testoclax + Testecan", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testoclax", "armGroupLabels": ["Part A: Testoclax", "Part B: Testoclax + Testaxel", "Part C: Testoclax + Testecan"]},
+                       {"type": "DRUG", "name": "Testaxel", "armGroupLabels": ["Part B: Testoclax + Testaxel"]},
+                       {"type": "DRUG", "name": "Testecan", "armGroupLabels": ["Part C: Testoclax + Testecan"]}]))
+    r, w = m(s)
+    assert w is None and "Testoclax with or without Testaxel or Testecan meets" in r["claim"]
+    # a crossover gives every participant every arm: no "with or without"
+    s = study(protocolSection__designModule__designInfo={"allocation": "RANDOMIZED", "interventionModel": "CROSSOVER"},
+              protocolSection__armsInterventionsModule=arms(
+        ("Testnib alone", "EXPERIMENTAL"), ("Testnib + Testumab", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testnib", "armGroupLabels": ["Testnib alone", "Testnib + Testumab"]},
+                       {"type": "DRUG", "name": "Testumab", "armGroupLabels": ["Testnib + Testumab"]}]))
+    r, w = m(s)
+    assert w is None and "with or without" not in r["claim"] and "Testnib and Testumab meets" in r["claim"]
+    # the same drug in another form is not an added treatment (NCT02058407 capsule and solution)
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Capsule", "EXPERIMENTAL"), ("Capsule + solution", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "TST2793660 capsule", "armGroupLabels": ["Capsule", "Capsule + solution"]},
+                       {"type": "DRUG", "name": "TST2793660 solution", "armGroupLabels": ["Capsule + solution"]}]))
+    r, w = m(s)
+    assert w is None and "with or without" not in r["claim"]
+
+
+def test_v09_a_name_with_a_comma_is_quoted():
+    # NCT00434993 "In Respiratory Distress Syndrome, Adult, Albuterol Sulfate meets ...": where does the condition end?
+    s = study(protocolSection__conditionsModule={"conditions": ["Respiratory Distress Syndrome, Adult"]},
+              protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Testlipid, 20% Emulsion"},
+                                                                          {"type": "DRUG", "name": "Testropine"}]})
+    r, w = m(s)
+    assert w is None
+    assert r["claim"].startswith('In "Respiratory Distress Syndrome, Adult", "Testlipid, 20% Emulsion" and Testropine meets')
+    assert 'in "Respiratory Distress Syndrome, Adult"' in r["summary"]
+    assert r["tested_on"]["description"] == "Conditions listed in the registry: Respiratory Distress Syndrome, Adult"  # as listed
+    # a phase tag before a condition is left out of the sentence (NCT01898156 "Phase 2 Portion : Small Cell Lung Cancer(SCLC)")
+    r, w = m(study(protocolSection__conditionsModule={"conditions": ["Phase 2 Portion : Test Cancer(TC)"]}))
+    assert r["claim"].startswith("In Test Cancer(TC), Testdrug-A meets")
+
+
+def test_v09_part_tags_and_group_names():
+    # NCT04374136 "Part 1 Blinded - AL001 and Part 2 (OLE Treatment) - AL001"
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Part 1 Blinded - Testmab", "EXPERIMENTAL"), ("Part 1 Blinded - Placebo", "PLACEBO_COMPARATOR"),
+        ("Part 2 (OLE Treatment) - Testmab", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Part 1 Blinded - Testmab", "armGroupLabels": ["Part 1 Blinded - Testmab"]},
+                       {"type": "DRUG", "name": "Part 1 Blinded - Placebo", "armGroupLabels": ["Part 1 Blinded - Placebo"]},
+                       {"type": "DRUG", "name": "Part 2 (OLE Treatment) - Testmab", "armGroupLabels": ["Part 2 (OLE Treatment) - Testmab"]}]))
+    r, w = m(s)
+    assert w is None and r["claim"].startswith("In Test Condition, Testmab meets")
+    # NCT03938337 names its interventions by cohort only; NCT01499251 by phase ("Phase 1 Dose Escalation", "Phase 1b",
+    # "Ancillary Study"): no treatment is named, so the trial is skipped, never claimed for a cohort
+    for names in (["Cohort 1 Not Previously Treated", "Cohort 2 Treated Previously"],
+                  ["Phase 1 Dose Escalation", "Phase 1b", "Ancillary Study"]):
+        s = study(protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": n} for n in names]})
+        r, w = m(s, labels=["Safety and Side Effects"])
+        assert r is None and w == "no active intervention named", names
+    # brackets that name the treatment are its name (NCT04540848 "Group A (Exparel plus supraclavicular block)")
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "DRUG", "name": "Group A (Testarel plus supraclavicular block)"}, {"type": "DRUG", "name": "Part 1 (TST-6129)"}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and "Testarel plus supraclavicular block and TST-6129" in r["claim"]
+    # "Part A: Testumab" is a treatment with a tag, not a group
+    assert not mapper._group_only("Part A: Testumab") and mapper._group_only("Phase 1b") and mapper._group_only("Cohort 2 Treated Previously")
+
+
+@pytest.mark.parametrize("name", ["EPIC 26", "PSA Measurement", "Sexual History Inventory for Men", "protein expression analysis",
+                                  "Mini Mental State Examination", "6 Minutes Walk Test", "Samples collection", "Echocardiography",
+                                  "Leukapheresis", "Multigated Acquisition Scan", "Next Generation Sequencing", "Post test administration",
+                                  "Psychological and Sociological evaluation", "Tobacco and alcohol status follow-up"])
+def test_v09_procedures_and_questionnaires_beside_a_treatment(name):
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "PROCEDURE", "name": "Testmembrane Placement"}, {"type": "OTHER", "name": name}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and name not in r["claim"] and "Testmembrane Placement" in r["claim"]
+
+
+def test_v09_a_challenge_agent_is_not_the_treatment():
+    # NCT02918266 "TAK-071 Scopolamine-Induced Cognitive Impairment Study" claimed "Scopolamine and TAK-071"
+    s = study(protocolSection__identificationModule={"nctId": "NCT00000001", "briefTitle": "TST-071 Scopolamine-Induced Cognitive Impairment Study"},
+              protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Scopolamine"},
+                                                                          {"type": "DRUG", "name": "TST-071"}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and "Scopolamine" not in r["claim"] and "TST-071 meets" in r["claim"]
+    assert "Scopolamine (drug)" in r["method"]["description"]  # the registry's list stays
+    # NCT01809340: minocycline is named in its own right, so "Ketamine/Minocycline-induced Symptoms Response" leaves it in
+    s = study(protocolSection__identificationModule={"nctId": "NCT00000001", "briefTitle":
+              "The Effect of Testocycline on Relapse After Successful Intravenous Testamine/Testocycline-induced Symptoms Response"},
+              protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Testocycline"},
+                                                                          {"type": "DRUG", "name": "Testamine"}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and "Testocycline and Testamine meets" in r["claim"]
+    # NCT00895245 "Preventing Nausea and Vomiting Caused by Cisplatin": cisplatin is the challenge
+    s = study(protocolSection__identificationModule={"nctId": "NCT00000001", "briefTitle": "Testitant in Preventing Nausea Caused by Testplatin"},
+              protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Testitant"},
+                                                                          {"type": "DRUG", "name": "Testplatin"}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and "Testplatin" not in r["claim"]
+
+
+@pytest.mark.parametrize("description,held", [
+    ("Patients will be enrolled to one of the following expansion cohorts: Cohort A, Cohort B.", False),  # NCT04577963
+    ("Cohort 1 will be randomized to one of the following treatment groups: a) Teststat, b) Testlutide.", False),  # NCT02367690
+    ("Participants receive Teststat; glucocorticoid taper with Testlutide at the investigator's discretion.", False),  # NCT04882072
+    ("Patients receive Teststat and Testlutide or Testplatin at physician's discretion.", True),  # NCT04971187
+    ("Participants will receive one of the following listed drugs: 1) Teststat, 2) Testlutide", True),  # NCT04531176
+])
+def test_v09_a_choice_must_be_between_treatments(description, held):
+    s = study(protocolSection__armsInterventionsModule={
+        "armGroups": [{"label": "Drug arm", "type": "EXPERIMENTAL", "description": description}],
+        "interventions": [{"type": "DRUG", "name": n, "armGroupLabels": ["Drug arm"]} for n in ("Teststat", "Testlutide", "Testplatin")]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert (w == mapper.HOLD_CHOICE) == held, (description, w)

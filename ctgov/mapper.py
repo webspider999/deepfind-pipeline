@@ -18,9 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.8"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.8"
+RULES = "rules:deepfind-ctgov@0.9"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -119,12 +119,42 @@ ANCILLARY = re.compile(
     r"|\bsurveys?( administration)?\s*$|^\s*(gene expression|genetic|genomic|molecular|cytogenetic|mutation(al)?) (analysis|analyses|profiling|testing|study|studies)\s*$"
     r"|^\s*((reverse transcriptase[- ])?polymerase chain reaction|(RT-?|q)?PCR|fluorescence in situ hybridi[sz]ation|FISH|mass spectrometry|ELISA"
     r"|immunoenzyme technique|western blot(ting)?|microarray analysis|enzyme-linked immunosorbent assay|nucleic acid sequencing)\s*$"
-    r"|^\s*(buccal|nasal|nasopharyngeal|oral|throat) swabs?( collection)?\s*$|^\s*(saliva|stool|urine|sputum) (samples?|collection|sampling)\s*$", re.I)
+    r"|^\s*(buccal|nasal|nasopharyngeal|oral|throat) swabs?( collection)?\s*$|^\s*(saliva|stool|urine|sputum) (samples?|collection|sampling)\s*$"
+    # Mapper 0.9 (the 0.8 run read in full): questionnaires, measurements, tests and procedures beside a treatment
+    # (NCT02710422 "Amniotic Membrane Placement and EPIC 26 and PSA Measurement and Sexual History Inventory for Men",
+    # NCT00608595 "celecoxib and protein expression analysis", NCT04516538 "Mini Mental State Examination",
+    # NCT03276819 "Samples collection", NCT06343376 "Echocardiography", "Leukapheresis", "Multigated Acquisition Scan")
+    r"|^\s*[\w/.' -]{0,40}\bmeasurements?\s*$|\binventor(y|ies)\b|^\s*EPIC[- ]?\d+\s*$|^\s*[\w' -]{0,40}\bexamination\s*$"
+    r"|^\s*(\d+|six)[- ]?minutes?[- ]walk(ing)?[- ](test|distance)\s*$|^\s*timed up and go( test)?\s*$"
+    r"|^\s*(pre|post)[- ]?test( administration)?\s*$|\btest administration\s*$|^\s*[\w ]{0,40}\bevaluations?\s*$"
+    r"|^\s*(blood |tissue |research |biological |biospecimen )?samples? collection\s*$|^\s*\w+ sampling\s*$"
+    r"|^\s*(echocardiography|multigated acquisition( scan)?|MUGA( scan)?|leukapheresis|apheresis)\s*$"
+    r"|^\s*(next[- ]generation |whole[- ](exome|genome) )?sequencing\s*$|^\s*bone marrow tests?\s*$"
+    r"|^\s*protein expression analys[ie]s\s*$|^\s*[\w ]{0,40}\bfollow[- ]?up\s*$", re.I)
 # Mapper 0.8: an intervention "named" by its group, cohort or design ("Cohort 1 (triple-drug group)", NCT07000344; "Open-Label",
 # NCT00457951) names no treatment.
 GROUP_LABEL = re.compile(
     r"^\s*((cohort|group|arm|part|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b\s*(\([^)]*\))?"
-    r"|open[- ]label( (arm|phase|period|treatment|cohort|group))?|(treatment|study|intervention|experimental) (arm|group|cohort))\s*$", re.I)
+    r"|open[- ]label( (arm|phase|period|treatment|cohort|group))?|(treatment|study|intervention|experimental) (arm|group|cohort)"
+    # mapper 0.9: NCT01499251 "Ancillary Study"
+    r"|(ancillary|main|core|pilot|sub-?) ?stud(y|ies))\s*$", re.I)
+# Mapper 0.9: a name that is a group, cohort or phase tag followed only by words about the design or the participants
+# (NCT03938337 "Cohort 1 Not Previously Treated", NCT01499251 "Phase 1 Dose Escalation" and "Phase 1b", both counted
+# against their claims in the 0.8 run with no treatment named).
+GROUP_TAG = re.compile(r"^\s*(cohort|group|arm|part|phase|stage|period|step)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b(?P<rest>.*)$", re.I)
+DESIGN_WORDS = set("""a b c and of the with in for dose doses dosing escalation expansion not previously treated untreated pretreated
+    pre-treated naive naïve relapsed refractory blinded double-blind double blind open label open-label portion safety run-in lead-in
+    randomized randomised non-randomized non-randomised ancillary study sub-study substudy extension main pilot core follow-up
+    followup patients participants subjects adult adults pediatric paediatric children healthy volunteers monotherapy combination
+    treatment intervention experimental active arm group cohort part phase period stage only first second third initial
+    escalating expanded optimization optimisation finding confirmation confirmatory exploratory blind run lead pre non sub follow up
+    label""".split())
+# Words that say nothing about which treatment a group gets ("Cohort 1 (triple-drug group)").
+GENERIC_WORDS = DESIGN_WORDS | set("""drug drugs dual triple single quadruple control standard therapy regimen high low mid medium
+    intervention interventions group""".split())
+# Mapper 0.9: a part, group or phase tag at the start of a name ("Part 1 Blinded - AL001", NCT04374136; "Group 1: Radiation,
+# Paclitaxel, Carbo, Dasatinib days 1-47", NCT00787852), left out of the claim's names.
+LEAD_TAG = re.compile(r"^\s*(part|phase|cohort|group|arm|stage|period|step)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b[^:\-\u2013]{0,30}?\s*(:|\s[-\u2013]\s)\s*(?=\S)", re.I)
 # Mapper 0.8: the words a registry puts in a name to say which part or arm it belongs to, left out of the claim's names
 # ("GLWL-01, Part A" and "GLWL-01, Part B" are one treatment), and a prefix naming the arm's role ("Comparator: raltegravir").
 PART_TAG = re.compile(r"\s*(\((part|stage|cohort|period) [A-Z0-9]{1,3}\)|[,-]\s*(part|stage|cohort|period) [A-Z0-9]{1,3})\s*$", re.I)
@@ -136,6 +166,13 @@ CHOICE_ARM = re.compile(
     r"|any (one )?of the (following|listed)|(physician|investigator|clinician|doctor)'?s'? (choice|discretion)|at the discretion of the (treating )?(physician|investigator|clinician)"
     r"|choice of (\w+ )?(drugs?|medications?|treatments?|agents?|regimens?))", re.I)
 LIST_CHOICE = re.compile(r"(?i)\bone of (the (following|listed)|these|those|\d+|two|three|four|five|several)\b|\bany (one )?of the (following|listed)\b")
+# Mapper 0.9: "one of the following" that lists cohorts, groups or doses, or follows "randomised to", is no choice of
+# treatment (NCT04577963 "enrolled to one of the following expansion cohorts", NCT02367690 "randomized to one of the
+# following treatment groups").
+NOT_A_TREATMENT_CHOICE = re.compile(
+    r"(?i)\b(randomi[sz]ed|assigned|allocated|enrolled|stratified|entered|placed)( in)? ?to (one of|any (one )?of)\b"
+    r"|\bone of the (following|listed)\s+(\w+[\s-]+){0,3}?(cohorts?|groups?|arms?|parts?|strat(a|um)|populations?|indications?"
+    r"|tumou?r types?|diseases?|dose levels?|doses|schedules?|sites?|cent(er|re)s?|sequences?)\b")
 # Mapper 0.7: the stop reason names only part of a trial with several arms under test (NCT03838848 "Cohort D and E",
 # NCT01002339 "in the Cyclosporin A group", NCT05567783 "VIR-2482 1200 mg").
 PART_OF_TRIAL = re.compile(
@@ -284,7 +321,14 @@ def _short(text: str, limit: int) -> str:
     return cut
 
 
-def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = True) -> str:
+def _quoted(x: str) -> str:
+    """Mapper 0.9: a name with a comma in it is quoted, so a sentence shows where it ends ("In Respiratory Distress
+    Syndrome, Adult, Albuterol Sulfate meets ...", NCT00434993, could not be read)."""
+    return f'"{x}"' if "," in x and '"' not in x else x
+
+
+def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = True, quote: bool = False,
+             conj: str = "and") -> str:
     """noun is the plural; fix 6: one left over reads '(and 1 more intervention)'.
     more=False leaves out the '(and N more …)' count (the full list stays in the record)."""
     # Each name as a sentence can carry it: a bracket the registry leaves open is closed ("Densiron [(F6H8)") and a
@@ -292,11 +336,13 @@ def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = Tr
     # mapper 0.6: a full stop that ends a name ends nothing in the sentence ("Hematopoietic stem cell transplantation. meets",
     # about 250 sentences in the 0.5 run); an ellipsis from a cut stays
     shown = [balanced(_short(x, limit).rstrip(",;:. ")) for x in items[:keep]]
-    text = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    if quote:
+        shown = [_quoted(x) for x in shown]
+    text = f" {conj} ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + f" {conj} " + shown[-1]
     rest = len(items) - len(shown)
     if not rest or not more:
         return text
-    return text + f" (and {rest} more {noun if rest > 1 else noun[:-1]})"
+    return text + f" ({conj} {rest} more {noun if rest > 1 else noun[:-1]})"
 
 
 # Mapper 0.7 (Day 7 review): outcome measures that are not about whether the treatment works.
@@ -373,8 +419,12 @@ def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str]
 
 
 def _shown_condition(c: str) -> str:
-    """Fix 5: 'Healthy' as a condition reads 'healthy volunteers' in sentences."""
-    return "healthy volunteers" if HEALTHY.fullmatch(c.strip()) else c
+    """Fix 5: 'Healthy' as a condition reads 'healthy volunteers' in sentences.
+    Mapper 0.9: a phase or part tag at its start is left out of the sentence (NCT01898156 "Phase 2 Portion : Small Cell
+    Lung Cancer(SCLC)"); the registry's list stays in tested_on."""
+    if HEALTHY.fullmatch(c.strip()):
+        return "healthy volunteers"
+    return re.sub(r"(?i)^\s*(phase|part|cohort|stage)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)( portion)?\s*:\s*(?=\S)", "", c)
 
 
 def draft_number(nct: str) -> int:
@@ -434,9 +484,9 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
     what only a placebo arm gets (saline) is never the treatment, and an arm labelled as standard care gives
     way to the others (NCT02326675); study procedures are not treatments when anything else is named."""
     aim = ps.get("armsInterventionsModule") or {}
-    interventions = [i for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
+    interventions = [_bracket_named(i) for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
     usable = [i for i in interventions if not CONTROL_NAME.search(signals.clean(i["name"]) or "")
-              and not GROUP_LABEL.search(signals.clean(i["name"]) or "")]
+              and not GROUP_LABEL.search(signals.clean(i["name"]) or "") and not _group_only(i["name"])]
     arms = _arms(ps)
     if arms and any(i.get("armGroupLabels") for i in interventions):
         # Fix 1b: a control-sounding name is never the treatment, even when the registry files it under an
@@ -453,6 +503,95 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
         # every arm filed as a placebo comparator (NCT00370942 files its three GW823093C arms so) says nothing
         return _drop_ancillary(preferred or not_placebo or usable), "names"
     return _drop_ancillary(usable), "names"
+
+
+def _group_only(name: str) -> bool:
+    """Mapper 0.9: a group, cohort or phase tag followed only by words about the design or the participants."""
+    m = GROUP_TAG.match(signals.clean(name) or "")
+    if not m:
+        return False
+    words = re.findall(r"[^\W_]+", m.group("rest").lower())
+    return all(w in DESIGN_WORDS or re.fullmatch(r"\d+[a-z]?|[a-z]|[ivx]+", w) for w in words)
+
+
+def _bracket_named(i: dict) -> dict:
+    """Mapper 0.9: a group label whose brackets name the treatment gives the brackets as its name ("Group A (Exparel
+    plus supraclavicular block)", NCT04540848; "Part 1 (STI-6129)", NCT05519527): 0.8 left these trials with no treatment.
+    Brackets that only describe the group ("Cohort 1 (triple-drug group)") name none."""
+    m = re.match(r"(?i)^\s*(cohort|group|arm|part|phase|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b\s*\(([^()]+)\)\s*$",
+                 signals.clean(i["name"]) or "")
+    if not m:
+        return i
+    inner = m.group(3).strip()
+    if all(w in GENERIC_WORDS or w.isdigit() for w in re.findall(r"[^\W_]+", inner.lower())):
+        return i
+    return {**i, "name": inner}
+
+
+def _drop_challenge(ps: dict, active: list[dict]) -> list[dict]:
+    """Mapper 0.9: a drug the title says induces the condition studied is the challenge, not the treatment (NCT02918266
+    "TAK-071 Scopolamine-Induced Cognitive Impairment Study" claimed "Scopolamine and TAK-071"), when anything else is named."""
+    idm = ps.get("identificationModule") or {}
+    title = " ".join(x for x in (idm.get("briefTitle"), idm.get("officialTitle")) if x)
+    rest = []
+    for i in active:
+        words = re.findall(r"[A-Za-z][A-Za-z0-9-]{2,}", signals.clean(i["name"]) or "")
+        w = re.escape(words[0]) if words else None
+        challenge = (re.compile(rf"(?i)\b{w}[- ]induced\b(?!\s+(\w+\s+)?(response|remission|improvement|benefit))"
+                                rf"|\b(induced|caused) by {w}\b|\b{w}[- ]challenge\b") if w else None)
+        # a drug the title also names in its own right is the one tested (NCT01809340 "The Effect of Minocycline on
+        # Relapse After Successful Intravenous Ketamine/Minocycline-induced Symptoms Response")
+        if challenge and challenge.search(title) and not re.search(rf"(?i)\b{w}\b", challenge.sub(" ", title)):
+            continue
+        rest.append(i)
+    return rest if rest and len(rest) < len(active) else active
+
+
+def _with_or_without(ps: dict, active: list[dict], picked_by: str) -> tuple[list[str], list[str], str] | None:
+    """Mapper 0.9: when the arms under test give the same treatments, one of them alone and the others with something
+    added, and no arm is filed as the control, the registry cannot say which is new: the shared treatments
+    (NCT03323398 mRNA-2416, alone and with durvalumab) or the added one (NCT06571708 fianlimab, added to gemcitabine,
+    cisplatin and cemiplimab). 0.8 named them all in registry order, so the claim read "Gemcitabine and Cisplatin (and 2
+    more interventions)" for a fianlimab trial; 0.7 dropped the shared ones, so it read "durvalumab" for mRNA-2416. The
+    claim says what the arms gave, as these trials' own titles do: "<shared> with or without <added>". Returns (shared
+    names, added names, "and" or "or"); None otherwise. Not for a crossover, where every participant gets every arm."""
+    if _get(ps, "designModule", "designInfo", "interventionModel") == "CROSSOVER":
+        return None
+    arms = _arms(ps)
+    sets = _test_arm_sets(ps, active, picked_by)
+    if len(sets) < 2:
+        return None
+    common = set.intersection(*sets)
+    if not common or not any(x - common for x in sets):
+        return None
+    alone = [a for a in arms.values() if {i["name"] for i in active if a.get("label") in (i.get("armGroupLabels") or [])} == common
+             and not (_arm_is_placebo(a) or _label_control(a))]
+    if not (alone and all(a.get("type") in (None, "EXPERIMENTAL", "OTHER") for a in alone)):
+        return None
+    shared = _claim_names([i for i in active if i["name"] in common])
+    adds = []
+    for x in sets:
+        if x - common and (x - common) not in adds:
+            adds.append(x - common)
+    first = {n.lower() for n in shared}
+    if len(adds) > 1 and all(len(d) == 1 for d in adds):  # each arm adds a different one: "with or without A or B"
+        added, conj = _claim_names([next(i for i in active if i["name"] == next(iter(d))) for d in adds]), "or"
+    else:
+        added, conj = _claim_names([i for i in active if i["name"] not in common]), "and"
+    added = [n for n in added if n.lower() not in first]
+    # the same drug in another form or dose is no added treatment (NCT02058407 "GSK2793660 capsule" and "GSK2793660 solution")
+    if all(_norm_treatment(n) in {_norm_treatment(x) for x in shared} for n in added):
+        return None
+    return (shared, added, conj) if shared and added else None
+
+
+def _names_text(names: list[str], split, keep: int, limit: int, more: bool = True) -> str:
+    """The treatments as a sentence names them (mapper 0.9: "<shared> with or without <added>" where that applies)."""
+    if split:
+        shared, added, conj = split
+        return (f"{_listing(shared, keep, limit, 'interventions', more, quote=True)} with or without "
+                f"{_listing(added, keep, limit, 'interventions', more, quote=True, conj=conj)}")
+    return _listing(names, keep, limit, "interventions", more, quote=True)
 
 
 def _norm_treatment(name: str) -> str:
@@ -482,6 +621,7 @@ def _claim_names(active: list[dict]) -> list[str]:
     for i in active:
         n = signals.clean(i["name"]).strip()
         n = ROLE_PREFIX.sub("", PART_TAG.sub("", n)).strip() or n
+        n = LEAD_TAG.sub("", n).strip() or n  # mapper 0.9: "Part 1 Blinded - AL001"
         if n.lower() not in [x.lower() for x in names]:
             names.append(n)
     return names
@@ -574,8 +714,12 @@ def _design_problem(ps: dict, active: list[dict], picked_by: str) -> tuple[str, 
             chosen = CHOICE_ARM.search(sentence)
             if not chosen:
                 continue
+            if NOT_A_TREATMENT_CHOICE.search(sentence):
+                continue
             listed = sum(1 for i in given if _name_words(i) & {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", sentence)})
-            if LIST_CHOICE.search(sentence) or listed >= 2:
+            # mapper 0.9: discretion offers a choice only between alternatives (NCT04882072's "glucocorticoid taper at
+            # the investigator's discretion" offers none; NCT04971187's "carboplatin or cisplatin" does)
+            if LIST_CHOICE.search(sentence) or (listed >= 2 and re.search(r"(?i)\b(or|either)\b", sentence)):
                 return HOLD_CHOICE, chosen.group(0)
     design = _get(ps, "designModule", "designInfo") or {}
     aim = ps.get("armsInterventionsModule") or {}
@@ -861,6 +1005,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     active, picked_by = treatments(ps)
     active = _drop_background(ps, active)
     active = _drop_shared(ps, active, picked_by)
+    active = _drop_challenge(ps, active)
     if not active:
         return None, "no active intervention named"
     conditions, not_conditions = _conditions(ps)
@@ -949,14 +1094,15 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
 
     # ----- what was tested and on what -----
     names = _claim_names(active)
+    split = _with_or_without(ps, active, picked_by)
     primaries = [signals.clean(o["measure"]).strip() for o in (_get(ps, "outcomesModule", "primaryOutcomes") or [])
                  if o.get("measure")]
     shown_conds = []
     for c in conditions:
         if _shown_condition(c) not in shown_conds:
             shown_conds.append(_shown_condition(c))
-    cond_text = _listing(shown_conds, 2, 120, "conditions")
-    intv_text = _listing(names, 2, 100, "interventions")
+    cond_text = _listing(shown_conds, 2, 120, "conditions", quote=True)
+    intv_text = _names_text(names, split, 2, 100)
     claim = _claim(cond_text, intv_text, primaries, cats, counts)
 
     tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions + not_conditions)}
@@ -1025,8 +1171,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     for reasons_text, keep, limit, with_enrolled, with_phase, more in steps:
         lead = f"{phase} trial" if (phase and with_phase) else "trial"
         article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
-        s = (f"{article} {lead} of {_listing(names, keep, limit, 'interventions', more)} in "
-             f"{_listing(shown_conds, keep, limit, 'conditions', more)}{enrolled if with_enrolled else ''} was "
+        s = (f"{article} {lead} of {_names_text(names, split, keep, limit, more)} in "
+             f"{_listing(shown_conds, keep, limit, 'conditions', more, quote=True)}{enrolled if with_enrolled else ''} was "
              f"{status_phrase} for {reader}{reasons_text}{COUNTS_TAIL[counts]} ({how_sure}).")
         if len(s) <= SUMMARY_MAX:
             summary = s
@@ -1092,7 +1238,10 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             "licence": "ClinicalTrials.gov terms and conditions",
             "retrieved": retrieved,
             "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind "
-                        f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}); "
+                        f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}"
+                        + ("; the arms under test give the same treatments, one alone and the others with something added, and "
+                           "the registry does not say which is new, so the claim names them as \"with or without\"" if split else "")
+                        + "); "
                         + (f"stop-reason categories assigned by DeepFind's fixed rules ({RULES}) from the "
                            f"registry's stop-reason text, in place of those {labelled_by} had assigned (see the outcome); that text "
                            if stop_by == RULES else
