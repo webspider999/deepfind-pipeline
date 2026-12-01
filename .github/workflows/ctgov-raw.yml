@@ -1,0 +1,72 @@
+name: ctgov-raw
+# The review's source check (Day 7): fetch the full registry entries of chosen trials, exactly as the
+# ClinicalTrials.gov API v2 returns them, so a reviewer can read each mapped record against its source.
+# Registry entries are public, but they are packed with the review's other material, so the output is
+# encrypted the same way as a mapper run (AES-256, key wrapped with .github/run-output-key.pub.pem) and only
+# the encrypted files are committed, to the branch run-output.
+on:
+  workflow_dispatch:
+    inputs:
+      ncts:
+        description: "NCT numbers, comma-separated"
+        required: true
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Fetch the registry entries
+        env:
+          NCTS: ${{ github.event.inputs.ncts }}
+        run: |
+          mkdir -p data/ctgov-raw
+          python - <<'EOF'
+          import json, os, time
+          from ctgov.fetch import get
+          ncts = [x.strip() for x in os.environ["NCTS"].split(",") if x.strip()]
+          got = {}
+          for i in range(0, len(ncts), 20):
+              batch = ncts[i:i + 20]
+              data = get({"filter.ids": ",".join(batch), "pageSize": 100, "format": "json"})
+              for s in data.get("studies", []):
+                  got[s["protocolSection"]["identificationModule"]["nctId"]] = s
+              time.sleep(2)
+          for nct, s in got.items():
+              json.dump(s, open(f"data/ctgov-raw/{nct}.json", "w"), indent=2)
+          missing = [n for n in ncts if n not in got]
+          json.dump({"asked": len(ncts), "got": len(got), "missing": missing, "retrieved": time.strftime("%Y-%m-%d")},
+                    open("data/ctgov-raw/fetch.json", "w"), indent=2)
+          print(len(got), "of", len(ncts), "entries; missing:", missing)
+          EOF
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="ctgov-raw-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data ctgov-raw
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/ctgov-raw "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of ctgov-raw run $ID [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
