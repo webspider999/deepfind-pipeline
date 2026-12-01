@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.2"
+MAPPER = "nullregistry-mapper 0.3"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -127,18 +127,26 @@ def claim_of(statement: str, approach: str) -> str:
     """The claim as one statement that can be true or false, in the record's own words: the goal (problem.statement)
     can be reached this way (approach.summary). Mapper 0.1 wrote "This approach reaches the goal. Goal: … Approach: …",
     which read as a form, not a claim."""
-    goal = lcfirst(statement.rstrip(". "))
-    how = lcfirst(approach.rstrip(". "))
+    goal = lcfirst(statement.rstrip(". ")).replace("`", "")      # mapper 0.3: code marks are not shown as typed (DF936133866007)
+    how = lcfirst(approach.rstrip(". ")).replace("`", "")
+    # mapper 0.3 (check of v153, item 4): when the goal already names the approach, the claim says it once
+    toks = lambda t: [w.strip(",.;:").lower() for w in t.split()]
+    g, h = " ".join(toks(goal)), toks(how)
+    if any(" ".join(h[i:i + 3]) in g for i in range(len(h) - 2)):   # "for f in $(ls)" in both
+        return f"It is possible to {goal} (the approach the deposit tried)."
     return f"It is possible to {goal}, this way: {how}."
 
 
 def summary_of(statement: str, approach: str, mode: str, confirmed: int) -> str | None:
-    sure = (f"one Null Registry deposit, confirmed by {confirmed} independent check{'s' if confirmed > 1 else ''}"
-            if confirmed else "one Null Registry deposit, not yet checked by anyone else")
-    for goal in (statement, approach):
-        s = f"Trying to {lcfirst(goal.rstrip('.'))}: {MODE[mode]} ({sure})."
-        if len(s) <= 300:
-            return s
+    # mapper 0.3 (reader audit): "Null Registry deposit" explained nothing to a newcomer; the short form only when needed
+    checked = (f"confirmed by {confirmed} independent check{'s' if confirmed > 1 else ''}" if confirmed
+               else "not yet checked by anyone else")
+    for sure in (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
+                 f"one entry in the Null Registry of failed approaches, {checked}"):
+        for goal in (statement, approach):
+            s = f"Trying to {lcfirst(goal.rstrip('.')).replace('`', '')}: {MODE[mode]} ({sure})."
+            if len(s) <= 300:
+                return s
     return None
 
 

@@ -12,6 +12,9 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   backticks          code marks shown as typed (design check of v153, item 5)
   internal_words     words only DeepFind's internals explain, in a summary (reader audit, 1 Dec 2026)
   measure_missing    a ClinicalTrials.gov summary that does not say what the trial measured (reader audit, 1 Dec 2026)
+  trailing_tag       an arm, group or cohort tag at the end of a treatment name, "(Arm A)" (loop run 1: the part_tag scan
+                     looked only at the start of names, L-check-1)
+  numbers_as_words   a quote "in their words" that holds no words, only a statistic (reader audit, 1 Dec 2026)
 """
 import collections
 import gzip
@@ -19,12 +22,19 @@ import json
 import re
 import sys
 
+TRAIL = re.compile(r"(?i)([\(\[]\s*(arm|group|cohort|part|stage|level)\s*[A-Z0-9]{1,3}[a-z]?(\s*(and|&|,|/)\s*[A-Z0-9]{1,3}[a-z]?)*\s*[\)\]]"
+                   r"|\s[-\u2013]\s*(arm|group|cohort|part)\s*[A-Z0-9]{1,3})(?=\s*(?: and | or | with | added to |,|\(and \d| meets| can be| shows|$))")
 TAG = re.compile(r"(?<![\w-])(part|phase|cohort|group|arm|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+b?)(?![\w])", re.I)
 INTERNAL = re.compile(r"\bwhat a model reads as\b|\bwhat DeepFind's rules read as\b|\bfocal DV\b|\bDV\b")
 
 
 def front(claim):
     return claim.split(" meets this")[0].split(" can be used")[0].split(" shows a benefit")[0]
+
+
+def _get_outcomes(r):
+    """Whether the claim names a primary outcome or says what the outcomes measure."""
+    return " primary outcome" in r["claim"] or "primary outcomes measure" in r["claim"]
 
 
 def scan(records):
@@ -50,15 +60,20 @@ def scan(records):
                 if m and m.group(0) in front(c) and not re.match(r"(?i)group \d+ or ", e["name"]):
                     hits["part_tag"].append(rid)
                     break
-            measures = [m.strip(".:;, ") for m in re.findall(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.$", c)]
-            if measures and measures[0].lower()[:25] not in s.lower():
+            # mapper 0.10 writes ", measuring <what>," into every sentence whose trial names a primary outcome
+            if (_get_outcomes(r) and ", measuring " not in s) or "what a model reads as" in s:
                 hits["measure_missing"].append(rid)
+            if TRAIL.search(front(c).split(", ", 1)[-1]):
+                hits["trailing_tag"].append(rid)
         if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
             hits["cut_headline"].append(rid)
         if "`" in s or "`" in c:
             hits["backticks"].append(rid)
         if INTERNAL.search(s):
             hits["internal_words"].append(rid)
+        q = re.search(r'In their words[^:]*: "([^"]*)"', r.get("outcome", {}).get("description", ""))
+        if q and not re.search(r"[A-Za-z]{3,} [A-Za-z]{3,}", q.group(1)):
+            hits["numbers_as_words"].append(rid)
     return hits
 
 
@@ -69,7 +84,7 @@ def main():
     hits = scan(records)
     print(f"{len(records)} records")
     for name in ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks",
-                 "internal_words", "measure_missing"):
+                 "internal_words", "measure_missing", "trailing_tag", "numbers_as_words"):
         ids = hits.get(name, [])
         print(f"  {name:16} {len(ids):6}  {', '.join(ids[:5])}")
 

@@ -2,6 +2,58 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## Loop run 1 (2026-12-01): ClinicalTrials.gov mapper 0.10, FORRT mapper 0.6, Null Registry mapper 0.3
+
+Found by Web's question on NCT00366301 ("Is it saying that metformin doesn't work in type 2 diabetes?"), the design track's check of prototype v153, and the first reader audit: three agents read 112 records blind as a newcomer, an AI model and a specialist would (12 wrong, 33 misleading, 16 unclear on checking). Every class was counted on the whole run before fixing; the lessons are in the project's `claude/loop/` banks. The rules' judge is `rules:deepfind-ctgov@0.10`. New gate: `review/gold.py` with `review/gold-ctgov.json` (22 trials whose right reading is known); every escape adds an item.
+
+### ClinicalTrials.gov mapper 0.10
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | The sentence never said what the trial measured (26,048 records), so "a trial of metformin in diabetes was terminated for lack of efficacy" read as "metformin does not work" | NCT00366301 measured C-reactive protein | ", measuring <the first outcome about whether it works>," in every sentence, its qualifiers cut first, never mid-word or inside a bracket; "measuring only safety" / "mainly safety" | `test_v010_the_sentence_says_what_was_measured_and_whose_reading` |
+| 2 | "for what a model reads as" meant nothing to a newcomer (every summary) | reader audit, all three batches | "; an automatic classifier read its stop reason as …", "; DeepFind's fixed rules read its stop reason as …" | same |
+| 3 | An add-on trial's claim named only the added drug, so it read as the drug tried alone (136 counts-against records) | NCT01911325 "Buparlisib meets … PFS" (added to docetaxel) | What every arm gets beside a comparison arm is named: "Buparlisib added to Docetaxel" | `test_v010_what_every_arm_gets_is_what_the_treatment_was_added_to` |
+| 4 | A drug every arm got was credited as tested (30 counts-against records); "is metformin safe" listed a TAK-559 safety stop | NCT00762957 "TAK-559 and metformin"; NCT00080119 TMP/SMX in every arm; NCT00249899 lapaquistat and statins | A joined name is split into what the comparison arm lacks and what it also gets; a placebo of a drug does not give the drug | same; `test_v010_a_placebo_of_a_drug_does_not_give_the_drug` |
+| 5 | Factorial trials lost a factor or read as one combination (231 records) | NCT00366301 insulin glargine dropped (its "plus placebo pill" arm read as a control); NCT00721110 | Every factor named, "(each tested on its own)"; held when it counts against its claim | `test_v010_a_factorial_trial_names_every_factor_and_is_held_when_it_counts` |
+| 6 | A toxicity stop was put on the drug added to the trial's own subject | NCT05930951 balstilimab after OBT076 | Held when every arm gets the trial's subject and the stop names no drug (not for "X with or without Y" titles) | `test_v010_harm_in_a_trial_of_the_main_drug_with_or_without_another_is_held` |
+| 7 | A comparison of doses, routes or schedules of one treatment counted against the treatment | NCT00343096 buccal lorazepam worse than IV; NCT00136591 two bortezomib schedules | Held when every arm of a randomised trial gets it and an arm is the active comparator or the title compares (not "noncomparative" dose trials, NCT00994214) | `test_v010_a_comparison_of_one_treatment_is_held` |
+| 8 | A treatment the title names was missing from the claim | NCT00558922 carboplatin and paclitaxel; NCT03791398 nivolumab | Held when it counts or is unclear; the registry's own intervention indexing and abbreviations are read first; an other name that extends the name ("ONC201 + Nivolumab") is used | `test_v010_a_treatment_the_title_names_and_the_interventions_do_not_is_held`; `test_v010_names_without_trailing_tags_and_dose_levels_with_their_fuller_name` |
+| 9 | Stop reasons read against their meaning | NCT03100409 less toxicity counted as harm; NCT04610879 a pilot's stop/go criteria; NCT03285646 and NCT04052204 the trial's own protocol code read as another study; NCT00597649 "The 001 trial" | Benefit stops held as success; pilot criteria held; the trial's own IDs are never another study; "the 001 trial" is outside evidence | `test_v010_stop_reasons_read_for_their_direction`; `test_v010_the_trials_own_code_is_not_another_study` |
+| 10 | The registry's automatic MeSH indexing carried as conditions | NCT00721110 a hysterectomy trial tagged "Agnosia" | A term is kept only where it shares a word with a listed condition or keyword | `test_v010_condition_entities_keep_only_terms_that_match_a_listed_condition` |
+| 11 | Names with trailing tags, dose levels, doses of one drug, codes | "… (Arm A)" (11 records), "Dose level 1 ONC201 625mg", "Atropine 0.1% … and Atropine 0.01% …", DS102 | Tags and dose levels off; doses of one drug are one name; a code reads with the registry's drug name | same |
+| 12 | A comparator named in the arm's own text was claimed as tested | NCT01386008 "comparator senofilcon A worn in the other eye" | Left out; held when the stop counts or is unclear | `test_v010_a_comparator_named_in_the_arm_is_not_tested` |
+| 13 | Supportive-care and prevention drugs read as tried on the disease | 140 counts-against records | "a supportive-care trial … In people with <condition>" | `test_v010_supportive_care_is_tried_in_people_with_the_condition` |
+| 14 | Posted results and the registry's own summary were left out (8,851 records said results were posted) | reader audit | The first primary outcome's posted values in the outcome; `briefSummary` and `officialTitle` in `original_labels`, for readers and Kelp, as the aim, never a finding; the fetch asks for both | `test_v010_posted_results_and_the_registry_summary_are_carried` |
+| 15 | Outside evidence read as telling nothing | 1,174 `unclear` records | "resting on another study's result, a finding of that study, not of this one" | updated outside-evidence tests |
+
+Tried and reverted: withdrawn trials as `abandoned`. Format 0.1 allows `stop_reasons` only on `stopped_early`, so 698 fetched trials fell invalid; the sentence already says "withdrawn before enrolling anyone", and format 0.2 is asked to fix it.
+
+Effect on the 4,560 fetched trials (every trial that counted against its claim in the 0.9.3 run is among them): 97 that counted against their claim are held (47 comparisons of one treatment, 23 title names a missing treatment, 15 factorial, 8 harm on an added drug, 2 pilot criteria, 1 a comparator in the arm, 1 a benefit stop) and 1 becomes `unclear`; 8 `unclear` are held; 1,416 claims and every summary change. Gold set 22 of 22. Known limits: about 11% of sentences still cannot fit the measure in 300 characters (the claim names it); about 5 of the 23 title holds are brand or code names the registry does not index (held, not misstated).
+
+### FORRT mapper 0.6
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A mixed result counted against its claim (734 records) | FLORA-000018 replicated four of five findings | `counts_against_claim` "unclear" with `failure_degree` "partial" | `test_mixed_is_partial_judged_by_the_source` |
+| 2 | A finding of no effect said "did not hold" when the replication found none either (0.4's B9 wording assumed it had) | fe02176, p = .679; 11 records | Held for a person | `test_v06_a_null_finding_whose_replication_also_found_none_is_held` |
+| 3 | FLoRA's own record of the outcome dropped (332 records) | FLORA-000018 | "As FLoRA records the replication's outcome: …" | |
+| 4 | A statistic quoted as the authors' words (27) | "In their words (p. 2): \"P value: .667\"" | "The statistic the replication's authors report (p. 2): …" | `test_v06_a_statistic_is_not_quoted_as_words` |
+| 5 | A title that argues against something used as "its central finding holds" | DF920000143709 "A Cautionary Tale"; 28 records | Held for a person | |
+| 6 | Headlines cut mid-phrase (300) | check of v153, item 3 | The whole finding before the authors' names | |
+| 7 | "DV" unexplained | DF910000545823 | "dependent variable" | `test_v06_dv_is_spelled_out` |
+
+Effect on the 0.5 run's sources: 2,037 records (was 2,078; 28 and 13 held), 1,277 count against their claim (was 2,036), 758 `unclear`; cut headlines 300 to 190.
+
+### Null Registry mapper 0.3
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | The claim said the approach twice (check of v153, item 4) | DF936133866007 | When the goal already holds the approach, it is said once: "It is possible to <goal> (the approach the deposit tried)." (4 of 31) | `test_the_claim_is_one_statement_not_a_form` |
+| 2 | Code shown with its backticks | DF936133866007 | Marks dropped in DeepFind's sentences | same |
+| 3 | "Null Registry deposit" meant nothing to a newcomer | reader audit | "one entry in the Null Registry, a public log of failed approaches" | `test_fields_map_as_the_format_table_says` |
+
+Effect: 31 records, 4 claims change, none left out.
+
 ## ClinicalTrials.gov mapper 0.9.3 (2026-12-01)
 
 Found by scanning every treatment name in the 0.9.2 run's claims for a part, group or arm tag left on it. The rules' judge is `rules:deepfind-ctgov@0.9.3`.

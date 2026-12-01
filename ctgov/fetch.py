@@ -21,6 +21,7 @@ FIELDS = ",".join([
     "protocolSection.identificationModule",
     "protocolSection.statusModule",
     "protocolSection.conditionsModule",
+    "protocolSection.descriptionModule.briefSummary",  # mapper 0.10: the registry's own summary, for readers and Kelp
     "protocolSection.designModule",
     "protocolSection.armsInterventionsModule",
     "protocolSection.outcomesModule",
@@ -28,6 +29,7 @@ FIELDS = ",".join([
     "derivedSection.conditionBrowseModule",
     "derivedSection.interventionBrowseModule",
     "hasResults",
+    "resultsSection.outcomeMeasuresModule",  # mapper 0.10: posted values of the first primary outcome
 ])
 
 

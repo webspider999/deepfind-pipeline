@@ -40,6 +40,15 @@ def main():
         rec, why = mapper.map_study(json.load(open(f)), lab["labels"], labelled_by=by, retrieved=a.date, added=a.date,
                                     scores=lab.get("scores"))
         out[nct] = [rec, str(why) if why else None]
+    # as the run does (ctgov/run.py, mapper 0.5): a trial whose sentence is another's names its registry number. The run sees
+    # every trial, the re-map only the fetched ones, so a twin outside the fetched set shows as a difference in the run diff.
+    import collections
+    same = collections.Counter(r["summary"] for r, _ in out.values() if r)
+    for nct, (rec, _) in out.items():
+        if rec and same[rec["summary"]] > 1:
+            lab = labels[nct]
+            out[nct] = [mapper.map_study(json.load(open(files[nct])), lab["labels"], labelled_by=by, retrieved=a.date,
+                                         added=a.date, scores=lab.get("scores"), name_entry=True)[0], None]
     json.dump(out, open(a.out, "w"))
     print(mapper.MAPPER, len(out), "trials re-mapped")
 

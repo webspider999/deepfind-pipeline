@@ -275,7 +275,10 @@ _OUTSIDE = re.compile(
     r"|\bpublished (\w+ ){0,2}(study|studies|trials?|paper|meta-?analys[ie]s|review|evidence|data|results)\b"
     r"|\bbibliograph\w*|\b(new|recent|emerging) (\w+ ){0,2}literature\b"
     r"|\bliterature (shows?|showed|suggests?|suggested|indicates?|indicated|reports?|reported)\b|\bevidence (in|from) (the )?literature\b"
-    r"|\b(in|from) (a |an |the )?(separate |another |earlier |previous |prior )?dose[- ](ranging|finding) (study|trial)\b",
+    r"|\b(in|from) (a |an |the )?(separate |another |earlier |previous |prior )?dose[- ](ranging|finding) (study|trial)\b"
+    # mapper 0.10 (reader audit, 1 Dec 2026): NCT00597649 "The 001 trial did not show benefit versus placebo", another trial
+    # named only by its number
+    r"|\bthe (?-i:\d{3}) (study|trial)\b",
     re.I,
 )
 
@@ -378,4 +381,28 @@ def harm_doubted(text: str) -> str | None:
 def outside_evidence(text: str) -> str | None:
     """The first phrase showing the reason rests on evidence from outside this trial, or None."""
     m = _OUTSIDE.search(text or "")
+    return m.group(0) if m else None
+
+
+# ----- mapper 0.10 (baseline reader audit, 1 Dec 2026) -----
+# A stop because the treatment did better: NCT03100409 "the interim analysis found that subjects in the experimental group
+# had less gastrointestinal toxicity", classed as safety and counted against a diet that reduced toxicity.
+_BENEFIT = re.compile(
+    r"\b(experimental|intervention|treatment|treated|study|active|investigational)\s+(group|arm)s?\b[^.;]{0,30}?"
+    r"\b(had|showed|has|have|with|experienced)\b[^.;]{0,15}?\b(significantly\s+)?(less|fewer|lower|reduced|decreased)\b[^.;]{0,40}?"
+    r"\b(toxicit\w*|adverse|side[- ]effects?|complications?|pain|infections?|mortality|deaths?|events?|symptoms?)", re.I)
+# A pilot's stop/go or progression criteria not met: NCT04610879 "Following the internal pilot, the study did not meet
+# prespecified stop/go criteria for continuation" (5 enrolled), read as futility; such criteria are mostly about recruiting.
+_PILOT = re.compile(r"\b(stop[/-]go|go[/-]no[- ]go|progression criteria|(internal|external|feasibility) pilot\b[^.;]{0,80}?\b(criteria|targets?|milestones?))", re.I)
+
+
+def benefit_statement(text: str) -> str | None:
+    """The phrase saying the group under test did better, or None."""
+    m = _BENEFIT.search(text or "")
+    return m.group(0) if m else None
+
+
+def pilot_criteria(text: str) -> str | None:
+    """The phrase naming a pilot's stop/go or progression criteria, or None."""
+    m = _PILOT.search(text or "")
     return m.group(0) if m else None

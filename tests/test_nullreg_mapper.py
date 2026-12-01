@@ -95,7 +95,7 @@ def test_fields_map_as_the_format_table_says():
     assert out["source"]["original_labels"]["confidence.level"] == "reproduced_once"
     assert "result" not in out["dates"]
     assert out["summary"] == ("Trying to use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup: "
-                              "it fell short on performance (one Null Registry deposit, not yet checked by anyone else).")
+                              "it fell short on performance (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
 
 
 def test_scope_and_author_type_are_renamed_not_judged():
@@ -182,8 +182,8 @@ def test_the_run_leaves_out_tampered_superseded_refuted_and_tombstoned_records(t
 def test_the_claim_is_one_statement_not_a_form():
     # mapper 0.1 wrote "This approach reaches the goal. Goal: … Approach: …" (design check of v122, issue 8)
     from nullreg.mapper import claim_of
+    # mapper 0.3 (check of v153, item 4): the goal already names the approach, so it is said once, without code marks
     assert claim_of("Iterate safely over files by writing `for f in $(ls)` in a shell script.",
                     "Loop with for f in $(ls) and process each $f.") == (
-        "It is possible to iterate safely over files by writing `for f in $(ls)` in a shell script, "
-        "this way: loop with for f in $(ls) and process each $f.")
+        "It is possible to iterate safely over files by writing for f in $(ls) in a shell script (the approach the deposit tried).")
     assert claim_of("Use threads.", "PyTorch DataLoader workers as threads.").endswith("this way: PyTorch DataLoader workers as threads.")  # a name keeps its capitals

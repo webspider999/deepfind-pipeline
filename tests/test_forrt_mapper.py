@@ -66,7 +66,8 @@ def test_failed_replication_counts_against_the_claim_and_is_valid():
 
 def test_mixed_is_partial_judged_by_the_source():
     rec, _ = run(reported_success="mixed")
-    assert rec["counts_against_claim"] == "yes"
+    # FORRT 0.6 (reader audit): held in part is not "did not hold" (FLORA-000018 replicated four of five findings)
+    assert rec["counts_against_claim"] == "unclear"
     assert rec["failure_degree"] == "partial" and rec["failure_degree_by"] == "source"
     assert "held only in part (a mixed result)" in rec["summary"]
     assert nrr.validate(rec) == ([], [])
@@ -450,7 +451,7 @@ def test_day7_a_failed_code_its_own_figures_contradict_is_held():
 
 
 def test_day7_a_claim_of_no_effect_reads_without_a_double_negative():
-    rec, _ = run(description="There was no effect of valence on reading times")             # fe00767
+    rec, _ = run(description="There was no effect of valence on reading times", pval_value_r="0.01")   # fe00767
     assert ": this finding of no effect did not hold in a replication" in rec["summary"]
     rec, _ = run(description="Awe leads to humility")
     assert ": this finding did not hold" in rec["summary"]
@@ -503,3 +504,21 @@ def test_v05_mis_decoded_text_is_repaired_and_a_broken_name_left_out():
     assert mapper.apa_authors("ÿepni, S. B. (2016). A Replication Study.", "2016") is None
     assert mapper.apa_authors("Çepni, S. B. (2016). A Replication Study.", "2016") == "Çepni 2016"
     assert mapper.authors('[{"family": "\\u00ffepni"}]', "2016") is None
+
+
+# ----- FORRT mapper 0.6: the baseline reader audit (1 Dec 2026) -----
+def test_v06_a_null_finding_whose_replication_also_found_none_is_held():
+    # fe02176: "did not achienve significant influence", replication d = 0.058, p = .679, coded failed by FReD
+    rec, why = run(description="The test condition did not achieve significant influence on test judgements", pval_value_r="0.679")
+    assert rec is None and why.startswith("held for a person") and "p-values show no effect" in why
+
+
+def test_v06_a_statistic_is_not_quoted_as_words():
+    rec, _ = run(reported_success_quote="P value: .667", reported_success_quote_source="p. 2")
+    assert 'In their words' not in rec["outcome"]["description"]
+    assert "The statistic the replication's authors report (p. 2): P value: .667" in rec["outcome"]["description"]
+
+
+def test_v06_dv_is_spelled_out():
+    rec, _ = run(description="Study 2 focal DV was higher after test priming")
+    assert "dependent variable" in rec["summary"] and " DV " not in rec["summary"]

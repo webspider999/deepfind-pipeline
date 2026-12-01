@@ -5,7 +5,8 @@ replication of it, and codes the outcome the way the replication's own authors r
 (`reported_success`). This mapper takes in only what those authors call a failure:
 
   failed  -> counts_against_claim "yes"
-  mixed   -> counts_against_claim "yes", failure_degree "partial", failure_degree_by "source"
+  mixed   -> counts_against_claim "unclear", failure_degree "partial", failure_degree_by "source" (0.6: "held in part" is not
+             "did not hold"; FLORA-000018 replicated four of five findings and counted against its claim)
              (the claim held only in part, in the replication authors' own judgement)
 
 and leaves out, with the reason listed, every row they call successful, "statistically successful but
@@ -27,7 +28,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.5"
+MAPPER = "FORRT mapper 0.6"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None
@@ -466,6 +467,7 @@ def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=Non
         notes.append(f"{effects} effects tested")
     how = "published replication" if is_pub else "replication report listed in FReD"
     d = balanced(desc.rstrip(". "))
+    d = re.sub(r"\bDVs?\b", lambda m_: "dependent variables" if m_.group(0).endswith("s") else "dependent variable", d)  # 0.6: DF910000545823
     d = d[0].upper() + d[1:]
     by = f" by {rep}" if rep else ""
     st = f" ({'; '.join(notes)})" if notes else ""
@@ -478,6 +480,10 @@ def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=Non
     tail_full = f": {finding} {held} in a replication{by}{st}, as the replication's authors report ({nn}{how})."
     tail_short = f": {finding} {held} in a replication{by}{st}, as the replication's authors report ({how})."
     tries = [f"{d}{of}{tail_full}", f"{d}{of}{tail_short}"]
+    # FORRT mapper 0.6 (check of v153, item 3; 300 cut headlines): the whole finding before the authors' names, which the
+    # record keeps in its method; a cut finding only when even that will not fit
+    if not middle:
+        tries.append(f"{d}: {finding} {held} in a replication{st}, as the replication's authors report ({how}).")
     if middle:                                           # asked for when records must be told apart: keep the start and the end
         for tail in (of + tail_full, of + tail_short):
             c = cut_middle(d, SUMMARY_MAX - len(tail))
@@ -534,6 +540,20 @@ def group_key(row) -> tuple:
     al. 2018; 938 FReD records came from 429 replication attempts)."""
     desc = base_description(text(row.get("description")) or "").lower()
     return tuple(text(row.get(k)) or "" for k in ("entry_id", "ref_r", "doi_r", "study_r", "ref_o", "doi_o", "study_o")) + (desc,)
+
+
+# FORRT mapper 0.6 (baseline reader audit, 1 Dec 2026)
+HELD_NULL_BOTH = ("held for a person: the original finding is itself of no effect, FReD codes the replication as failed, yet the "
+                  "replication's own p-values show no effect either (fe02176: p = .679), so \"did not hold\" would say the opposite")
+HELD_TITLE_AGAINST = ("held for a person: the paper's title argues against something (\"A Cautionary Tale\"), so \"its central finding "
+                      "holds\" could read the wrong way round (DF920000143709)")
+TITLE_AGAINST = re.compile(r"(?i)\b(cautionary|myths?|fallac\w+|debunk\w*|illusions? of|too soon to|against\b|no evidence|"
+                           r"(do|does|did|is|are) not\b|isn't|aren't|doesn't|don't|fails? to|failure to)\b")
+
+
+def no_words(q: str | None) -> bool:
+    """FORRT mapper 0.6: a quote that holds only a statistic ("P value: .667", 27 records) is no one's words."""
+    return bool(q) and not re.search(r"[A-Za-z]{3,} [A-Za-z]{3,}", q)
 
 
 HELD_CONTRADICTED = ("held for a person: FReD codes it failed, yet FReD's own figures give the replication's effect as large "
@@ -632,6 +652,9 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     study_r = text(row.get("study_r"))
     null = (bool(NULL_CLAIM.search(claim)) and " but " not in claim.lower()      # a claim of an effect and a null is not a null
             and not re.search(r"\bsignificantly (more|less|higher|lower|greater|better|worse|fewer|faster|slower)\b", claim, re.I))
+    ps_r = [number(r.get("pval_value_r")) for r in rows]
+    if null and ps_r and all(p is not None and p > 0.05 for p in ps_r):
+        return None, HELD_NULL_BOTH
     summary = summary_of(summary_desc or desc, orig, rep, n, mixed, is_pub, tags, effects=k, of_all=m if others else None,
                          study=study_r if study_named else None, study_o=text(row.get("study_o")) if study_o_named else None,
                          middle=middle, note=note, null=null)
@@ -688,7 +711,10 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
         qsrc = qsrc or ""
         if (quote and len(quote) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(qsrc)
                 and not NOT_THE_AUTHORS.search(qsrc) and not NOT_THE_AUTHORS.search(quote)):
-            out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
+            if no_words(quote):
+                out.append(f"The statistic the replication's authors report ({qsrc}): {quote.strip(chr(34))}")
+            else:
+                out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
     if about_rep:
         out.append(f"FReD describes this replication: \"{about_rep.rstrip()}\"")
     if named_effects:
@@ -774,7 +800,7 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
         # way give the degree
         rec["failure_degree"], rec["failure_degree_by"] = "contradicted", "source"
     rec |= {
-        "counts_against_claim": "yes",
+        "counts_against_claim": "unclear" if mixed else "yes",   # FORRT mapper 0.6
         "transferability": {"scope": "unknown", "does_not_apply_when": None},
         "confidence_tier": "published" if is_pub else "registry",
     }
@@ -990,7 +1016,13 @@ def quoted(quote, src) -> str | None:
     q, s = text(quote), text(src) or ""
     if (q and len(q) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(s) and not NOT_THE_AUTHORS.search(s)
             and not NOT_THE_AUTHORS.search(q)):
+        if no_words(q):
+            return f"The statistic the replication's authors report ({s}): {q.strip(chr(34))}"
         return f"In their words ({s}): \"{q.strip(chr(34))}\""
+    # FORRT mapper 0.6: FLoRA's own record of the outcome, where it does not say which page it is from (332 records had
+    # dropped it; FLORA-000018 "replicating four of Buffardi's five significant correlational findings")
+    if q and len(q) <= QUOTE_MAX and q.upper() != "NA" and not NOT_THE_AUTHORS.search(q) and not no_words(q):
+        return f"As FLoRA records the replication's outcome: \"{q.strip(chr(34))}\""
     return None
 
 
@@ -1029,7 +1061,9 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
         if outcome not in TAKEN:
             return None, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")
         mixed = outcome == "mixed"
-        failure, counts = "failed_replication", "yes"
+        failure, counts = "failed_replication", ("unclear" if mixed else "yes")   # FORRT mapper 0.6
+        if TITLE_AGAINST.search(title or ""):
+            return None, HELD_TITLE_AGAINST
         degree = "partial" if mixed else None
         if not mixed and (quoted(row.get("outcome_quote"), row.get("outcome_quote_source")) or "") and \
                 says_opposite(text(row.get("outcome_quote"))):

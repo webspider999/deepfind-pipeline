@@ -1,0 +1,42 @@
+"""Gate on the gold set: re-maps every gold trial from its fetched registry entry and fails on any broken expectation.
+
+  python -I review/gold.py --repo . --gold review/gold-ctgov.json --remap <remap.json from review/remap.py>
+"""
+import argparse
+import json
+import sys
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gold", required=True)
+    ap.add_argument("--remap", required=True)
+    a = ap.parse_args()
+    gold = json.load(open(a.gold))["items"]
+    d = json.load(open(a.remap))
+    bad = 0
+    for g in gold:
+        rec, why = d.get(g["nct"], (None, "not fetched"))
+        ok = True
+        for k, v in g["expect"].items():
+            if k == "held":
+                ok &= rec is None and bool(why) and why.startswith("held for review") and v in why
+            elif k == "skipped":
+                ok &= rec is None and bool(why) and not why.startswith("held for review")
+            elif k == "claim_has":
+                ok &= bool(rec) and v in rec["claim"]
+            elif k == "summary_has":
+                ok &= bool(rec) and v in rec["summary"]
+            elif k == "counts":
+                ok &= bool(rec) and rec["counts_against_claim"] == v
+            elif k == "not_counts":
+                ok &= rec is None or rec["counts_against_claim"] != v
+        if not ok:
+            bad += 1
+            print("BROKEN", g["nct"], g["lesson"], g["expect"], "|", (rec["claim"][:120] if rec else why[:120]))
+    print(f"{len(gold) - bad} of {len(gold)} gold expectations hold")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
