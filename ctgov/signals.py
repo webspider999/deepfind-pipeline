@@ -221,7 +221,9 @@ def failure_statement(text: str) -> str | None:
 
 # ----- harm or failure reported in the control arm, not the treatment arm (fix 2) -----
 _CONTROL_ARM = re.compile(
-    r"(?<!than )(?<!versus )(?<!vs\. )(?<!vs )\bin (the )?(active |placebo |standard |usual[- ]care |sham |reference )?(comparator|control|placebo|standard[- ]of[- ]care|SOC|reference|usual[- ]care) (arm|group|cohort)s?\b",
+    r"(?<!than )(?<!versus )(?<!vs\. )(?<!vs )\bin (the )?(active |placebo |standard |usual[- ]care |sham |reference )?(comparator|control|placebo|standard[- ]of[- ]care|SOC|reference|usual[- ]care) (arm|group|cohort)s?\b"
+    # mapper 0.8: NCT01342016 "Due to safety concern of active control drug" counted against tacrolimus
+    r"|\b(of|with|from|about|on) (the )?(active[- ])?(control|comparator|reference) (drug|medication|medicine|product|treatment|therapy)\b",
     re.I,
 )
 
@@ -259,7 +261,10 @@ _OUTSIDE = re.compile(
     r"|\b(results?|outcomes?|data|findings?) (of|from) (the )?(?-i:\d+[A-Z]+\d+)\b"
     r"|\b(results?|outcomes?|data|findings?) (of|from|in) (the )?(study|trial|protocol) (?-i:[A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*)\b"
     r"|\b(previously|elsewhere|externally) (reported|published|observed|seen)\b"
-    r"|\b(published|external|new) (data|literature|evidence|information|results)\b"
+    r"|\b(published|external|new|emerging|new emerging|newly emerging) (data|literature|evidence|information|results)\b"
+    # mapper 0.8: NCT03107052 "terminated after the episodic cluster study was terminated due to a pre specified futility analyses"
+    r"|\b(after|because|since|following|as|when|once) (the |a |an )(?!this\b|present\b|current\b)"
+    r"((?!the\b|this\b|analysis\b|review\b|interim\b|data\b|DSMB\b|DMC\b|IDMC\b|sponsor\b)[\w-]+ ){1,4}(study|trial)\b (was |were |had been |has been )(terminated|stopped|halted|discontinued|closed)\b"
     r"|\bclass effect\b|\b(FDA|EMA|MHRA|regulatory) (warning|alert|safety communication|communication)\b"
     r"|\bacross (the )?(program|programme|development program)\b|\bprogram-wide\b"
     # mapper 0.7, from the Day 7 review: "another hepatocellular study using OSI906" (NCT01334710), "a study was

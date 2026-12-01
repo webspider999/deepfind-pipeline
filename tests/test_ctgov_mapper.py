@@ -980,10 +980,156 @@ def test_day7_lack_of_efficacy_with_slow_accrual_still_counts():
 
 
 def test_day7_a_treatment_every_arm_gives_is_background():
-    # NCT00120289 (AIM-HIGH): niacin + simvastatin against simvastatin; the claim names niacin, what the arms differ by
+    # NCT00120289 (AIM-HIGH): niacin + simvastatin against simvastatin. Filed as a comparator, the simvastatin arm is a
+    # control, and the claim names niacin, what the arms differ by.
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Combination Therapy", "EXPERIMENTAL"), ("Monotherapy", "ACTIVE_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testacin", "armGroupLabels": ["Combination Therapy"]},
+                       {"type": "DRUG", "name": "Teststatin", "armGroupLabels": ["Combination Therapy", "Monotherapy"]}]))
+    r, w = m(s)
+    assert w is None and "Testacin meets" in r["claim"] and "Teststatin" not in r["claim"]
+    # Two arms under test, one the shared treatment alone, the other it with something added (mapper 0.8): the shared
+    # one is what was tested, alone and in combination (NCT01034657 LBH589 alone or with epoetin alfa had claimed
+    # "Epoetin Alfa"; NCT03135028 entospletinib alone or with daunorubicin and cytarabine had claimed the chemotherapy)
     s = study(protocolSection__armsInterventionsModule=arms(
         ("Combination Therapy", "EXPERIMENTAL"), ("Monotherapy", "EXPERIMENTAL"),
         interventions=[{"type": "DRUG", "name": "Testacin", "armGroupLabels": ["Combination Therapy"]},
                        {"type": "DRUG", "name": "Teststatin", "armGroupLabels": ["Combination Therapy", "Monotherapy"]}]))
     r, w = m(s)
-    assert w is None and "Testacin meets" in r["claim"] and "Teststatin" not in r["claim"]
+    assert w is None and "Testacin and Teststatin meets" in r["claim"]
+
+
+# ----- mapper 0.8: the fix round after the Day 7 runs (each case is a 0.7 record read in the full run) -----
+
+def test_v08_background_of_a_placebo_arm_filed_as_experimental():
+    # NCT00430677 (abatacept in lupus nephritis) claimed "Corticosteroids and Mycophenolate mofetil": its placebo arm,
+    # "Placebo+Corticosteroids+MMF", was filed as experimental, and a long-term extension arm gave abatacept alone
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Testmab 30 mg/kg+Steroid+Testmofetil", "EXPERIMENTAL"), ("Placebo+Steroid+Testmofetil", "EXPERIMENTAL"),
+        ("Testmab 10mg/kg", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Steroid", "armGroupLabels": ["Testmab 30 mg/kg+Steroid+Testmofetil", "Placebo+Steroid+Testmofetil"]},
+                       {"type": "DRUG", "name": "Testmab", "armGroupLabels": ["Testmab 30 mg/kg+Steroid+Testmofetil"]},
+                       {"type": "DRUG", "name": "Testmofetil", "armGroupLabels": ["Testmab 30 mg/kg+Steroid+Testmofetil", "Placebo+Steroid+Testmofetil"]},
+                       {"type": "DRUG", "name": "Testmab", "armGroupLabels": ["Testmab 10mg/kg"]}]))
+    r, w = m(s)
+    assert w is None and r["claim"].startswith("In Test Condition, Testmab meets")
+
+
+def test_v08_new_drug_alone_and_with_a_backbone_is_the_new_drug():
+    # NCT03323398 claimed durvalumab for mRNA-2416 alone or with durvalumab
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Testnib alone", "EXPERIMENTAL"), ("Testnib + Testumab", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testnib", "armGroupLabels": ["Testnib alone", "Testnib + Testumab"]},
+                       {"type": "DRUG", "name": "Testumab", "armGroupLabels": ["Testnib + Testumab"]}]))
+    r, w = m(s)
+    assert w is None and "Testnib and Testumab meets" in r["claim"]
+
+
+def test_v08_dose_text_followed_by_does_not_explain_a_control_arm():
+    # NCT01450696 (trastuzumab 10 mg/kg against 6 mg/kg, chemotherapy in both): "loading dose ... followed by 6 mg/kg"
+    s = study(protocolSection__armsInterventionsModule={
+        "armGroups": [{"label": "Testmab 10 mg/kg + chemo", "type": "EXPERIMENTAL"},
+                      {"label": "Testmab 6 mg/kg + chemo", "type": "ACTIVE_COMPARATOR",
+                       "description": "A loading dose of 8 mg/kg on Day 1 followed by 6 mg/kg every 3 weeks"}],
+        "interventions": [{"type": "DRUG", "name": "Testmab", "armGroupLabels": ["Testmab 10 mg/kg + chemo", "Testmab 6 mg/kg + chemo"]},
+                          {"type": "DRUG", "name": "Testplatin", "armGroupLabels": ["Testmab 10 mg/kg + chemo", "Testmab 6 mg/kg + chemo"]}]})
+    r, w = m(s)
+    assert r is None and w == mapper.HOLD_BACKGROUND
+
+
+def test_v08_continuing_and_stopping_a_drug_is_head_to_head():
+    # NCT01867047 "ACE-I Continuation group" against "ACE-I Cessation group"
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Continuation", "EXPERIMENTAL"), ("Cessation", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testpril Continuation", "armGroupLabels": ["Continuation"]},
+                       {"type": "DRUG", "name": "Testpril Cessation", "armGroupLabels": ["Cessation"]}]))
+    r, w = m(s)
+    assert r is None and w == mapper.HOLD_HEAD_TO_HEAD
+
+
+def test_v08_one_of_several_treatments_is_held():
+    # NCT04531176 "participants will receive one of the following listed 4 drugs"
+    s = study(protocolSection__armsInterventionsModule={
+        "armGroups": [{"label": "Programme + drug", "type": "EXPERIMENTAL",
+                       "description": "Participants will receive one of the following listed drugs: 1) Teststat, 2) Testlutide"},
+                      {"label": "Usual care", "type": "ACTIVE_COMPARATOR"}],
+        "interventions": [{"type": "DRUG", "name": "Teststat", "armGroupLabels": ["Programme + drug"]},
+                          {"type": "DRUG", "name": "Testlutide", "armGroupLabels": ["Programme + drug"]},
+                          {"type": "OTHER", "name": "Usual care", "armGroupLabels": ["Usual care"]}]})
+    r, w = m(s)
+    assert r is None and w == mapper.HOLD_CHOICE
+
+
+def test_v08_a_stop_naming_another_treatment_is_held():
+    # NCT00967226 "Serious adverse events with prednisolone" (the comparator) counted against propranolol
+    s = study(protocolSection__statusModule__whyStopped="Serious adverse events with Testsolone, mainly growth delay.",
+              protocolSection__armsInterventionsModule=arms(
+                  ("Testolol", "EXPERIMENTAL"), ("Testsolone", "ACTIVE_COMPARATOR"),
+                  interventions=[{"type": "DRUG", "name": "Testolol", "armGroupLabels": ["Testolol"]},
+                                 {"type": "DRUG", "name": "Testsolone", "armGroupLabels": ["Testsolone"]}]))
+    r, w = m(s, labels=["Safety and Side Effects"])
+    assert r is None and w == mapper.HOLD_UNCLAIMED and w.detail == "Testsolone"
+    # a reference, not the subject: "no improvement over aspirin" (NCT02313909) still counts
+    s = study(protocolSection__statusModule__whyStopped="Halted early: no efficacy improvement over Testsolone at interim analysis.",
+              protocolSection__armsInterventionsModule=arms(
+                  ("Testolol", "EXPERIMENTAL"), ("Testsolone", "ACTIVE_COMPARATOR"),
+                  interventions=[{"type": "DRUG", "name": "Testolol", "armGroupLabels": ["Testolol"]},
+                                 {"type": "DRUG", "name": "Testsolone", "armGroupLabels": ["Testsolone"]}]))
+    r, w = m(s)
+    assert w is None and r["counts_against_claim"] == "yes"
+    # the title names a drug the registry left out of its interventions (NCT00494338 "due to celecoxib safety issues")
+    s = study(protocolSection__statusModule__whyStopped="due to testcoxib safety issues",
+              protocolSection__identificationModule={"nctId": "NCT00000001", "briefTitle": "Testtaxel and Testcoxib in Test Condition"})
+    r, w = m(s, labels=["Safety and Side Effects"])
+    assert r is None and w == mapper.HOLD_UNCLAIMED
+
+
+def test_v08_harm_from_the_active_control_drug_is_held():
+    # NCT01342016 "Due to safety concern of active control drug" counted against tacrolimus
+    s = study(protocolSection__statusModule__whyStopped="Due to safety concern of active control drug")
+    r, w = m(s, labels=["Safety and Side Effects"])
+    assert r is None and w == mapper.HOLD_CONTROL_ARM
+
+
+def test_v08_another_study_stopping_is_outside_evidence():
+    # NCT03107052 "terminated after the episodic cluster study was terminated due to a pre specified futility analyses"
+    s = study(protocolSection__statusModule__whyStopped="The study was terminated after the episodic cluster study was terminated due to futility")
+    r, w = m(s)
+    assert w is None and r["counts_against_claim"] == "unclear" and r["stop_reasons_by"] == mapper.RULES
+
+
+def test_v08_claim_measures_and_names():
+    # a failure to work is not a failure of drug levels (NCT02041091 "Pharmacokinetics (PK): Maximum Concentration")
+    s = study(protocolSection__outcomesModule={"primaryOutcomes": [{"measure": "Pharmacokinetics (PK): Maximum Concentration (Cmax)"}]})
+    r, _ = m(s)
+    assert r["claim"] == "In Test Condition, Testdrug-A shows a benefit (this trial's primary outcomes measure only drug levels in the body)."
+    # an area under the curve of the body's response is about whether it works (NCT04628481, C-peptide)
+    s = study(protocolSection__outcomesModule={"primaryOutcomes": [{"measure": "2-hour Area Under the Concentration-time Curve (AUC) of C-peptide"}]})
+    r, _ = m(s)
+    assert "meets this trial's primary outcome: 2-hour Area Under" in r["claim"]
+    # a laboratory-results measure is a safety measure (NCT03107052)
+    s = study(protocolSection__outcomesModule={"primaryOutcomes": [{"measure": "Participants With Potentially Clinically Significant Abnormal Laboratory Results"}]})
+    r, _ = m(s)
+    assert "(this trial's primary outcomes measure only safety)" in r["claim"]
+    # part tags and role prefixes leave the names; procedures beside a drug are not the treatment
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "DRUG", "name": "Testdrug-A, Part A"}, {"type": "DRUG", "name": "Testdrug-A, Part B"},
+        {"type": "PROCEDURE", "name": "Cystoscopy with Biopsy"}, {"type": "OTHER", "name": "CT CAP"},
+        {"type": "OTHER", "name": "FACT-67 validated survey"}, {"type": "GENETIC", "name": "gene expression analysis"}]})
+    r, _ = m(s)
+    assert r["claim"].startswith("In Test Condition, Testdrug-A meets")
+    s = study(protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Comparator: Testdrug-A"}]})
+    r, _ = m(s)
+    assert r["claim"].startswith("In Test Condition, Testdrug-A meets")
+
+
+def test_v08_names_that_are_groups_and_conditions_that_are_not():
+    # NCT07000344 names its interventions "Cohort 1 (triple-drug group)" and "Cohort 2 (dual-drug group)"
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "DRUG", "name": "Cohort 1 (triple-drug group)"}, {"type": "DRUG", "name": "Cohort 2 (dual-drug group)"}]})
+    r, w = m(s)
+    assert r is None and w == "no active intervention named"
+    for cond in ("Fluorodeoxyglucose F18", "Safety of Testdrug-A", "CYP3A Inhibitor", "Pharmacodynamics of Testdrug-A"):
+        s = study(protocolSection__conditionsModule={"conditions": [cond]})
+        r, w = m(s)
+        assert r is None and w.startswith("no condition named"), cond

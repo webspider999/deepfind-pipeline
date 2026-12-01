@@ -18,9 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.7"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.8"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.7"
+RULES = "rules:deepfind-ctgov@0.8"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -88,7 +88,7 @@ CONTROL_NAME = re.compile(
     # Mapper 0.5: about 130 claims in the 0.3 run named a control as the treatment ("In Asthma, X and Control meets …"):
     # names that are only a control group, nothing given, waiting or observing, or care as usual.
     r"|^\s*(none|nothing)\b|^\s*controls?\b|\bwait[- ]?list|\bwaiting list|\bwatchful waiting|^\s*observation\b"
-    r"|^\s*(best )?supportive care( \(bsc\))?\s*$|^\s*(standard|conventional|routine|usual) (therapy|treatment|care|chemotherapy)( only)?\s*$"
+    r"|^\s*(best )?supportive care( \(bsc\))?\s*$|^\s*(BSC|SOC|BSoC)\s*$|^\s*(standard|conventional|routine|usual) (therapy|treatment|care|chemotherapy)( only)?\s*$"
     r"|^\s*no (drug|medication|therapy|study drug|additional treatment|active treatment)\s*$", re.I)
 # Mapper 0.7 (Day 7 review): an arm is a control by its type, or by a label that names it as one; an EXPERIMENTAL
 # arm counts as a control only when its label names a placebo (NCT03535675 "Placebo", NCT05238025 "Group 2: Single dose Placebo").
@@ -109,7 +109,33 @@ ANCILLARY = re.compile(
     r"|^\s*(research |peripheral |optional )?(blood|tissue|tumou?r|serum|plasma) (draws?|samples?|sampling|collection|biopsy|biopsies)\s*$|^\s*research (tumou?r )?biops(y|ies)\s*$"
     r"|^\s*(medical )?chart review\s*$|^\s*correlative stud(y|ies)\s*$|\bimmunohistochemistry staining method\b|^\s*flow cytometry\s*$|^\s*cytology\s*$"
     r"|^\s*(computed tomography|CT|CT scan|PET|PET scan|PET/CT( scan)?|MRI|SPECT( scan| imaging)?|SPECT/CT( scan| imaging)?|bone scan|ECG|EKG|electrocardiogram|echocardiogram|ultrasound|magnetic resonance imaging)\s*$"
-    r"|^\s*positron emission tomography\b", re.I)
+    r"|^\s*positron emission tomography\b"
+    # Mapper 0.8 (fix round after the Day 7 runs): biopsies, imaging, surveys and genetic analyses beside a treatment
+    # (NCT00408252 "biopsies and SU011248", NCT02901548 "Durvalumab and Cystoscopy with Biopsy", NCT05286827 "Olaparib
+    # and CT CAP", NCT02683148 "DHEA and FACT-67 validated survey", NCT00723203 "panobinostat and gene expression analysis")
+    r"|^\s*[\w/,()' -]{0,40}\bbiops(y|ies)(\s*/\s*aspirates?)?\s*$|\bwith biops(y|ies)\s*$|^\s*bone marrow (biops(y|ies)|aspirat\w*)"
+    r"|^\s*(contrast[- ]enhanced |diagnostic |whole[- ]body |research )?(CT( CAP| scans?)?|MRI( scans?)?|PET( scans?)?|PET[/-]CT( scans?)?"
+    r"|FDG[- ]PET(/CT)?|x-?rays?|imaging( stud(y|ies)| assessments?)?|radiographic (assessments?|imaging)|bone scans?|mammogra\w*|DE?XA( scans?)?)\s*$"
+    r"|\bsurveys?( administration)?\s*$|^\s*(gene expression|genetic|genomic|molecular|cytogenetic|mutation(al)?) (analysis|analyses|profiling|testing|study|studies)\s*$"
+    r"|^\s*((reverse transcriptase[- ])?polymerase chain reaction|(RT-?|q)?PCR|fluorescence in situ hybridi[sz]ation|FISH|mass spectrometry|ELISA"
+    r"|immunoenzyme technique|western blot(ting)?|microarray analysis|enzyme-linked immunosorbent assay|nucleic acid sequencing)\s*$"
+    r"|^\s*(buccal|nasal|nasopharyngeal|oral|throat) swabs?( collection)?\s*$|^\s*(saliva|stool|urine|sputum) (samples?|collection|sampling)\s*$", re.I)
+# Mapper 0.8: an intervention "named" by its group, cohort or design ("Cohort 1 (triple-drug group)", NCT07000344; "Open-Label",
+# NCT00457951) names no treatment.
+GROUP_LABEL = re.compile(
+    r"^\s*((cohort|group|arm|part|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b\s*(\([^)]*\))?"
+    r"|open[- ]label( (arm|phase|period|treatment|cohort|group))?|(treatment|study|intervention|experimental) (arm|group|cohort))\s*$", re.I)
+# Mapper 0.8: the words a registry puts in a name to say which part or arm it belongs to, left out of the claim's names
+# ("GLWL-01, Part A" and "GLWL-01, Part B" are one treatment), and a prefix naming the arm's role ("Comparator: raltegravir").
+PART_TAG = re.compile(r"\s*(\((part|stage|cohort|period) [A-Z0-9]{1,3}\)|[,-]\s*(part|stage|cohort|period) [A-Z0-9]{1,3})\s*$", re.I)
+ROLE_PREFIX = re.compile(r"^\s*(experimental|active comparator|comparator|intervention|investigational product)\s*:\s*", re.I)
+# Mapper 0.8: an arm under test that gives one of several treatments, chosen for each participant (NCT04531176 "one of the
+# following listed 4 drugs"): a claim naming them all, joined by "and", would state a combination nobody took.
+CHOICE_ARM = re.compile(
+    r"\b(one of the (following|listed|\w+ (listed|approved|available))|one of (these|those|\d+|two|three|four|five|several) \w*\s?(drugs?|medications?|treatments?|agents?|regimens?|options?)"
+    r"|any (one )?of the (following|listed)|(physician|investigator|clinician|doctor)'?s'? (choice|discretion)|at the discretion of the (treating )?(physician|investigator|clinician)"
+    r"|choice of (\w+ )?(drugs?|medications?|treatments?|agents?|regimens?))", re.I)
+LIST_CHOICE = re.compile(r"(?i)\bone of (the (following|listed)|these|those|\d+|two|three|four|five|several)\b|\bany (one )?of the (following|listed)\b")
 # Mapper 0.7: the stop reason names only part of a trial with several arms under test (NCT03838848 "Cohort D and E",
 # NCT01002339 "in the Cyclosporin A group", NCT05567783 "VIR-2482 1200 mg").
 PART_OF_TRIAL = re.compile(
@@ -171,6 +197,9 @@ HOLD_FUTILITY_UNCLEAR = f"{HOLD}: futility is given beside recruitment or feasib
 HOLD_HEAD_TO_HEAD = f"{HOLD}: the trial compares treatments with each other, so a claim naming them all would misstate it"
 HOLD_BACKGROUND = f"{HOLD}: every treatment named is also given in a control arm, so what was tested cannot be told from the registry"
 HOLD_PART = f"{HOLD}: the stop reason names only part of a trial with several arms under test"
+# Mapper 0.8 (fix round after the Day 7 runs)
+HOLD_CHOICE = f"{HOLD}: the arm under test gives one of several treatments, chosen for each participant, so a claim naming them all would misstate it"
+HOLD_UNCLAIMED = f"{HOLD}: the stop reason names a treatment the claim does not, so the failure or harm may not be the claimed treatment's"
 # Fix 3 (full run): below this score the classifier's Negative or Safety is not trusted. In the full run,
 # 429 of 3,349 "counts against" records rested on 0.5 to 0.7, where the misreads clustered.
 YES_MIN_SCORE = 0.7
@@ -179,7 +208,11 @@ YES_CATEGORIES = {"Negative", "Safety and Side Effects"}
 NOT_A_CONDITION = re.compile(
     r"\b(placebo|sham)\b|^(double|single|triple|quadruple)[- ]blind\b|\b(double|single)[- ]blind (design|study|trial)\b"
     r"|^(randomi[sz]ed|controlled|crossover|open[- ]label|parallel)( (design|study|trial|controlled))?$|-controlled$"
-    r"|\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|ml|iu|mg/kg|mg/m2)\b",  # a dose is a product, not a condition
+    r"|\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|ml|iu|mg/kg|mg/m2)\b"  # a dose is a product, not a condition
+    # Mapper 0.8: a tracer (NCT05023291 lists only "Fluorodeoxyglucose F18"), what the trial measures (NCT00870441
+    # "Safety of ASP2151") or a drug interaction (NCT05494866 "CYP3A Inhibitor") is not a condition
+    r"|^\s*(\[?18F\]?-?)?(fluorodeoxyglucose|FDG)(\s*\(?(F|F-)?18\)?)?\s*$|^\s*(safety|efficacy|tolerability|pharmacokinetics?|pharmacodynamics?)( (and|of|in)\b.*)?$"
+    r"|^\s*CYP\w*\s+(inhibitors?|inducers?|substrates?)\s*$",
     re.I,
 )
 # Arm labels that name an arm as a control or as the active one, rather than by the people in it.
@@ -270,10 +303,29 @@ def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = Tr
 SAFETY_MEASURE = re.compile(
     r"adverse (events?|reactions?|effects?)|\b(T?E?AEs?|SAEs?|TEAEs?)\b|safety|tolerab\w*|dose[- ]limiting|\bDLTs?\b|toxicit\w*"
     r"|maximum(ly)? tolerated|\bMTD\b|side[- ]effects?|treatment[- ]emergent|laborator(y|ies) (tests?|values?|parameters?|abnormalit\w*|assessments?)"
-    r"|clinical laboratory|vital signs?|physical exam\w*|\bECGs?\b|electrocardiogra\w*|recommended phase (2|ii) dose|\bRP2D\b", re.I)
+    r"|clinical laboratory|vital signs?|physical exam\w*|\bECGs?\b|electrocardiogra\w*|recommended phase (2|ii) dose|\bRP2D\b"
+    # mapper 0.8: NCT03107052 "Potentially Clinically Significant Abnormal Laboratory Results" read as an efficacy measure
+    r"|laborator(y|ies) results?|abnormal laborator\w*|clinically significant (abnormal\w*|changes?)|suicid\w*|\bC-SSRS\b"
+    r"|injection[- ]site reactions?|anti-?drug antibod\w*", re.I)
 PK_MEASURE = re.compile(
     r"pharmacokinetic|\bPK\b|\bC ?max\b|\bT ?max\b|\bAUC|area under the (plasma )?(concentration|curve)|half[- ]life|\bt ?1/2\b"
-    r"|plasma (concentration|level)s?|serum (concentration|level)s? of (the )?(study )?drug|clearance|bioavailab\w*|trough concentration|\bC ?min\b", re.I)
+    r"|plasma (concentration|level)s?|serum (concentration|level)s? of (the )?(study )?drug|(drug|plasma|renal|total body|apparent|systemic) clearance"
+    r"|bioavailab\w*|trough concentration|\bC ?min\b", re.I)
+# Mapper 0.8: an area under a curve of the body's own response is about whether it works, not the drug's levels
+# (NCT00891995 "C-peptide Average Area Under the Curve", NCT01311674 "Anti-HBs Antibody Titers AUC").
+RESPONSE_CURVE = re.compile(
+    r"c-?peptide|glucose|insulin (secretion|response|sensitivity)|antibod\w*|titers?|titres?|\bresponse\b|pain|symptom|score|\bFEV|lung function"
+    r"|biomarker|hormone|\bLH\b|cortisol|\bIg[AEGM]\b|neutrali[sz]\w*|viral load|blood pressure|heart rate", re.I)
+
+
+def _is_pk(measure: str) -> bool:
+    m = PK_MEASURE.search(measure)
+    if not m:
+        return False
+    if re.match(r"(?i)\bAUC|area under", m.group(0)):
+        # NCT04628481 "2-hour Area Under the Concentration-time Curve (AUC) of C-peptide": the body's response
+        return not RESPONSE_CURVE.search(measure)
+    return True
 
 
 def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str], counts: str) -> str:
@@ -286,8 +338,12 @@ def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str]
     measured, the first primary outcome about whether it works, else its safety."""
     # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
     measures = [x.rstrip(".:;, ") for x in primaries]
-    efficacy = [m for m in measures if not SAFETY_MEASURE.search(m) and not PK_MEASURE.search(m)]
+    efficacy = [m for m in measures if not SAFETY_MEASURE.search(m) and not _is_pk(m)]
     safety_only = bool(measures) and not efficacy and any(SAFETY_MEASURE.search(m) for m in measures)
+    # mapper 0.8: what the primary outcomes measure when none is about whether it works
+    has_pk = any(_is_pk(m) and not SAFETY_MEASURE.search(m) for m in measures)
+    only = ("safety and drug levels in the body" if safety_only and has_pk else "safety" if safety_only
+            else "drug levels in the body")
     lead = f"In {cond_text}, {intv_text}"
     safe = "can be used safely as tested in this trial"
     if efficacy:
@@ -295,13 +351,17 @@ def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str]
     elif measures and not safety_only:  # pharmacokinetic measures only: what the trial measured
         works = f"meets this trial's primary outcome: {_listing(measures, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
     elif safety_only:
-        works = "shows a benefit (this trial's primary outcomes measure only safety)"
+        works = f"shows a benefit (this trial's primary outcomes measure only {only})"
     else:
         works = "shows a benefit"
     reasons = set(cats)
     if counts == "yes":
         harm = "Safety and Side Effects" in reasons
         fails = "Negative" in reasons
+        if fails and measures and not efficacy:
+            # mapper 0.8: NCT02041091, stopped for lack of efficacy, had the claim "meets this trial's primary outcome:
+            # Pharmacokinetics (PK): Maximum Concentration": a failure to work is not a failure of drug levels
+            works = f"shows a benefit (this trial's primary outcomes measure only {only})"
         if harm and fails:
             return f"{lead} {works}, and {safe}." if not works.startswith("shows a benefit (") else f"{lead} shows a benefit and {safe}."
         if harm:
@@ -375,7 +435,8 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
     way to the others (NCT02326675); study procedures are not treatments when anything else is named."""
     aim = ps.get("armsInterventionsModule") or {}
     interventions = [i for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
-    usable = [i for i in interventions if not CONTROL_NAME.search(signals.clean(i["name"]) or "")]
+    usable = [i for i in interventions if not CONTROL_NAME.search(signals.clean(i["name"]) or "")
+              and not GROUP_LABEL.search(signals.clean(i["name"]) or "")]
     arms = _arms(ps)
     if arms and any(i.get("armGroupLabels") for i in interventions):
         # Fix 1b: a control-sounding name is never the treatment, even when the registry files it under an
@@ -402,6 +463,30 @@ def _norm_treatment(name: str) -> str:
     return words[0] if words else n.strip()
 
 
+STRATEGY_WORDS = re.compile(
+    r"\b(continu\w*|cessation|discontinu\w*|withdraw\w*|withhold\w*|stop\w*|early|late|delayed|immediate|deferred|restrictive"
+    r"|liberal|conservative|aggressive|intensive|intensified|reduced|short|long|proactive|reactive|guided)\b", re.I)
+
+
+def _strategy(name: str) -> tuple:
+    """Mapper 0.8: a treatment's first word with the strategy words in its name ("ace-i", {"continuation"})."""
+    low = re.sub(r"\b(low|high|medium|mid|standard)[- ]dose\b", " ", (name or "").lower())
+    return (_norm_treatment(name), frozenset(w[:6] for w in STRATEGY_WORDS.findall(low)))
+
+
+def _claim_names(active: list[dict]) -> list[str]:
+    """Mapper 0.8: the treatments' names as the claim says them: without the part or arm a registry tags them with
+    ("GLWL-01, Part A" and "GLWL-01, Part B" are one treatment), without an arm-role prefix ("Comparator: raltegravir"),
+    each once ("dexamethasone" and "Dexamethasone", NCT00403806)."""
+    names = []
+    for i in active:
+        n = signals.clean(i["name"]).strip()
+        n = ROLE_PREFIX.sub("", PART_TAG.sub("", n)).strip() or n
+        if n.lower() not in [x.lower() for x in names]:
+            names.append(n)
+    return names
+
+
 def _test_arm_sets(ps: dict, active: list[dict], picked_by: str) -> list[set]:
     """The treatments named from `active` that each arm under test gives (arms with none left out)."""
     arms = _arms(ps)
@@ -415,16 +500,53 @@ def _test_arm_sets(ps: dict, active: list[dict], picked_by: str) -> list[set]:
     return out
 
 
+SEQUENCE_WORDS = re.compile(r"(?i)\b(then|followed by|switch\w*|cross\w*|open[- ]label|extension|OLE|delayed[- ]start|re-?randomi[sz]ed|roll-?over|deferred)\b")
+
+
+def _background_arm(a: dict) -> bool:
+    """Mapper 0.8: an arm that gives the background with a placebo (NCT00430677 "Placebo+Corticosteroids+MMF", filed as
+    experimental), or a comparator arm labelled as a control; not a placebo-then-drug arm, whose later drug is the one tested."""
+    text = (a.get("label") or "") + " " + (a.get("description") or "")
+    if SEQUENCE_WORDS.search(text):
+        return False
+    label = a.get("label") or ""
+    return (_arm_is_placebo(a) or bool(re.search(r"(?i)\b(placebos?|sham|vehicle|dummy)\b", label))
+            or (a.get("type") != "EXPERIMENTAL" and _label_control(a)))
+
+
+def _drop_background(ps: dict, active: list[dict]) -> list[dict]:
+    """Mapper 0.8: what a placebo or control arm also gets is the background, when anything else is named. In the 0.7 run
+    NCT00430677 (abatacept in lupus nephritis) claimed "Corticosteroids and Mycophenolate mofetil", the background its
+    placebo arm, filed as experimental, also got."""
+    arms = _arms(ps)
+    bg_arms = [a for a in arms.values() if _background_arm(a)]
+    if not bg_arms:
+        return active
+    labels = {a.get("label") for a in bg_arms}
+    rest = [i for i in active if not (set(i.get("armGroupLabels") or []) & labels)]
+    return rest if rest and len(rest) < len(active) else active
+
+
 def _drop_shared(ps: dict, active: list[dict], picked_by: str) -> list[dict]:
     """Mapper 0.7: a treatment every arm under test gives is the background when the arms differ by something else
-    ("Simvastatin" beside "Extended release niacin + Simvastatin"): the claim names what the arms differ by."""
+    ("Simvastatin" beside "Extended release niacin + Simvastatin"): the claim names what the arms differ by.
+    Mapper 0.8: not when an experimental arm gives the shared treatment alone; it is then the new treatment, tested alone
+    and with something added. In the 0.7 run NCT01034657 claimed "Epoetin Alfa" for LBH589 alone or with epoetin alfa,
+    stopped for "lack of efficacy of single agent LBH589"; NCT03135028 claimed daunorubicin and cytarabine for
+    entospletinib; NCT03323398 durvalumab for mRNA-2416. An arm filed as a comparator that gives it alone still makes it
+    the background (NCT01464671 bivalirudin against heparin, both filed as comparators)."""
+    arms = _arms(ps)
     sets = _test_arm_sets(ps, active, picked_by)
     if len(sets) < 2:
         return active
     common = set.intersection(*sets)
-    if common and any(x - common for x in sets):
-        return [i for i in active if i["name"] not in common]
-    return active
+    if not common or not any(x - common for x in sets):
+        return active
+    alone = [a for a in arms.values() if {i["name"] for i in active if a.get("label") in (i.get("armGroupLabels") or [])} == common
+             and not (_arm_is_placebo(a) or _label_control(a))]
+    if alone and all(a.get("type") in (None, "EXPERIMENTAL", "OTHER") for a in alone):
+        return active
+    return [i for i in active if i["name"] not in common]
 
 
 def _design_problem(ps: dict, active: list[dict], picked_by: str) -> tuple[str, str] | None:
@@ -439,16 +561,41 @@ def _design_problem(ps: dict, active: list[dict], picked_by: str) -> tuple[str, 
         return None
     names = {i["name"] for i in active}
     controls = [a for a in arms.values() if _arm_is_control(a)]
+    # mapper 0.8: an arm under test that gives one of several treatments, chosen for each participant (NCT04531176)
+    for a in arms.values():
+        if _arm_is_control(a):
+            continue
+        given = [i for i in active if a.get("label") in (i.get("armGroupLabels") or [])]
+        if len({_norm_treatment(i["name"]) for i in given}) < 2:
+            continue
+        # the choice is among the arm's treatments: "one of the following" lists them; "at the discretion of the treating
+        # physician" counts only in a sentence naming two of them (NCT02907918's discretion is over dose changes)
+        for sentence in re.split(r"(?<=[.;])\s+", a.get("description") or ""):
+            chosen = CHOICE_ARM.search(sentence)
+            if not chosen:
+                continue
+            listed = sum(1 for i in given if _name_words(i) & {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", sentence)})
+            if LIST_CHOICE.search(sentence) or listed >= 2:
+                return HOLD_CHOICE, chosen.group(0)
     design = _get(ps, "designModule", "designInfo") or {}
     aim = ps.get("armsInterventionsModule") or {}
     # background (only when there are arms under test; with none, the registry filed every arm as a comparator)
-    if picked_by == "arms" and controls and all(any(_arm_is_control(a) for a in _arms_of(i, arms)) for i in active):
-        crossover = re.compile(r"(?i)\b(then|followed by|switch\w*|cross\w*|open[- ]label|extension|OLE|delayed[- ]start|after week|re-?randomi[sz]ed|roll-?over)\b")
+    # mapper 0.8: not in a single-group design, whose "comparator" arms are cohorts of one regimen (NCT04287894 files
+    # cohort 2B, given the same drugs, as an active comparator)
+    groups = design.get("interventionModel") != "SINGLE_GROUP"
+    if picked_by == "arms" and groups and controls and all(any(_arm_is_control(a) for a in _arms_of(i, arms)) for i in active):
+        # mapper 0.8: "then", "followed by" and "after week" explain a control arm only beside a placebo, a sham or a wait:
+        # NCT01450696's standard-dose trastuzumab arm reads "a loading dose of 8 mg/kg ... followed by 6 mg/kg"
+        crossover = re.compile(r"(?i)\b(switch\w*|cross\w*|open[- ]label|extension|OLE|delayed[- ]start|delayed|deferred|differed|wait[- ]?list\w*|re-?randomi[sz]ed|roll-?over)\b")
+        sequence = re.compile(r"(?i)\b(then|followed by|after week)\b")
+        waiting = re.compile(r"(?i)\b(placebos?|sham|vehicle|dummy|no (treatment|intervention)|control period|observation)\b")
         explained = []
         for i in active:
             ctl = [a for a in _arms_of(i, arms) if _arm_is_control(a)]
             explained.append(all(
                 crossover.search((a.get("label") or "") + " " + (a.get("description") or ""))
+                or (sequence.search((a.get("label") or "") + " " + (a.get("description") or ""))
+                    and waiting.search((a.get("label") or "") + " " + (a.get("description") or "")))
                 or any(PLACEBO.search(n) for n in (a.get("interventionNames") or []))
                 for a in ctl))
         if not all(explained):
@@ -461,7 +608,9 @@ def _design_problem(ps: dict, active: list[dict], picked_by: str) -> tuple[str, 
             PLACEBO.search(i.get("name") or "") for i in (aim.get("interventions") or [])):
         per_arm = _test_arm_sets(ps, active, picked_by)
         if len(per_arm) >= 2 and len({frozenset(x) for x in per_arm}) >= 2 and not set.intersection(*per_arm):
-            if len({_norm_treatment(n) for n in names}) >= 2:  # dose arms of one drug are not head to head
+            # dose arms of one drug are not head to head; mapper 0.8: continuing a drug and stopping it are
+            # (NCT01867047 "ACE-I Continuation group" against "ACE-I Cessation group")
+            if len({_norm_treatment(n) for n in names}) >= 2 or len({_strategy(n) for n in names}) >= 2:
                 return HOLD_HEAD_TO_HEAD, " / ".join(" + ".join(sorted(x)) for x in per_arm)[:200]
     return None
 
@@ -520,6 +669,92 @@ def _outside_named(ps: dict, why: str) -> str | None:
         if (in_title or in_summary) and not parent:
             continue
         return tok
+    return None
+
+
+# Mapper 0.8: words for the treatment under test that name no drug ("the study fiber had given subjects more adverse events",
+# NCT02144753), and words that make a treatment named in the stop reason the reference, not the subject ("no efficacy
+# improvement over aspirin", NCT02313909).
+STUDY_TREATMENT_WORDS = re.compile(
+    r"(?i)\b(study|investigational|experimental|trial|test|active) (drug|medication|medicine|product|fib(er|re)|device|vaccine|agent|compound|treatment|arm|group|intervention)s?\b"
+    r"|\b(IMP|IP)\b|\bthe (drug|product|device|vaccine|intervention|combination|regimen|compound|molecule)\b|\btreatment (arm|group)\b|\b(both|all) (arms|groups|doses)\b")
+REFERENCE_BEFORE = re.compile(
+    r"(?i)\b(over|versus|vs\.?|compared (to|with)|than|relative to|against|non-?inferior(ity)? (to|of)|superior(ity)? (to|of)|instead of|as with|like)\s+(the\s+)?([\w-]+\s+){0,2}$")
+NAME_STOP = {"drug", "drugs", "tablet", "tablets", "capsule", "capsules", "injection", "injections", "oral", "dose", "doses", "placebo",
+             "matching", "solution", "group", "therapy", "treatment", "standard", "care", "daily", "weekly", "infusion", "intravenous",
+             "subcutaneous", "extended", "release", "low", "high", "with", "plus", "and", "alone", "only", "arm", "cohort", "part",
+             "study", "combination", "regimen", "procedure", "device", "vaccine", "control", "usual", "best", "supportive",
+             "patients", "with", "management", "chemotherapy", "radiation", "radiotherapy", "surgery", "other", "behavioral",
+             "biological", "dietary", "supplement", "hydrochloride", "sodium", "acid", "sulfate", "mesylate", "phosphate",
+             "analysis", "laboratory", "biomarker", "assessment", "questionnaire", "administration", "quality", "life",
+             "following", "sample", "samples", "collection", "imaging", "scan", "biopsy", "saline", "normal", "water",
+             "solution", "monoclonal", "antibody", "human", "recombinant", "humanized", "chimeric", "inhibitor", "anti"}
+DRUG_STEM = re.compile(
+    r"(?i)^[a-z][a-z-]{3,}(mab|cept|coxib|pril|sartan|statin|azole|mycin|cillin|parin|xaban|gatran|olol|dipine|platin|taxel|rubicin|tinib"
+    r"|lisib|ciclib|parib|zomib|dronate|glitazone|gliptin|gliflozin|lukast|setron|prazole|navir|previr|buvir|vudine|citabine|trexate"
+    r"|sone|solone|floxacin|cycline|glutide|relin|grastim)$")
+
+
+def _name_words(i: dict) -> set[str]:
+    """The words that name a treatment: from its name and its other names (an "other name" that is a sentence, as
+    NCT00738699's "... over 1 hour following administration of FAR.", names nothing)."""
+    words = set()
+    for x in [i.get("name") or ""] + [o for o in (i.get("otherNames") or []) if len((o or "").split()) <= 5]:
+        x = signals.clean(x) or ""
+        for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", x):
+            if w.lower() not in NAME_STOP:
+                words.add(w.lower())
+    return words
+
+
+def _unclaimed_named(ps: dict, active: list[dict], why: str) -> str | None:
+    """Mapper 0.8: a treatment of this trial named in the stop reason as the subject of the failure or harm, when the claim
+    does not name it and the stop reason names nothing the claim does. In the 0.7 run: NCT00967226 "Serious adverse events
+    with prednisolone" (the comparator) counted against propranolol; NCT04341493 "Concerns about safety of
+    Hydroxychloroquine" against nitazoxanide; NCT00005777 "adverse events related to dexamethasone" against a ventilation
+    strategy (a factorial trial); NCT00494338 "celecoxib safety issues" against docetaxel (the registry lists only docetaxel;
+    its title names both)."""
+    text = why or ""
+    if STUDY_TREATMENT_WORDS.search(text):
+        return None
+    claimed = set()
+    for i in active:
+        claimed |= _name_words(i)
+    # an "other name" that is another intervention's own name is not the claimed treatment's (NCT04341493 gives
+    # hydroxychloroquine as an other name of nitazoxanide, and as an intervention of its own)
+    active_names = {i.get("name") for i in active}
+    for i in _get(ps, "armsInterventionsModule", "interventions") or []:
+        if i.get("name") not in active_names:
+            own = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", signals.clean(i.get("name")) or "")}
+            claimed -= own - {w.lower() for a in active for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", signals.clean(a.get("name")) or "")}
+    idm = _get(ps, "identificationModule") or {}
+    title = " ".join(filter(None, [idm.get("briefTitle"), idm.get("officialTitle")]))
+    # another name the title gives a claimed treatment: "PC945 (Opelconazole)" (NCT05238116), "Opelconazole (PC945)"
+    for w in list(claimed):
+        for m in re.finditer(r"(?i)(?<![\w-])" + re.escape(w) + r"(?![\w-])\s*\(\s*([A-Za-z][\w-]{3,})\s*\)", title):
+            claimed.add(m.group(1).lower())
+        for m in re.finditer(r"(?i)([A-Za-z][\w-]{3,})\s*\(\s*" + re.escape(w) + r"\s*\)", title):
+            claimed.add(m.group(1).lower())
+    def named(w):
+        return re.search(r"(?i)(?<![\w-])" + re.escape(w) + r"(?![\w-])", text)
+    if any(named(w) for w in claimed):
+        return None
+    conds = " ".join(_get(ps, "conditionsModule", "conditions") or []).lower()
+    others = set()
+    for i in _get(ps, "armsInterventionsModule", "interventions") or []:
+        name = signals.clean(i.get("name")) or ""
+        if PLACEBO.search(name) or CONTROL_NAME.search(name) or ANCILLARY.search(name) or GROUP_LABEL.search(name):
+            continue
+        others |= _name_words(i)
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", title):
+        if DRUG_STEM.match(w):
+            others.add(w.lower())
+    for w in sorted(others - claimed, key=len, reverse=True):
+        if w in conds:
+            continue
+        for m in re.finditer(r"(?i)(?<![\w-])" + re.escape(w) + r"(?![\w-])", text):
+            if not REFERENCE_BEFORE.search(text[:m.start()]):
+                return m.group(0)
     return None
 
 
@@ -624,6 +859,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         return None, "not an interventional study"
     interventions = _get(ps, "armsInterventionsModule", "interventions") or []
     active, picked_by = treatments(ps)
+    active = _drop_background(ps, active)
     active = _drop_shared(ps, active, picked_by)
     if not active:
         return None, "no active intervention named"
@@ -677,6 +913,9 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         in_control = signals.control_arm(why) or _named_control_group(ps, why)
         if in_control:  # fix 2 (full run): NCT04402580 "high rate of relapse in the active comparator arm"
             return None, Reason(HOLD_CONTROL_ARM, in_control)
+        unclaimed = _unclaimed_named(ps, active, why)
+        if unclaimed:  # mapper 0.8
+            return None, Reason(HOLD_UNCLAIMED, unclaimed)
         failure = signals.failure_statement(why)
         denied = signals.harm_denied(why)
         if denied and YES_CATEGORIES & set(cats) == {"Safety and Side Effects"}:
@@ -709,11 +948,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         return None, Reason(*problem)
 
     # ----- what was tested and on what -----
-    names = []
-    for i in active:
-        n = signals.clean(i["name"]).strip()
-        if n not in names:
-            names.append(n)
+    names = _claim_names(active)
     primaries = [signals.clean(o["measure"]).strip() for o in (_get(ps, "outcomesModule", "primaryOutcomes") or [])
                  if o.get("measure")]
     shown_conds = []

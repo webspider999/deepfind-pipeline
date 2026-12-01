@@ -490,3 +490,16 @@ def test_day7_opposite_direction_is_contradicted_only_when_not_a_null():
     assert not says_opposite("observed a nonsignificant effect in the opposite direction")                           # fe01067
     assert not says_opposite("slightly in the opposite direction and not distinguishable from zero")                 # fe00100
     assert not says_opposite("in the opposite direction (d = −0.03, 95% CI = [−0.09, 0.03], vs. original d = 0.31)")  # fe05356
+
+
+from forrt import mapper  # noqa: E402
+
+
+def test_v05_mis_decoded_text_is_repaired_and_a_broken_name_left_out():
+    # FLoRA-001122 "psi and replication in a testâ€“retest design" (UTF-8 read as Windows-1252 upstream)
+    assert mapper.text("a testâ€“retest design") == "a test–retest design"
+    assert mapper.text("Café, naïve") == "Café, naïve"
+    # FLoRA-000206 "ÿepni, S. B. (2016)" (as Crossref also has it): the summary does not repeat a broken name
+    assert mapper.apa_authors("ÿepni, S. B. (2016). A Replication Study.", "2016") is None
+    assert mapper.apa_authors("Çepni, S. B. (2016). A Replication Study.", "2016") == "Çepni 2016"
+    assert mapper.authors('[{"family": "\\u00ffepni"}]', "2016") is None

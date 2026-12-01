@@ -27,7 +27,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.4"
+MAPPER = "FORRT mapper 0.5"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None
@@ -145,12 +145,29 @@ def peer_reviewed(doi: str | None, oa_id: str | None, ref: str | None, kinds: di
     return bool(doi), "the report has a DOI that is not a preprint's (OpenAlex gave no type)" if doi else "the report has no DOI"
 
 
+# Mapper 0.5: UTF-8 read as Windows-1252 in the source ("testâ€“retest", FLoRA-001122): each such run is decoded back.
+MOJIBAKE = re.compile(r"[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014"
+                      r"\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]{1,3}")
+# A name with a character no name has, left by a broken encoding upstream ("ÿepni", FLoRA-000206, as Crossref also has it):
+# the summary does not repeat it.
+BROKEN_NAME = re.compile(r"\ufffd|^\u00ff|\u00c3[\u0080-\u00bf]|\u00e2\u20ac")
+
+
+def repair(s: str) -> str:
+    def fix(m):
+        try:
+            return m.group(0).encode("cp1252").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return m.group(0)
+    return MOJIBAKE.sub(fix, s)
+
+
 def text(v) -> str | None:
     if v is None:
         return None
     if isinstance(v, float) and math.isnan(v):
         return None
-    s = re.sub(r"\s+", " ", str(v)).strip()
+    s = repair(re.sub(r"\s+", " ", str(v)).strip())
     return s or None
 
 
@@ -207,7 +224,7 @@ def authors(js, year) -> str | None:
         people = [a for a in json.loads(js) if a.get("family")]
     except (TypeError, ValueError):
         return None
-    if not people:
+    if not people or any(BROKEN_NAME.search(p["family"]) for p in people[:2]):
         return None
     first = people[0]["family"]
     name = first if len(people) == 1 else f"{first} and {people[1]['family']}" if len(people) == 2 else f"{first} et al."
@@ -963,7 +980,7 @@ def apa_authors(ref, year) -> str | None:
     head = ref.split(" (")[0]
     parts = [x for x in re.split(r"\.,\s*(?:&\s*)?|\s*&\s*|\.\.\.\s*", head) if "," in x]
     names = [x.split(",")[0].strip() for x in parts if x.split(",")[0].strip()]
-    if not names:
+    if not names or any(BROKEN_NAME.search(n) for n in names[:2]):
         return None
     name = names[0] if len(names) == 1 else f"{names[0]} and {names[1]}" if len(names) == 2 else f"{names[0]} et al."
     return f"{name} {year}" if year else name
