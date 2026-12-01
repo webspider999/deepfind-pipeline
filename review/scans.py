@@ -1,0 +1,78 @@
+"""Scans every record of a decrypted run for text a reader or a model would trip on. Each scan was added after a
+real finding (the pipeline CHANGELOG names it); a scan that finds nothing stays, so the problem cannot come back unseen.
+
+  python -I review/scans.py <records.jsonl.gz> [more ...]
+
+What the scans look for (DeepFind's own text only; a source's own words are kept as written, format rule 5):
+  shared_sentence    two records with one summary (mapper 0.5)
+  open_bracket       a bracket DeepFind's text leaves open (mapper 0.5, FORRT 0.3)
+  double_stop        ".." outside a quoted source text (mapper 0.4)
+  part_tag           a treatment named with a registry part, group or arm tag (mapper 0.9.2, 0.9.3)
+  cut_headline       a summary that stops mid-phrase on an ellipsis (design check of v153, item 3)
+  backticks          code marks shown as typed (design check of v153, item 5)
+  internal_words     words only DeepFind's internals explain, in a summary (reader audit, 1 Dec 2026)
+  measure_missing    a ClinicalTrials.gov summary that does not say what the trial measured (reader audit, 1 Dec 2026)
+"""
+import collections
+import gzip
+import json
+import re
+import sys
+
+TAG = re.compile(r"(?<![\w-])(part|phase|cohort|group|arm|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+b?)(?![\w])", re.I)
+INTERNAL = re.compile(r"\bwhat a model reads as\b|\bwhat DeepFind's rules read as\b|\bfocal DV\b|\bDV\b")
+
+
+def front(claim):
+    return claim.split(" meets this")[0].split(" can be used")[0].split(" shows a benefit")[0]
+
+
+def scan(records):
+    hits = collections.defaultdict(list)
+    sums = collections.Counter(r["summary"] for r in records)
+    for r in records:
+        rid, s, c = r["id"], r["summary"], r["claim"]
+        if sums[s] > 1:
+            hits["shared_sentence"].append(rid)
+        for t in (s, c):
+            depth = 0
+            for ch in t:
+                depth += ch in "(["
+                depth -= ch in ")]"
+            if depth > 0:
+                hits["open_bracket"].append(rid)
+                break
+        if re.search(r"(?<!\.)\.\.(?!\.)", re.sub(r'"[^"]*"', "", s + " " + c)):
+            hits["double_stop"].append(rid)
+        if r["source"]["name"] == "ClinicalTrials.gov":
+            for e in r.get("entities", []):
+                m = TAG.match((e.get("name") or "").strip()) if e.get("type") != "condition" else None
+                if m and m.group(0) in front(c) and not re.match(r"(?i)group \d+ or ", e["name"]):
+                    hits["part_tag"].append(rid)
+                    break
+            measures = [m.strip(".:;, ") for m in re.findall(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.$", c)]
+            if measures and measures[0].lower()[:25] not in s.lower():
+                hits["measure_missing"].append(rid)
+        if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
+            hits["cut_headline"].append(rid)
+        if "`" in s or "`" in c:
+            hits["backticks"].append(rid)
+        if INTERNAL.search(s):
+            hits["internal_words"].append(rid)
+    return hits
+
+
+def main():
+    records = []
+    for p in sys.argv[1:]:
+        records += [json.loads(l) for l in gzip.open(p, "rt")]
+    hits = scan(records)
+    print(f"{len(records)} records")
+    for name in ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks",
+                 "internal_words", "measure_missing"):
+        ids = hits.get(name, [])
+        print(f"  {name:16} {len(ids):6}  {', '.join(ids[:5])}")
+
+
+if __name__ == "__main__":
+    main()
