@@ -195,3 +195,128 @@ def test_flora_ids_map_to_distinct_draft_numbers():
     assert len({flora_number(x) for x in ("FLORA-000001", "VAL-000001", "REPL-000001", "REPRO-000001", "FRED-000001", "MAN-000001")}) == 6
     with pytest.raises(ValueError):
         flora_number("XYZ-1")
+
+
+# ---------------------------------------------------------------- mapper 0.2: one attempt, one record; no two records share a sentence
+from forrt.mapper import field_lookup, field_name, map_fred  # noqa: E402
+
+
+def fred_rows(*changes):
+    return [dict(copy.deepcopy(BASE), **c) for c in changes]
+
+
+def test_the_effects_of_one_finding_in_one_study_are_one_record():
+    # FReD 2026.11.2 codes three effects of one finding in one study of Röseler et al. 2021 (fe03851 to fe03853); in
+    # mapper 0.1 they were three records with one sentence, and a reader counted three failed replications
+    rows = fred_rows({"effect_uid": "fe03851", "es_value_r": "0.019", "es_type_r": "Cohen's f"},
+                     {"effect_uid": "fe03852", "es_value_r": "0.079", "es_type_r": "Cohen's f"},
+                     {"effect_uid": "fe03853", "es_value_r": "0.025", "es_type_r": "Cohen's f"})
+    recs, left = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)
+    assert len(recs) == 1 and left == []
+    rec = recs[0]
+    assert nrr.validate(rec) == ([], [])
+    assert rec["source"]["record_id"] == "fe03851, fe03852, fe03853"
+    assert rec["id"] == nrr.id_make(draft_number("fe03851"))
+    assert "(3 effects tested)" in rec["summary"]
+    assert rec["outcome"]["description"].startswith("FReD codes 3 effects of this finding in this study; "
+                                                    "the replication's authors report the outcome of each as failed.")
+    assert "Cohen's f 0.019, 0.079 and 0.025" in rec["outcome"]["description"]
+    assert "effect" not in rec["outcome"] and "p_value" not in rec["outcome"]      # one number would stand for three
+    assert rec["source"]["original_labels"]["effect_uid"] == ["fe03851", "fe03852", "fe03853"]
+    assert "are one record, one attempt" in rec["source"]["changes"]
+
+
+def test_a_success_in_the_same_study_is_said_not_hidden():
+    rows = fred_rows({"effect_uid": "fe00001"}, {"effect_uid": "fe00002"}, {"effect_uid": "fe00003", "reported_success": "successful"})
+    recs, left = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)
+    assert len(recs) == 1
+    assert "did not hold for 2 of the 3 effects tested" in recs[0]["summary"]
+    assert "FReD codes 1 more effect of this finding in this study as successful; it is not counted on this record." in recs[0]["outcome"]["description"]
+    assert recs[0]["source"]["original_labels"]["not_counted"] == [{"effect_uid": "fe00003", "reported_success": "successful"}]
+    assert [r.get("effect_uid") for r, _ in left] == ["fe00003"] and "said on the record" in left[0][1]
+
+
+def test_different_samples_give_a_range_not_one_number():
+    rows = fred_rows({"effect_uid": "fe00001", "n_r": "133"}, {"effect_uid": "fe00002", "n_r": "140"})
+    rec = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)[0][0]
+    assert "sample_size" not in rec["tested_on"]
+    assert rec["tested_on"]["description"].endswith("FReD gives 133 to 140 in the critical tests of its 2 effects")
+    assert "133 to 140 in the critical tests" in rec["summary"]
+
+
+def test_no_two_records_share_a_sentence():
+    long = "Unearned luxury consumption will lead to lower brand attitude than earned luxury consumption when " + "the cues " * 25
+    rows = fred_rows(
+        # two original studies, one description: the original's study is named
+        {"effect_uid": "fe00010", "study_o": "1"}, {"effect_uid": "fe00011", "study_o": "2"},
+        # long descriptions that differ only at the end: the end is kept
+        {"effect_uid": "fe00020", "description": long + "(effect of fairness)", "entry_id": "9"},
+        {"effect_uid": "fe00021", "description": long + "(effect of consumption resources)", "entry_id": "9"},
+        # one finding in two studies of one report: the study is named
+        {"effect_uid": "fe00030", "description": "Warmth primes generosity", "study_r": "1", "entry_id": "7"},
+        {"effect_uid": "fe00031", "description": "Warmth primes generosity", "study_r": "2", "entry_id": "7"})
+    recs, _ = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)
+    assert len(recs) == 6 and len({r["summary"] for r in recs}) == 6
+    by = {r["source"]["record_id"]: r["summary"] for r in recs}
+    assert "the original's study 1" in by["fe00010"] and "the original's study 2" in by["fe00011"]
+    assert "(effect of fairness)" in by["fe00020"] and "(effect of consumption resources)" in by["fe00021"]
+    assert "(its study 1)" in by["fe00030"] and "(its study 2)" in by["fe00031"]
+    assert all(len(s) <= 300 and nrr.validate(r) == ([], []) for s, r in zip(by.values(), recs))
+
+
+def test_an_excerpts_leading_dots_are_dropped():
+    rec, _ = run(description=".....pharmacologically enhancing dopaminergic activity improves extinction memory")
+    assert rec["claim"].startswith("Pharmacologically enhancing") and rec["summary"].startswith("Pharmacologically enhancing")
+
+
+def test_field_names_have_one_spelling_and_the_source_keeps_its_own():
+    assert field_name("Cognitive psychology") == field_name("Cognitive Psychology") == "Cognitive Psychology"
+    assert field_name("Judgment and Decision Making") == "Judgment and Decision Making"
+    assert field_name("social/cognitive psychology") == "Social/Cognitive Psychology"
+    assert field_name("NA") is None
+    rec, _ = run(discipline="Cognitive psychology")
+    assert rec["field"] == "Cognitive Psychology" and rec["source"]["original_labels"]["discipline"] == "Cognitive psychology"
+
+
+def test_flora_does_not_claim_a_sample_size_it_does_not_hold():
+    rec, _ = flora()
+    assert rec["tested_on"] == {"description": "The replication's own sample (FLoRA does not give its size)"}
+
+
+def test_flora_field_comes_from_fred_or_openalex_and_says_so():
+    fields = field_lookup([dict(BASE, doi_o=FL["doi_o"], discipline="Social Psychology")],
+                          {"works": {"W1": {"id": "W1", "doi": "10.9/x", "subfield": "Experimental and Cognitive Psychology"}}})
+    rec, _ = map_flora_row(dict(FL), retrieved="2026-11-30", added="2026-11-30", release=REL, fred_pairs=set(), fields=fields)
+    assert rec["field"] == "Social Psychology" and "field from FReD's discipline for the same original paper" in rec["source"]["changes"]
+    rec, _ = map_flora_row(dict(FL, doi_o="10.1/none", oa_work_id_o="W1"), retrieved="2026-11-30", added="2026-11-30", release=REL,
+                           fred_pairs=set(), fields=fields)
+    assert rec["field"] == "Experimental and Cognitive Psychology"
+    assert "field from OpenAlex's classification of the original paper (W1: primary topic's subfield)" in rec["source"]["changes"]
+    rec, _ = map_flora_row(dict(FL, doi_o="10.1/none"), retrieved="2026-11-30", added="2026-11-30", release=REL, fred_pairs=set(), fields=fields)
+    assert "field" not in rec and "field from" not in rec["source"]["changes"]      # nothing found: no field, never a guess
+    # a FReD paper with two disciplines gives none
+    assert ("doi", "10.5/y") not in field_lookup([dict(BASE, doi_o="10.5/y", discipline="A"), dict(BASE, doi_o="10.5/y", discipline="B")], None)
+
+
+def test_flora_reports_on_one_paper_are_told_apart(tmp_path):
+    import csv
+    from forrt import run as forrt_run
+    (tmp_path / "fred").mkdir()
+    (tmp_path / "flora").mkdir()
+    with open(tmp_path / "fred" / "fred.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(BASE))
+        w.writeheader()
+        w.writerow(BASE)
+    a = dict(FL, id="FLORA-001082", doi_r="10.31234/osf.io/eu9cj", title_r="Second Replication of Finn & Hudson Kam (2008) Experiment 1")
+    b = dict(FL, id="FLORA-001083", doi_r="10.31234/osf.io/yt9n8", title_r="Second Replication of Finn & Hudson Kam (2008) Experiment 3")
+    with open(tmp_path / "flora" / "flora.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(a))
+        w.writeheader()
+        w.writerows([a, b])
+    assert forrt_run.main(["--source", str(tmp_path), "--out", str(tmp_path / "out")]) == 0
+    import gzip
+    recs = [json.loads(x) for x in gzip.open(tmp_path / "out" / "records.jsonl.gz", "rt")]
+    fl = [r for r in recs if r["source"]["name"].startswith("FORRT Library")]
+    assert len(fl) == 2 and fl[0]["summary"] != fl[1]["summary"]
+    assert fl[0]["summary"].endswith(': "Second Replication of Finn & Hudson Kam (2008) Experiment 1").')
+    assert fl[1]["summary"].endswith(': "Second Replication of Finn & Hudson Kam (2008) Experiment 3").')

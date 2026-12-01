@@ -2,8 +2,10 @@
 
   python -m forrt.run --source data/forrt/source --out data/forrt
 
-SOURCE holds fred/fred.csv (the FReD release from Zenodo), flora/flora.csv (the FLoRA release) and fetch.json (what
-forrt.fetch read). FReD is mapped first, effect by effect; then every FLoRA pair that FReD does not hold.
+SOURCE holds fred/fred.csv (the FReD release from Zenodo), flora/flora.csv (the FLoRA release), openalex.json (OpenAlex's
+classification of the original papers that have no field) and fetch.json (what forrt.fetch read). FReD is mapped first, one
+record per finding per study of a replication report (FReD's rows for its several effects are one attempt); then every
+FLoRA pair that FReD does not hold.
 
 Writes:
   OUT/records.jsonl.gz   every mapped record (draft IDs from 9,100,000,000 up: never issued)
@@ -21,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from .mapper import MAPPER, fred_keys, map_flora_row, map_row
+from .mapper import FLORA_NAME, MAPPER, field_lookup, fred_keys, map_flora_row, map_fred, telling_apart
 from ctgov.nrr_import import nrr
 
 csv.field_size_limit(sys.maxsize)
@@ -46,18 +48,21 @@ def main(argv=None) -> int:
     added = time.strftime("%Y-%m-%d", time.gmtime())
     rows = read_csv(src / "fred" / "fred.csv")
 
+    oa_path = src / "openalex.json"
+    openalex = json.loads(oa_path.read_text()) if oa_path.exists() else None
+    fields = field_lookup(rows, openalex)
+
     records, left, reasons, ids = [], [], collections.Counter(), set()
-    for row in rows:
-        rec, why = map_row(row, retrieved=retrieved, added=added, release=release)
-        if rec is None:
-            reasons[why] += 1
-            left.append({"effect_uid": row.get("effect_uid"), "reported_success": row.get("reported_success"), "reason": why})
-            continue
+    fred_records, fred_left = map_fred(rows, retrieved=retrieved, added=added, release=release, fields=fields)
+    for row, why in fred_left:
+        reasons[why] += 1
+        left.append({"effect_uid": row.get("effect_uid"), "reported_success": row.get("reported_success"), "reason": why})
+    for rec in fred_records:
         errors, _ = nrr.validate(rec)
         if errors:
-            raise SystemExit(f"invalid record for {row.get('effect_uid')}: {errors}")
+            raise SystemExit(f"invalid record for {rec['source']['record_id']}: {errors}")
         if rec["id"] in ids:
-            raise SystemExit(f"draft ID clash: {rec['id']} ({row.get('effect_uid')})")
+            raise SystemExit(f"draft ID clash: {rec['id']} ({rec['source']['record_id']})")
         ids.add(rec["id"])
         records.append(rec)
 
@@ -71,7 +76,7 @@ def main(argv=None) -> int:
         for row in rows:
             pairs |= fred_keys(row)
         for row in frows:
-            rec, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs)
+            rec, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs, fields=fields)
             if rec is None:
                 reasons["FLoRA: " + why] += 1
                 left.append({"flora_id": row.get("id"), "type": row.get("type"), "reason": why})
@@ -84,6 +89,32 @@ def main(argv=None) -> int:
             ids.add(rec["id"])
             records.append(rec)
 
+    # Two records must never share a sentence. A FLoRA record that shares one with another names what tells its report
+    # apart: the words of the report's title that differ, or the report's DOI.
+    by_id = {r["id"]: r for r in records}
+    flora_rows = {row.get("id"): row for row in frows}
+    for _ in range(2):
+        seen = collections.defaultdict(list)
+        for r in records:
+            seen[r["summary"]].append(r)
+        clash = [rs for rs in seen.values() if len(rs) > 1 and any(r["source"]["name"] == FLORA_NAME for r in rs)]
+        if not clash:
+            break
+        for rs in clash:
+            fl = [r for r in rs if r["source"]["name"] == FLORA_NAME]
+            rws = [flora_rows[r["source"]["record_id"]] for r in fl]
+            titles = [(row.get("title_r") or "").strip() for row in rws]
+            if len(set(t.lower() for t in titles)) == len(titles) and all(titles):
+                notes = [f"\"{t.rstrip('.')}\"" if len(t) <= 90 else f"\"{d}\"" for t, d in zip(titles, telling_apart(titles))]
+            else:
+                notes = ["DOI " + (row.get("doi_r") or row.get("url_r") or row.get("id")) for row in rws]
+            for r, row, nt in zip(fl, rws, notes):
+                new, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs,
+                                         fields=fields, note=nt)
+                if new is None:
+                    raise SystemExit(f"{row.get('id')} could not be told apart: {why}")
+                records[records.index(by_id[r["id"]])] = new
+                by_id[r["id"]] = new
     out.mkdir(parents=True, exist_ok=True)
     (out / "review").mkdir(exist_ok=True)
     with gzip.open(out / "records.jsonl.gz", "wt", encoding="utf-8") as f:
@@ -108,12 +139,20 @@ def main(argv=None) -> int:
         "with_effect": sum("effect" in r["outcome"] for r in records),
         "with_quote": sum("In their words" in r["outcome"]["description"] for r in records),
         "summary_kind": dict(c("topic" if r["summary"].startswith("A finding on ") else "description" for r in records)),
+        "summaries_shared": sum(n for n in c(r["summary"] for r in records).values() if n > 1),
+        "fred_effect_rows_in_records": sum(len(r["source"]["original_labels"]["effect_uid"]) if isinstance(r["source"]["original_labels"].get("effect_uid"), list) else 1
+                                           for r in records if r["source"]["name"].startswith("FORRT Replication")),
+        "field_from": dict(c("none" if not r.get("field") else "OpenAlex" if "field from OpenAlex" in r["source"]["changes"]
+                             else "FReD, same original paper" if "field from FReD" in r["source"]["changes"] else "the source" for r in records)),
+        "openalex": (openalex or {}).get("note") or ("works: " + str(len((openalex or {}).get("works", {}))) if openalex else "not fetched"),
     }
     if frows:
         report["flora_rows"] = len(frows)
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     md = [f"# FORRT run ({MAPPER})", "", f"FReD release {report['fred_release']} ({report['fred_doi']}); FLoRA release {report['flora_release']}; read {retrieved}.", "",
-          f"- FReD rows: {len(rows):,}; FLoRA rows: {len(frows):,}", f"- records: {len(records):,}"]
+          f"- FReD rows: {len(rows):,}; FLoRA rows: {len(frows):,}", f"- records: {len(records):,} (FReD effect rows in them: {report['fred_effect_rows_in_records']:,})",
+          f"- summary sentences shared by more than one record: {report['summaries_shared']:,}",
+          "- field from: " + ", ".join(f"{k} {v:,}" for k, v in report["field_from"].items()) + f" (OpenAlex: {report['openalex']})"]
     md += [f"  - from {k}: {v:,}" for k, v in report["by_source"].items()]
     md += [f"  - {k}: {v:,}" for k, v in report["by_outcome"].items()]
     md += [f"- tiers: " + ", ".join(f"{k} {v:,}" for k, v in report["by_tier"].items()), "- left out:"]

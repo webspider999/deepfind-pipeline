@@ -1,4 +1,5 @@
-"""Download the latest FLoRA and FReD releases from Zenodo, with what is needed to cite them.
+"""Download the latest FLoRA and FReD releases from Zenodo, with what is needed to cite them, and OpenAlex's classification
+of the original papers they give no field for.
 
 FLoRA (FORRT Library of Replication Attempts) and FReD (FORRT Replication Database) are
 CC BY 4.0. Their Zenodo records are resolved to the latest version; the version, DOI, licence
@@ -45,6 +46,64 @@ def latest(record_id):
     return rec
 
 
+OPENALEX = "https://api.openalex.org/works"
+
+
+def openalex(out: Path) -> dict:
+    """OpenAlex's classification (primary topic: domain, field, subfield) of the original papers that FLoRA and FReD give
+    no field for: FLoRA rows by their OpenAlex ID, FReD rows with no discipline by their DOI. OpenAlex's data is CC0.
+    Written to OUT/openalex.json. If OpenAlex cannot be reached the run goes on, and those records get no field."""
+    import csv
+    import sys
+    import urllib.parse
+    csv.field_size_limit(sys.maxsize)
+
+    def rows(path):
+        if not path.exists():
+            return []
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f))
+
+    def clean(v):
+        v = (v or "").strip()
+        return "" if v.upper() == "NA" else v
+
+    ids, dois = set(), set()
+    for r in rows(out / "flora" / "flora.csv"):
+        w = clean(r.get("oa_work_id_o"))
+        if w.startswith("W"):
+            ids.add(w)
+        elif clean(r.get("doi_o")).startswith("10."):
+            dois.add(clean(r.get("doi_o")).lower())
+    for r in rows(out / "fred" / "fred.csv"):
+        if not clean(r.get("discipline")) and clean(r.get("doi_o")).startswith("10."):
+            dois.add(clean(r.get("doi_o")).split()[0].lower())
+    works, errors = {}, []
+    for kind, keys in (("openalex", sorted(ids)), ("doi", sorted(dois))):
+        for i in range(0, len(keys), 50):
+            batch = keys[i:i + 50]
+            q = urllib.parse.urlencode({"filter": f"{kind}:" + "|".join(batch), "per-page": 50,
+                                        "select": "id,doi,primary_topic", "mailto": "deepfind-pipeline@users.noreply.github.com"})
+            try:
+                data = json.loads(get(f"{OPENALEX}?{q}"))
+            except Exception as exc:  # noqa: BLE001 - recorded, the run goes on without these fields
+                errors.append(f"{kind} batch {i // 50}: {exc}")
+                continue
+            for w in data.get("results", []):
+                wid = (w.get("id") or "").rsplit("/", 1)[-1]
+                t = w.get("primary_topic") or {}
+                works[wid] = {"id": wid, "doi": (w.get("doi") or "").replace("https://doi.org/", "").lower() or None,
+                              "topic": t.get("display_name"), "subfield": (t.get("subfield") or {}).get("display_name"),
+                              "field": (t.get("field") or {}).get("display_name"), "domain": (t.get("domain") or {}).get("display_name")}
+            time.sleep(0.2)
+    res = {"source": OPENALEX, "licence": "CC0-1.0", "retrieved": time.strftime("%Y-%m-%d", time.gmtime()),
+           "asked": {"openalex_ids": len(ids), "dois": len(dois)}, "found": len(works), "errors": errors, "works": works,
+           "note": f"works: {len(works)} of {len(ids) + len(dois)} asked" + (f"; {len(errors)} batches failed" if errors else "")}
+    (out / "openalex.json").write_text(json.dumps(res, indent=1, ensure_ascii=False))
+    print("OpenAlex:", res["note"])
+    return {k: res[k] for k in ("source", "licence", "retrieved", "asked", "found", "errors")}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -73,6 +132,7 @@ def main():
             "creators": [c.get("name") for c in md.get("creators", [])],
         }
     meta["retrieved"] = time.strftime("%Y-%m-%d", time.gmtime())
+    meta["openalex"] = openalex(out)
     (out / "fetch.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
     print(json.dumps({k: (v if k == "retrieved" else {x: v[x] for x in ("record_id", "version", "licence")}) for k, v in meta.items()}, indent=1))
 

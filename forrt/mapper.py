@@ -19,6 +19,7 @@ a journal, `registry` (on file in a curated database) when it is a preprint, a r
 """
 from __future__ import annotations
 
+import collections
 import json
 import math
 import re
@@ -26,7 +27,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.1"
+MAPPER = "FORRT mapper 0.2"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None
@@ -176,44 +177,178 @@ def claim_of(desc: str, title_o: str | None) -> tuple[str, str]:
     return c + ".", "FReD's name for the effect"
 
 
-def summary_of(desc, orig, rep, n, mixed, is_pub, tags) -> str | None:
+SMALL = {"and", "or", "of", "the", "in", "on", "for", "to", "a", "an", "with", "at", "by"}
+
+
+def field_name(v) -> str | None:
+    """FReD's discipline as a field name, one spelling per field: 'Cognitive psychology' and 'Cognitive Psychology'
+    are one field. Only the case of first letters changes; the source's own spelling stays in its codes."""
+    s = text(v)
+    if not s or s.upper() == "NA":
+        return None
+    out = []
+    for i, w in enumerate(re.split(r"(\s+|/)", s)):
+        out.append(w if not w.strip() or w == "/" or (i and w.lower() in SMALL) else w[:1].upper() + w[1:])
+    return "".join(out)
+
+
+def cut(s: str, room: int) -> str | None:
+    """The start of FReD's own words, cut at a word and marked with an ellipsis, when the whole will not fit."""
+    if room < 25:
+        return None
+    if len(s) <= room:
+        return s
+    head = s[: room - 1].rsplit(" ", 1)[0].rstrip(",;:-–— ")
+    return head + "…" if len(head) >= 20 else None
+
+
+def cut_middle(s: str, room: int) -> str | None:
+    """FReD's own words with the middle left out when the whole will not fit: effects of one finding often differ only
+    at the end of their descriptions ("(ranking data)", "(rating data)"), which a cut at the end would lose."""
+    if room < 40:
+        return None
+    if len(s) <= room:
+        return s
+    a = int(room * 0.55)
+    head = s[:a].rsplit(" ", 1)[0].rstrip(",;:-–— ")
+    tail = s[len(s) - (room - len(head) - 3):]
+    tail = tail.split(" ", 1)[1] if " " in tail else tail
+    return f"{head} … {tail}" if len(head) >= 15 and tail else None
+
+
+def span(ns: list[int]) -> str:
+    lo, hi = min(ns), max(ns)
+    return f"{lo:,}" if lo == hi else f"{lo:,} to {hi:,}"
+
+
+def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=None, study=None, study_o=None,
+               middle=False, note=None) -> str | None:
     """One sentence: what was tested, on what, what happened, how sure. FReD's descriptions are sometimes a
-    clause ("x leads to y") and sometimes a name ("the anchoring effect"), so the sentence works for both."""
+    clause ("x leads to y") and sometimes a name ("the anchoring effect"), so the sentence works for both.
+    n is one number, or a list when the effects of one finding in one study were tested on different numbers.
+    When the whole description will not fit, its start is kept with an ellipsis: a sentence that names the effect
+    tells records apart, which a list of keywords did not (84 FReD records shared a sentence in mapper 0.1)."""
     held = "held only in part (a mixed result)" if mixed else "did not hold"
+    def num(x):                                          # FReD's "1 (Effect 1)" reads "1, Effect 1" inside a bracket
+        return re.sub(r"\s*\(([^()]*)\)", r", \1", x)
+    notes = (([f"its study {num(study)}"] if study else []) + ([f"the original's study {num(study_o)}"] if study_o else [])
+             + ([note] if note else []))
+    if of_all and of_all > effects:
+        held += f" for {effects} of the {of_all} effects tested"
+    elif effects > 1:
+        notes.append(f"{effects} effects tested")
     how = "published replication" if is_pub else "replication report listed in FReD"
     d = desc.rstrip(". ")
     d = d[0].upper() + d[1:]
     by = f" by {rep}" if rep else ""
+    st = f" ({'; '.join(notes)})" if notes else ""
     of = f" ({orig})" if orig else ""
-    nn = f"{n:,} in the critical test; " if n else ""
+    if isinstance(n, list):
+        nn = f"{span(n)} in the critical test{'s' if len(set(n)) > 1 else ''}; " if n else ""
+    else:
+        nn = f"{n:,} in the critical test; " if n else ""
     topic = ", ".join(t for t in tags[:3] if t != "replication")
-    tries = [
-        f"{d}{of}: this finding {held} in a replication{by}, as the replication's authors report ({nn}{how}).",
-        f"{d}{of}: this finding {held} in a replication{by}, as the replication's authors report ({how}).",
-        f"{d}: this finding {held} in a replication, as the replication's authors report ({how}).",
-    ]
+    tail_full = f": this finding {held} in a replication{by}{st}, as the replication's authors report ({nn}{how})."
+    tail_short = f": this finding {held} in a replication{by}{st}, as the replication's authors report ({how})."
+    tries = [f"{d}{of}{tail_full}", f"{d}{of}{tail_short}"]
+    if middle:                                           # asked for when records must be told apart: keep the start and the end
+        for tail in (of + tail_full, of + tail_short):
+            c = cut_middle(d, SUMMARY_MAX - len(tail))
+            if c:
+                tries.append(c + tail)
+    # Who did the original and the replication tells attempts apart, so a description cut by a fifth at most keeps them;
+    # past that the whole description comes first, then any cut that still names the effect.
+    for tail in (of + tail_full, of + tail_short):
+        c = cut(d, SUMMARY_MAX - len(tail))
+        if c and len(c) >= 0.8 * len(d):
+            tries.append(c + tail)
+    tries.append(f"{d}: this finding {held} in a replication{st}, as the replication's authors report ({how}).")
+    for tail in (of + tail_full, of + tail_short):
+        c = cut(d, SUMMARY_MAX - len(tail))
+        if c:
+            tries.append(c + tail)
     if topic:
-        tries += [f"A finding on {topic}{of} {held} in a replication{by}, as the replication's authors report ({nn}{how}).",
-                  f"A finding on {topic} {held} in a replication, as the replication's authors report ({how})."]
+        tries += [f"A finding on {topic}{of} {held} in a replication{by}{st}, as the replication's authors report ({nn}{how}).",
+                  f"A finding on {topic} {held} in a replication{st}, as the replication's authors report ({how})."]
     for s in tries:
         if len(s) <= SUMMARY_MAX:
             return s
     return None
 
 
-def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[dict | None, str | None]:
-    """Return (record, None) or (None, reason it was left out)."""
+def telling_apart(descs: list[str]) -> list[str]:
+    """For descriptions that share a long start (and end), the words that tell them apart, with a few words of the
+    shared start before them: 'Unearned luxury consumption will lead to … <what differs> …'. FReD's own words only."""
+    ws = [d.split() for d in descs]
+    p = 0
+    while all(len(w) > p for w in ws) and len({w[p].lower() for w in ws}) == 1:
+        p += 1
+    q = 0
+    while all(len(w) > p + q for w in ws) and len({w[-1 - q].lower() for w in ws}) == 1:
+        q += 1
+    out = []
+    for w in ws:
+        mid = (w[p:len(w) - q] if q else w[p:]) or w[p:p + 4]      # nothing between: the words where it parts from the rest
+        head = w[:p] if p <= 6 else w[:6] + ["…"]
+        out.append(" ".join(head + mid + (["…"] if q else [])))
+    return out
+
+
+def group_key(row) -> tuple:
+    """One finding, tested in one study of one replication report: FReD's rows for its several effects are one attempt."""
+    desc = (text(row.get("description")) or "").strip(' "“”').rstrip(". ").lower()
+    return tuple(text(row.get(k)) or "" for k in ("entry_id", "ref_r", "doi_r", "study_r", "ref_o", "doi_o", "study_o")) + (desc,)
+
+
+def effects_text(rows) -> str | None:
+    """'Cohen's f 0.019, 0.079 and 0.025' from the effect sizes FReD codes, by measure, plain numbers only."""
+    by = {}
+    for r in rows:
+        e = effect(r.get("es_value_r"), r.get("es_type_r"))
+        if e:
+            by.setdefault(e["measure"], []).append(e["value"])
+    if not by:
+        return None
+    parts = []
+    for m, vs in by.items():
+        v = [f"{x:g}" for x in vs]
+        parts.append(f"{m} " + (v[0] if len(v) == 1 else ", ".join(v[:-1]) + " and " + v[-1]))
+    return "; ".join(parts)
+
+
+def map_row(row: dict, *, retrieved: str, added: str, release: dict, fields: dict | None = None) -> tuple[dict | None, str | None]:
+    """Return (record, None) or (None, reason it was left out) for one FReD row on its own."""
     uid = text(row.get("effect_uid"))
     if not uid:
         return None, "no FReD effect ID"
     outcome = (text(row.get("reported_success")) or "").lower()
     if outcome not in TAKEN:
         return None, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")
+    return map_group([row], [], retrieved=retrieved, added=added, release=release, fields=fields)
+
+
+def map_group(rows: list, others: list, *, retrieved: str, added: str, release: dict, fields: dict | None = None,
+              study_named: bool = False, study_o_named: bool = False, summary_desc: str | None = None,
+              middle: bool = False, note: str | None = None) -> tuple[dict | None, str | None]:
+    """One record for one finding in one study of one replication report. ROWS are FReD's rows the replication's
+    authors call failed (or all mixed) for it, OTHERS the rows for the same finding in the same study that they code
+    otherwise (successful, say): those are said on the record, never hidden. STUDY_NAMED puts the study's number in the
+    summary, for a report that tested the same finding in several studies."""
+    def order(r):
+        try:
+            return (0, draft_number(text(r.get("effect_uid"))))
+        except ValueError:
+            return (1, 0)
+    rows = sorted(rows, key=order)
+    row = rows[0]
+    uids = [text(r.get("effect_uid")) for r in rows]
+    outcome = (text(row.get("reported_success")) or "").lower()
     desc = text(row.get("description"))
-    desc = desc.strip(' "\u201c\u201d') if desc else desc
+    desc = desc.strip(' "“”').lstrip(".… ") if desc else desc        # an excerpt's leading dots are not words
     if not desc:
         return None, "FReD gives no description of the effect, so the claim would have to be guessed"
-    n = whole(row.get("n_r"))
+    ns = [whole(r.get("n_r")) for r in rows]
+    n = ns[0] if len(set(ns)) == 1 else ([x for x in ns if x] if all(ns) else None)
     year_r, year_o = whole(row.get("year_r")), whole(row.get("year_o"))
     if not year_r:
         return None, "no year for the replication"
@@ -223,7 +358,11 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
     rep = authors(row.get("author_r"), year_r)
     tags = tags_of(row)
     claim, claim_from = claim_of(desc, text(row.get("title_o")))
-    summary = summary_of(desc, orig, rep, n, mixed, is_pub, tags)
+    k, m = len(rows), len(rows) + len(others)
+    study_r = text(row.get("study_r"))
+    summary = summary_of(summary_desc or desc, orig, rep, n, mixed, is_pub, tags, effects=k, of_all=m if others else None,
+                         study=study_r if study_named else None, study_o=text(row.get("study_o")) if study_o_named else None,
+                         middle=middle, note=note)
     if not summary:
         return None, "summary sentence would not fit 300 characters"
 
@@ -239,7 +378,7 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
     if prereg:
         links["registration"] = prereg
 
-    study_o, study_r = text(row.get("study_o")), text(row.get("study_r"))
+    study_o = text(row.get("study_o"))
     ref_o, ref_r = text(row.get("ref_o")), text(row.get("ref_r"))
     overlap = number(row.get("author_overlap_pct"))
     bits = [f"Replication{' (study ' + study_r + ')' if study_r else ''} of the original finding"
@@ -248,9 +387,9 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
         bits.append(f"Original: {ref_o}")
     if ref_r:
         bits.append(f"Replication: {ref_r}")
-    n_o = whole(row.get("n_o"))
-    if n_o:
-        bits.append(f"Original sample in the critical test: {n_o:,}.")
+    n_os = {whole(r.get("n_o")) for r in rows}
+    if len(n_os) == 1 and None not in n_os:
+        bits.append(f"Original sample in the critical test: {next(iter(n_os)):,}.")
     if overlap is not None:
         bits.append("No author of the replication is an author of the original." if overlap == 0 else
                     f"{overlap:.0f}% of the replication's authors are also authors of the original.")
@@ -259,40 +398,77 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
         method["preregistered"] = True
 
     said = "mixed" if mixed else "failed"
-    out = [f"The replication's authors report the outcome as {said}."]
-    quote, qsrc = text(row.get("reported_success_quote")), text(row.get("reported_success_quote_source")) or ""
-    if (quote and len(quote) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(qsrc)
-            and not NOT_THE_AUTHORS.search(qsrc) and not NOT_THE_AUTHORS.search(quote)):
-        out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
+    if k == 1:
+        out = [f"The replication's authors report the outcome as {said}."]
+    else:
+        out = [f"FReD codes {k} effects of this finding in this study; the replication's authors report the outcome of each as {said}."]
+        es = effects_text(rows)
+        if es:
+            out.append(f"Effect sizes in the replication: {es}.")
+    if others:
+        oc = collections.Counter((text(r.get("reported_success")) or "not coded").lower() for r in others)
+        for code, j in oc.items():
+            out.append(f"FReD codes {j} more effect{'s' if j > 1 else ''} of this finding in this study as {code}; "
+                       f"{'they are' if j > 1 else 'it is'} not counted on this record.")
+    quotes = {(text(r.get("reported_success_quote")), text(r.get("reported_success_quote_source"))) for r in rows}
+    if len(quotes) == 1:
+        quote, qsrc = next(iter(quotes))
+        qsrc = qsrc or ""
+        if (quote and len(quote) <= QUOTE_MAX and QUOTE_FROM_REPORT.search(qsrc)
+                and not NOT_THE_AUTHORS.search(qsrc) and not NOT_THE_AUTHORS.search(quote)):
+            out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
+    quoted_ = any(x.startswith("In their words") for x in out)
     o = {"description": " ".join(out)}
-    e_r = effect(row.get("es_value_r"), row.get("es_type_r"))
-    e_o = effect(row.get("es_value_o"), row.get("es_type_o"))
-    if e_r:
-        o["effect"] = e_r
-    if e_o:
-        o["original_effect"] = e_o
-    p = number(row.get("pval_value_r"))
-    if p is not None and 0 <= p <= 1 and (text(row.get("pval_type_r")) or "").lower().startswith("e"):
-        o["p_value"] = p
+    if k == 1:
+        e_r = effect(row.get("es_value_r"), row.get("es_type_r"))
+        e_o = effect(row.get("es_value_o"), row.get("es_type_o"))
+        if e_r:
+            o["effect"] = e_r
+        if e_o:
+            o["original_effect"] = e_o
+        p = number(row.get("pval_value_r"))
+        if p is not None and 0 <= p <= 1 and (text(row.get("pval_type_r")) or "").lower().startswith("e"):
+            o["p_value"] = p
 
     tested_on = {"description": f"The replication's sample{' (' + rep + ')' if rep else ''}"}
-    if n:
+    if isinstance(n, int):
         tested_on["sample_size"] = n
         tested_on["sample_unit"] = "in the replication's critical test"
+    elif isinstance(n, list) and n:
+        tested_on["description"] += f"; FReD gives {span(n)} in the critical tests of its {k} effects"
 
-    labels = {"effect_uid": uid, "reported_success": text(row.get("reported_success"))}
-    for k in ("fred_id", "discipline", "es_type_r", "es_value_r", "pval_value_r", "pval_type_r", "journal_r",
-              "author_overlap_pct", "reported_success_quote_source"):
-        v = text(row.get(k))
-        if v is not None:
-            labels[k] = v
+    if k == 1:
+        labels = {"effect_uid": uids[0], "reported_success": text(row.get("reported_success"))}
+        for key in ("fred_id", "discipline", "es_type_r", "es_value_r", "pval_value_r", "pval_type_r", "journal_r",
+                    "author_overlap_pct", "reported_success_quote_source"):
+            v = text(row.get(key))
+            if v is not None:
+                labels[key] = v
+    else:
+        labels = {"effect_uid": uids, "reported_success": text(row.get("reported_success"))}
+        for key in ("fred_id", "discipline", "journal_r", "author_overlap_pct", "reported_success_quote_source"):
+            vs = {text(r.get(key)) for r in rows} - {None}
+            if len(vs) == 1:
+                labels[key] = next(iter(vs))
+        labels["effects"] = [{key: text(r.get(key)) for key in ("effect_uid", "n_r", "es_type_r", "es_value_r", "pval_value_r", "pval_type_r")
+                              if text(r.get(key)) is not None} for r in rows]
+    if others:
+        labels["not_counted"] = [{"effect_uid": text(r.get("effect_uid")), "reported_success": text(r.get("reported_success"))} for r in others]
+
+    fld, fld_from = field_name(row.get("discipline")), "FReD's discipline"
+    if not fld and fields:
+        hit = fields.get(("doi", (doi_o or "").lower()))
+        if hit:
+            fld, fld_from = hit
     changes = (f"Rewritten into this format by the {MAPPER}: claim from {claim_from}; "
                "summary sentence written by DeepFind; tier set by DeepFind (published when the replication appeared "
                "in a journal, registry otherwise)"
-               + ("; the replication authors' outcome statement quoted as FReD records it" if len(out) > 1 else "")
+               + (f"; FReD's {k} effect rows for this finding in this study ({', '.join(uids)}) are one record, one attempt" if k > 1 else "")
+               + (f"; field from {fld_from}" if fld and fld_from != "FReD's discipline" else "")
+               + ("; the replication authors' outcome statement quoted as FReD records it" if quoted_ else "")
                + (f". FReD release {release.get('version')} ({release.get('doi')})." if release.get("version") else "."))
 
-    rid = nrr.id_make(draft_number(uid))
+    rid = nrr.id_make(draft_number(uids[0]))
     rec = {
         "format_version": "0.1", "id": rid, "url": nrr.URL_PREFIX + rid, "version": 1, "status": "active",
         "record_licence": "CC-BY-4.0", "summary": summary, "claim": claim, "tested_on": tested_on,
@@ -305,14 +481,13 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
         "transferability": {"scope": "unknown", "does_not_apply_when": None},
         "confidence_tier": "published" if is_pub else "registry",
     }
-    disc = text(row.get("discipline"))
-    if disc:
-        rec["field"] = disc
+    if fld:
+        rec["field"] = fld
     rec["tags"] = tags
     if links:
         rec["links"] = links
     rec["source"] = {
-        "name": SOURCE_NAME, "record_id": uid,
+        "name": SOURCE_NAME, "record_id": ", ".join(uids),
         "url": release.get("url") or "https://doi.org/10.5281/zenodo.24461606",
         "licence": SOURCE_LICENCE, "retrieved": retrieved, "changes": changes, "original_labels": labels,
     }
@@ -320,6 +495,96 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict) -> tuple[di
             "dates": {"added": added, "result": str(year_r)}}
     rec["content_hash"] = nrr.content_hash(rec)
     return rec, None
+
+
+def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: dict | None = None) -> tuple[list, list]:
+    """Every FReD row: (records, left out). The rows for one finding in one study of one replication report become one
+    record; a report that tested the same finding in several studies names the study in each summary."""
+    groups, order = {}, []
+    for row in rows:
+        k = group_key(row)
+        if k not in groups:
+            groups[k] = []
+            order.append(k)
+        groups[k].append(row)
+    studies = collections.Counter(k[:3] + k[4:] for k in order)
+    jobs, left = [], []
+    for k in order:
+        grp = groups[k]
+        taken, others = [], []
+        for row in grp:
+            uid = text(row.get("effect_uid"))
+            outcome = (text(row.get("reported_success")) or "").lower()
+            if not uid:
+                left.append((row, "no FReD effect ID"))
+            elif outcome in TAKEN:
+                taken.append(row)
+            else:
+                others.append(row)
+        if not taken:
+            for row in others:
+                outcome = (text(row.get("reported_success")) or "").lower()
+                left.append((row, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")))
+            continue
+        # failed and mixed for one finding in one study would be two records (FReD 2026.11.2 has none)
+        by_code = {}
+        for row in taken:
+            by_code.setdefault((text(row.get("reported_success")) or "").lower(), []).append(row)
+        for code, rs in by_code.items():
+            rest = others + [r for c, x in by_code.items() if c != code for r in x]
+            jobs.append({"rows": rs, "others": rest, "study_named": studies[k[:3] + k[4:]] > 1 and bool(k[3])})
+        for row in others:
+            outcome = (text(row.get("reported_success")) or "").lower()
+            left.append((row, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})") + " (said on the record for the same finding in the same study)"))
+
+    def run(job):
+        rec, why = map_group(job["rows"], job["others"], retrieved=retrieved, added=added, release=release, fields=fields,
+                             study_named=job["study_named"], study_o_named=job.get("study_o_named", False),
+                             summary_desc=job.get("summary_desc"), middle=job.get("middle", False), note=job.get("note"))
+        job["rec"], job["why"] = rec, why
+
+    for job in jobs:
+        run(job)
+    # Two records must never share a sentence: a reader, or a model, could not tell them apart. Where they do, the
+    # sentence takes what differs: the part of FReD's description that differs, then the original's study number.
+    for _ in range(5):
+        seen = collections.defaultdict(list)
+        for job in jobs:
+            if job["rec"]:
+                seen[job["rec"]["summary"]].append(job)
+        clash = [js for js in seen.values() if len(js) > 1]
+        if not clash:
+            break
+        for js in clash:
+            level = max(j.get("level", 0) for j in js) + 1
+            for j in js:
+                j["level"] = level
+            descs = [(text(j["rows"][0].get("description")) or "").strip(' "\u201c\u201d').rstrip(". ") for j in js]
+            if len(set(descs)) > 1:
+                if level == 1:
+                    for j in js:
+                        j["middle"] = True
+                elif level == 2:
+                    for j, d in zip(js, telling_apart(descs)):
+                        j["summary_desc"], j["middle"] = d, False
+            if level >= 3:                                   # last resort, never reached by FReD 2026.11.2: FReD's own effect IDs
+                for j in js:
+                    j["note"] = "FReD's effect " + ", ".join(text(r.get("effect_uid")) for r in j["rows"])
+            if len({text(j["rows"][0].get("study_o")) for j in js}) > 1:
+                for j in js:
+                    j["study_o_named"] = True
+            if len({text(j["rows"][0].get("study_r")) for j in js}) > 1:
+                for j in js:
+                    j["study_named"] = True
+            for j in js:
+                run(j)
+    records = []
+    for job in jobs:
+        if job["rec"] is None:
+            left += [(r, job["why"]) for r in job["rows"]]
+        else:
+            records.append(job["rec"])
+    return records, left
 
 
 # ---------------------------------------------------------------- FLoRA (FORRT Library of Reproduction and Replication Attempts)
@@ -389,7 +654,10 @@ def is_published_doi(doi) -> bool:
     return bool(doi) and not doi.lower().startswith(PREPRINT_DOI)
 
 
-def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_pairs: set) -> tuple[dict | None, str | None]:
+def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_pairs: set,
+                  fields: dict | None = None, note: str | None = None) -> tuple[dict | None, str | None]:
+    """NOTE, when given, names what tells this report apart from another FLoRA report on the same paper (its title's
+    own words, or its DOI): two records must never share a sentence."""
     fid = text(row.get("id"))
     if not fid:
         return None, "no FLoRA ID"
@@ -407,6 +675,8 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
     url_o, url_r = first_url(row.get("url_o")), first_url(row.get("url_r"))
     is_pub = is_published_doi(doi_r)
     how = ("published " if is_pub else "") + kind + (" report listed in FLoRA" if not is_pub else "")
+    if note:
+        how += f": {note}"
     degree, out = None, []
     if kind == "replication":
         outcome = (text(row.get("outcome")) or "").lower()
@@ -453,6 +723,12 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
                 out.append(q)
     else:
         return None, f"unknown attempt type ({kind or 'empty'})"
+    t0 = tries[0]
+    head = f"\"{title.rstrip('.')}\""
+    tail = t0[len(head):]
+    c = cut(title.rstrip("."), SUMMARY_MAX - len(tail) - 2)
+    if c:                     # the title cut short keeps who did the work, which tells reports apart: first if a fifth at most is cut
+        tries.insert(1 if len(c) >= 0.8 * len(title.rstrip(".")) else 2, f"\"{c}\"" + tail)
     summary = next((s for s in tries if len(s) <= SUMMARY_MAX), None)
     if not summary:
         return None, "summary sentence would not fit 300 characters"
@@ -483,7 +759,7 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
     rec = {
         "format_version": "0.1", "id": rid, "url": nrr.URL_PREFIX + rid, "version": 1, "status": "active",
         "record_licence": "CC-BY-4.0", "summary": summary, "claim": claim,
-        "tested_on": {"description": "The replication's own sample (the report gives its size)" if kind == "replication"
+        "tested_on": {"description": "The replication's own sample (FLoRA does not give its size)" if kind == "replication"
                       else "The original study's data, analysed again"},
         "method": {"description": " ".join(bits), "design": kind},
         "outcome": {"description": " ".join(out)}, "failure_type": failure,
@@ -491,7 +767,18 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
     if degree:
         rec["failure_degree"], rec["failure_degree_by"] = degree, "source"
     rec |= {"counts_against_claim": counts, "transferability": {"scope": "unknown", "does_not_apply_when": None},
-            "confidence_tier": "published" if is_pub else "registry", "tags": [kind]}
+            "confidence_tier": "published" if is_pub else "registry"}
+    # FLoRA has no field. It is taken from FReD's discipline for the same original paper, or else from OpenAlex's
+    # classification of the original paper, and the record says which (format rule 1: nothing unsourced).
+    fld, fld_from = None, None
+    if fields:
+        for key in (("doi", (doi_o or "").lower()), ("openalex", text(row.get("oa_work_id_o")) or "")):
+            if key in fields:
+                fld, fld_from = fields[key]
+                break
+    if fld:
+        rec["field"] = fld
+    rec["tags"] = [kind]
     if links:
         rec["links"] = links
     rec["source"] = {
@@ -500,6 +787,7 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
         "changes": (f"Rewritten into this format by the {MAPPER}: claim from the original paper's title (FLoRA holds no "
                     "description of the effect); summary sentence written by DeepFind; tier set by DeepFind (published when "
                     "the report has a DOI that is not a preprint's, registry otherwise)"
+                    + (f"; field from {fld_from}" if fld else "")
                     + ("; the authors' words quoted as FLoRA records them" if len(out) > 1 else "")
                     + (f". FLoRA release {release.get('version')} ({release.get('doi')})." if release.get("version") else ".")),
         "original_labels": labels,
@@ -508,3 +796,27 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
             "dates": {"added": added, "result": str(year_r)}}
     rec["content_hash"] = nrr.content_hash(rec)
     return rec, None
+
+
+def field_lookup(fred_rows: list, openalex: dict | None) -> dict:
+    """Where a field can come from when the row has none: FReD's discipline for the same original paper (by DOI), when
+    FReD gives that paper one discipline only; else OpenAlex's subfield of the paper's primary topic (OpenAlex's own
+    classification, CC0), found by its OpenAlex ID or its DOI. Values: (field, where it came from)."""
+    out, seen = {}, {}
+    for r in fred_rows:
+        d, f = (first_doi(r.get("doi_o")) or "").lower(), field_name(r.get("discipline"))
+        if d and f:
+            seen.setdefault(d, set()).add(f)
+    for d, fs in seen.items():
+        if len(fs) == 1:
+            out[("doi", d)] = (next(iter(fs)), "FReD's discipline for the same original paper")
+    for w in (openalex or {}).get("works", {}).values():
+        sub = w.get("subfield")
+        if not sub:
+            continue
+        why = f"OpenAlex's classification of the original paper ({w['id']}: primary topic's subfield)"
+        if w.get("id"):
+            out.setdefault(("openalex", w["id"]), (sub, why))
+        if w.get("doi"):
+            out.setdefault(("doi", w["doi"].lower()), (sub, why))
+    return out

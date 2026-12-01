@@ -2,6 +2,22 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## FORRT mapper 0.2 and Null Registry mapper 0.2 (2026-12-01)
+
+Found when the search front door prototype (v146) was checked against the system on 30 Nov 2026 (`claude/prototype-check-v146.md` in the DeepFind project, issues 2 and 9, and the design check of v122, issues 7 and 8). Web: "I want every single error fixed not one should remain at all by the end of this."
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | One replication showed as many attempts | FReD holds one row per effect; in the Day 5 run 268 of 2,345 FORRT records shared their summary sentence with another (82 sentences, up to 17 records each), 193 of them identical in summary, claim, outcome and sample. The prototype's answer for "anchoring" counted 29 attempts, 11 of them one sentence | FReD's rows for one finding in one study of one replication report are one record: it lists the effects and their sizes, gives the range of samples when they differ, keeps every effect ID in `source.record_id` and `original_labels`, and says how many effects of the same finding in the same study the authors call successful (9 such studies; those rows are never hidden). An effect size or p-value field only for a single effect | `test_the_effects_of_one_finding_in_one_study_are_one_record`, `test_a_success_in_the_same_study_is_said_not_hidden`, `test_different_samples_give_a_range_not_one_number` |
+| 2 | Records still shared a sentence | Long descriptions were replaced by three keywords ("A finding on moral values, fairness, luxury consumption"); one finding tested in several studies of one report, or replicating several studies of one original, gave the same sentence | A long description is cut at a word with an ellipsis (no more keyword sentences); where two sentences still match, the sentence takes what tells them apart: the description's start and end, then the words that differ, then the report's or the original's study; two FLoRA reports on one paper name the report (title or DOI). The run reports the count of shared sentences: 0 | `test_no_two_records_share_a_sentence`, `test_flora_reports_on_one_paper_are_told_apart` |
+| 3 | FLoRA records said something FLoRA does not hold | `tested_on`: "The replication's own sample (the report gives its size)"; nobody had checked the report | "The replication's own sample (FLoRA does not give its size)" | `test_flora_does_not_claim_a_sample_size_it_does_not_hold` |
+| 4 | FLoRA records had no field | FLoRA has no field column; all 1,284 FLoRA records had none, so the prototype's library showed "No field given" | FReD's discipline for the same original paper when FReD gives it one, else OpenAlex's classification of the original paper (primary topic's subfield, CC0, fetched with the releases); `source.changes` names which. Nothing found, no field | `test_flora_field_comes_from_fred_or_openalex_and_says_so` |
+| 5 | One field under two spellings | FReD has "Cognitive psychology" and "Cognitive Psychology", "psychology" and "Psychology" | The first letter of each word is a capital (not "and", "of"…); FReD's own spelling stays in its codes | `test_field_names_have_one_spelling_and_the_source_keeps_its_own` |
+| 6 | An excerpt's leading dots started a claim | FReD's description ".....pharmacologically enhancing dopaminergic activity…" | Leading dots dropped | `test_an_excerpts_leading_dots_are_dropped` |
+| 7 | Null Registry claims read as a form | "This approach reaches the goal. Goal: … Approach: …" | One statement that can be true or false: "It is possible to <problem.statement>, this way: <approach.summary>." A first word with capitals inside it (CPython, PyTorch) keeps them | `test_the_claim_is_one_statement_not_a_form` |
+
+Effect on the FORRT run (same releases, FReD and FLoRA 2026.11.2): FReD 1,061 records become 938 records holding 1,062 effect rows (fe05461, left out in 0.1 because its sentence would not fit, now fits); FLoRA stays 1,284; 2,222 records in all; sentences shared by two records 268 → 0. Null Registry: 31 records, only the claim (and so the content hash) changes.
+
 ## Null Registry mapper 0.1 (2026-11-30, Day 6)
 
 First version. The workspace cannot reach nullregistry.org, so the `nullregistry` workflow fetches on GitHub's runners. Its first run (46479894507) found that the public index (`registry-index.json`, generated 10 Aug 2026, 31 records) carries only a summary of each record; the second (46480418043) looked for the full records on the site and found none, but the site's own landing page links the registry's Git repository; the third (46480671048) fetched it at commit 22f7eca9de4f (10 Aug 2026).
@@ -20,7 +36,7 @@ Found by reading the source and the output before accepting them, and fixed befo
 | 6 | The authoring date would have read as the date of the result | The registry's DECISIONS.md, item 8: `created` records when the record was written; "several of these dead ends are decades old" | `dates.result` left empty; `created` kept in `original_labels` | `test_fields_map_as_the_format_table_says` |
 | 7 | DeepFind's own count of confirmations was listed among the source's codes | `verifications.confirmed: 0` in `original_labels` | Removed; the tier and the summary carry it | `test_fields_map_as_the_format_table_says` |
 
-Known limits: the claim is built mechanically ("This approach reaches the goal. Goal: … Approach: …"), so it reads less naturally than a hand-written one; the site's robots.txt carries Cloudflare's managed content signals (`search=yes, ai-train=no, use=reference`) next to the operator's own line welcoming all crawlers and AI agents, while the records are CC0 in the repository, which is where the mapper reads them.
+Known limits: the claim was built mechanically ("This approach reaches the goal. Goal: … Approach: …"), so it read less naturally than a hand-written one (fixed in 0.2); the site's robots.txt carries Cloudflare's managed content signals (`search=yes, ai-train=no, use=reference`) next to the operator's own line welcoming all crawlers and AI agents, while the records are CC0 in the repository, which is where the mapper reads them.
 
 ## FORRT mapper 0.1 (2026-11-30, Day 5)
 

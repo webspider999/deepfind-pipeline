@@ -10,7 +10,7 @@ public key in `provenance.author.identity`. A record that fails any check, has b
 or lacks a required field is left out with the reason.
 
 How each field maps (the format's source table):
-  claim                  "This approach reaches the goal." + the record's problem.statement and approach.summary
+  claim                  "It is possible to <problem.statement>, this way: <approach.summary>." (one statement)
   tested_on              environment.description
   method                 approach.detail (approach.summary when the record has no detail)
   outcome                failure.point and failure.evidence, in the record's words
@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.1"
+MAPPER = "nullregistry-mapper 0.2"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -118,7 +118,18 @@ def draft_number(nr_id: str) -> int:
 
 
 def lcfirst(v: str) -> str:
-    return v[:1].lower() + v[1:] if v[:2] != v[:2].upper() else v
+    """'Iterate …' -> 'iterate …'; a first word with capitals inside it is a name and keeps them (CPython, PyTorch, iOS)."""
+    w = v.split(" ", 1)[0]
+    return v if any(c.isupper() for c in w[1:]) else v[:1].lower() + v[1:]
+
+
+def claim_of(statement: str, approach: str) -> str:
+    """The claim as one statement that can be true or false, in the record's own words: the goal (problem.statement)
+    can be reached this way (approach.summary). Mapper 0.1 wrote "This approach reaches the goal. Goal: … Approach: …",
+    which read as a form, not a claim."""
+    goal = lcfirst(statement.rstrip(". "))
+    how = lcfirst(approach.rstrip(". "))
+    return f"It is possible to {goal}, this way: {how}."
 
 
 def summary_of(statement: str, approach: str, mode: str, confirmed: int) -> str | None:
@@ -202,7 +213,7 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
     out |= {
         "version": 1, "status": "active", "record_licence": "CC-BY-4.0",
         "summary": summary,
-        "claim": f"This approach reaches the goal. Goal: {sentence(statement)} Approach: {sentence(summary_a)}",
+        "claim": claim_of(statement, summary_a),
         "tested_on": {"description": env or "Not stated by the source."},
         "method": {"description": detail or summary_a},
         "outcome": {"description": f"{sentence(point)} Evidence in the record: {sentence(evidence)}"},

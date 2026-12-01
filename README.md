@@ -45,34 +45,38 @@ How a record is built:
 
 The `ctgov` workflow runs all three steps on GitHub's runners (this needs internet access to ClinicalTrials.gov and Hugging Face), by hand (`limit`, and `raw_ncts` to keep chosen raw registry entries) or when a branch named `run/ctgov-<N>` or `run/ctgov-all` is pushed. **Unreviewed records are never committed in the clear to this public repo**: the output is encrypted (AES-256, with the key wrapped by the reviewer's RSA public key in `.github/run-output-key.pub.pem`) and only the encrypted files are committed, to the branch `run-output`.
 
-## Mapper 2: FORRT replication data (`forrt/`, mapper 0.1)
+## Mapper 2: FORRT replication data (`forrt/`, mapper 0.2)
 
 | Step | Command | What it does |
 |---|---|---|
-| Fetch | `python -m forrt.fetch --out data/forrt/source` | The latest FLoRA and FReD releases from Zenodo, with each release's version, DOI, licence and a SHA-256 of every file (`fetch.json`) |
-| Map | `python -m forrt.run --source data/forrt/source --out data/forrt` | Records from FReD (`fred/fred.csv`), then from every FLoRA pair FReD does not hold (`flora/flora.csv`); every row left out with its reason (`review/left-out.jsonl`); a report |
+| Fetch | `python -m forrt.fetch --out data/forrt/source` | The latest FLoRA and FReD releases from Zenodo, with each release's version, DOI, licence and a SHA-256 of every file (`fetch.json`); then OpenAlex's classification of the original papers they give no field for (`openalex.json`, CC0) |
+| Map | `python -m forrt.run --source data/forrt/source --out data/forrt` | Records from FReD (`fred/fred.csv`), one per finding per study of a replication report, then from every FLoRA pair FReD does not hold (`flora/flora.csv`); every row left out with its reason (`review/left-out.jsonl`); a report, which counts the sentences shared by two records (it must be 0) |
 
-FReD, the FORRT Replication Database (CC BY 4.0), pairs an original finding with one replication of it and codes the outcome the way the replication's own authors report it. What goes in:
+FReD, the FORRT Replication Database (CC BY 4.0), pairs an original finding with one replication of it and codes the outcome the way the replication's own authors report it, one row per effect. **One attempt is one record:** FReD's rows for one finding in one study of one replication report become one record that lists the effects tested, gives the range of samples when they differ, and says how many effects of the same finding in the same study the authors call successful (those are never hidden). What goes in:
 - **failed**: `failed_replication`, counts against the claim.
 - **mixed**: the same, with `failure_degree: partial` judged by the source (the replication's authors).
 - Left out, with the reason: successful, "statistically successful but flawed", "descriptive only", "uninformative", and rows with no description of the effect (the claim would have to be guessed).
 
 How a record is built:
 - **Claim:** FReD's description of the effect when it is a statement ("Awe leads to humility."). When the description only names the effect ("Association between X and Y", "Flanker Task"), the claim is that the original finding holds, in FReD's words, with the original paper's title after a short name.
-- **Summary:** the finding, the original authors and year, what happened ("did not hold", or "held only in part (a mixed result)") in a replication by whom, "as the replication's authors report", the replication's sample in its critical test, and whether the replication is published. A description too long for 300 characters is replaced by FReD's first three keywords for the topic.
+- **Summary:** the finding, the original authors and year, what happened ("did not hold", or "held only in part (a mixed result)", or "did not hold for 2 of the 3 effects tested") in a replication by whom, "as the replication's authors report", the replication's sample in its critical test, and whether the replication is published. A description too long for 300 characters is cut at a word, with an ellipsis. **No two records share a sentence:** where they would, the sentence takes what tells them apart (the start and end of the description, the words that differ, the study of the report or of the original).
 - **Outcome:** the authors' reported outcome; their own words only when FReD took them from the replication report (abstract, a page, a table) and they are under 300 characters. A coder's note in that cell ("subjective replication success rating 0.75") is never shown as the authors' words.
 - **Numbers:** effect sizes and the p-value only when FReD holds them as plain numbers (an exact p-value only).
 - **Tier:** `published` when the replication appeared in a journal; `registry` (on file in a curated database) when it is a preprint (PsyArXiv, OSF, SSRN, Zenodo, arXiv DOIs), a report or a thesis.
 - **Method** names both papers, the original sample, and how many of the replication's authors were authors of the original.
+- **Field:** FReD's discipline, one spelling per field ("Cognitive psychology" and "Cognitive Psychology" are one field; FReD's own spelling stays in its codes).
 
 FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), pairs an original paper with one replication or reproduction report, but holds no description of the effect, no sample size and no numbers. So:
 - **A pair FReD already holds** (same DOIs, or the same titles) is left to FReD, which states each effect.
 - **Any other pair:** the claim is that the original study's central finding holds, named by the paper's title and authors. Replications: failed and mixed as for FReD. Reproductions (`failed_reproduction`): robustness challenges count against the claim with `failure_degree: unstable`, judged by the source; computational issues alone leave it unclear; computational issues with robust conclusions do not count; a reproduction that could not be run (technical failure) is left out.
 - **Tier:** `published` when the report has a DOI that is not a preprint's, `registry` otherwise.
+- **Tested on:** the replication's own sample, and that FLoRA does not give its size.
+- **Field:** FLoRA has none. It comes from FReD's discipline for the same original paper when FReD gives it one, else from OpenAlex's classification of the original paper (its primary topic's subfield), and `source.changes` says which. Nothing found, no field: never a guess.
+- **Two reports on one paper** whose sentences would match name the report (its title, or its DOI).
 
 The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
-## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.1)
+## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.2)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -82,7 +86,7 @@ The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot 
 The Null Registry (records CC0) keeps one signed JSON file per agent or software dead end. Its public index carries only a summary of each (no environment, evidence, author or date), so the mapper reads the record files themselves. What goes in:
 
 - **Checked first.** The ID must be the SHA-256 of the record's canonical body (RFC 8785, without `id` and the signature), the file name must match it, and the Ed25519 signature must verify against the key in `provenance.author.identity`. Tombstoned, superseded and refuted records are left out (refuted ones for a person at DeepFind to look at).
-- **Claim:** "This approach reaches the goal. Goal: <problem.statement> Approach: <approach.summary>". **Tested on:** `environment.description`. **Method:** `approach.detail`, or `approach.summary` when there is none. **Outcome:** `failure.point` and `failure.evidence`, in the record's words.
+- **Claim:** one statement that can be true or false, "It is possible to <problem.statement>, this way: <approach.summary>." **Tested on:** `environment.description`. **Method:** `approach.detail`, or `approach.summary` when there is none. **Outcome:** `failure.point` and `failure.evidence`, in the record's words.
 - **Counts against the claim:** `yes`; `failure_type: method_dead_end`.
 - **Scope:** renamed from the author's own (`universal` to `broad`, `environment_bound` to `setup_bound`, `data_bound` to `sample_bound`); `transferability.notes` goes to `does_not_apply_when`. It stays the author's judgment.
 - **Tier:** `deposited`. `reproduced` only with a signed verification record that confirms it, by someone other than the author. The author's own `confidence.level` is kept in `original_labels` and not used.
@@ -98,7 +102,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-188 tests, at least one per logged fix (159 for ClinicalTrials.gov, 22 for FORRT, 7 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+198 tests, at least one per logged fix (159 for ClinicalTrials.gov, 31 for FORRT, 8 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

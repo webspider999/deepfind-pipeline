@@ -78,7 +78,8 @@ def test_fields_map_as_the_format_table_says():
     rec = sign(DRAFT, KEY)
     out, why = mapped(rec)
     assert why is None and nrr.validate(out)[0] == []
-    assert out["claim"].startswith("This approach reaches the goal. Goal: Use CPython threads")
+    assert out["claim"].startswith("It is possible to use CPython threads")
+    assert ", this way: " in out["claim"] and out["claim"].endswith(".")
     assert out["tested_on"]["description"] == "CPython with the GIL enabled"
     assert out["method"]["description"] == DRAFT["approach"]["summary"]
     assert out["outcome"]["description"].endswith("Evidence in the record: CPython documentation (threading module) says so.")
@@ -176,3 +177,13 @@ def test_the_run_leaves_out_tampered_superseded_refuted_and_tombstoned_records(t
     assert left[refuted["id"]].startswith("refuted by a verification record")
     assert left[tampered["id"]] == "ID is not the hash of the record's canonical body"
     assert left[tomb["id"]] == "tombstoned by the registry (body removed)"
+
+
+def test_the_claim_is_one_statement_not_a_form():
+    # mapper 0.1 wrote "This approach reaches the goal. Goal: … Approach: …" (design check of v122, issue 8)
+    from nullreg.mapper import claim_of
+    assert claim_of("Iterate safely over files by writing `for f in $(ls)` in a shell script.",
+                    "Loop with for f in $(ls) and process each $f.") == (
+        "It is possible to iterate safely over files by writing `for f in $(ls)` in a shell script, "
+        "this way: loop with for f in $(ls) and process each $f.")
+    assert claim_of("Use threads.", "PyTorch DataLoader workers as threads.").endswith("this way: PyTorch DataLoader workers as threads.")  # a name keeps its capitals
