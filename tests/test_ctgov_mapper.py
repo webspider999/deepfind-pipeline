@@ -222,6 +222,9 @@ def test_run_end_to_end(tmp_path):
     assert all(nrr.validate(r)[0] == [] for r in recs)
     assert len(list((out / "sample").glob("*.json"))) == 2
     assert "4 records mapped" in (out / "report.md").read_text().replace("**", "")
+    # Mapper 0.5: four trials alike in every word but their number; each sentence names its own registry entry.
+    assert len({r["summary"] for r in recs}) == 4 and report["summaries_shared"] == 0
+    assert all(f"(registry entry {r['source']['record_id']};" in r["summary"] for r in recs)
 
 
 # ----- one test per Day 4 fix (see CHANGELOG.md) -----
@@ -711,3 +714,49 @@ def test_a_measure_ending_in_a_full_stop_gives_one_full_stop():
     assert not r["claim"].endswith("..")
     r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Score A."}, {"measure": "Score B."}]))
     assert r["claim"].endswith("Score A (and 1 more primary outcome).") and ".." not in r["claim"]
+
+
+# ----- mapper 0.5 (sweep of the full 0.3 run, 1 Dec 2026) -----
+
+@pytest.mark.parametrize("name", ["Control", "Control group", "None", "None available", "Observation", "Wait-list control",
+                                  "Best Supportive Care", "Standard therapy", "Routine care", "No medication"])
+def test_fix05_a_control_by_name_is_never_the_treatment(name):
+    # NCT00146263 and 33 more named "Control" as a treatment; NCT02129699 "None, standard chemotherapy only".
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Drug arm", "EXPERIMENTAL"), ("Other arm", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testamab", "armGroupLabels": ["Drug arm"]},
+                       {"type": "OTHER", "name": name, "armGroupLabels": ["Other arm"]}]))
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "trial of Testamab in" in r["summary"] and name not in r["claim"], r["claim"]
+
+
+@pytest.mark.parametrize("name", ["Controlled-release metformin", "No drug name provided by sponsor; drug ABC-123",
+                                  "Standard therapy + physical activity programme"])
+def test_fix05_a_treatment_whose_name_only_starts_like_a_control_stays(name):
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Drug arm", "EXPERIMENTAL"), interventions=[{"type": "DRUG", "name": name, "armGroupLabels": ["Drug arm"]}]))
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert r is not None and name[:20] in r["claim"]
+
+
+def test_fix05_a_cut_inside_a_bracket_closes_it():
+    # NCT00180414: "A trial of CRT devices with ventricular rate regulation [VRR] (CE… in Atrial Fibrillation".
+    from ctgov.mapper import _short
+    cut = _short("CRT devices with ventricular rate regulation [VRR] (CE marked, investigational) and more words here", 60)
+    assert cut.count("(") == cut.count(")") and cut.count("[") == cut.count("]") and len(cut) <= 60
+
+
+def test_fix05_names_and_measures_end_cleanly_and_open_brackets_close():
+    # NCT00401895 "hepatic encephalopathy incidence:." ; NCT00578578 "eicosapentaenoic acid (EPA), in Coronary …";
+    # NCT00403702 "Densiron [(F6H8) in Retinal Detachment".
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "hepatic encephalopathy incidence:"}]))
+    assert r["claim"].endswith("primary outcome: hepatic encephalopathy incidence.")
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Drug arm", "EXPERIMENTAL"), interventions=[{"type": "DRUG", "name": "eicosapentaenoic acid (EPA),", "armGroupLabels": ["Drug arm"]},
+                                                     {"type": "DRUG", "name": "Densiron [(F6H8)", "armGroupLabels": ["Drug arm"]}]))
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "eicosapentaenoic acid (EPA) and Densiron [(F6H8)] in" in r["summary"]
+    # the registry's own mismatch is left as written, never "repaired" by guessing
+    from ctgov.mapper import balanced
+    assert balanced("Overall response rate (complete clinical response [CCR) and partial response [PR])") == \
+        "Overall response rate (complete clinical response [CCR) and partial response [PR])"

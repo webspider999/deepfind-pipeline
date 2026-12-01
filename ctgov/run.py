@@ -66,6 +66,17 @@ def main(argv=None) -> int:
         else:
             skipped.append(row)
 
+    # Two records must never share a sentence: a reader, or a model, could not tell them apart. Trials whose sentence
+    # is another trial's carry their registry number in it (mapper 0.5).
+    same = collections.Counter(r["summary"] for r in records)
+    by_nct = {s["protocolSection"]["identificationModule"]["nctId"]: s for s in studies}
+    for i, r in enumerate(records):
+        if same[r["summary"]] > 1:
+            nct = r["source"]["record_id"]
+            rec, _ = map_study(by_nct[nct], labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
+                               scores=(label_rows.get(nct) or {}).get("scores"), name_entry=True)
+            records[i] = rec
+
     out = Path(a.out)
     (out / "sample").mkdir(parents=True, exist_ok=True)
     for old in (out / "sample").glob("*.json"):
@@ -98,6 +109,7 @@ def main(argv=None) -> int:
         "classifier": card,
         "studies_read": len(studies),
         "records_mapped": len(records),
+        "summaries_shared": sum(n for n in collections.Counter(r["summary"] for r in records).values() if n > 1),
         "skipped": dict(skips.most_common()),
         "by_status": dict(collections.Counter(r["source"]["original_labels"]["overallStatus"] for r in records)),
         "counts_against_claim": dict(collections.Counter(r["counts_against_claim"] for r in records)),

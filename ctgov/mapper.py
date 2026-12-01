@@ -18,7 +18,7 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.4"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.5"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -77,7 +77,13 @@ PLACEBO = re.compile(r"\b(placebo|sham|vehicle)\b", re.I)
 COMPARATOR_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "ACTIVE_COMPARATOR", "NO_INTERVENTION"}
 # Names that are controls, not the treatment: never named as the treatment (fix 1b), and the only
 # filter when the registry gives no usable arms (fix 1).
-CONTROL_NAME = re.compile(r"\b(placebo|sham|vehicle)\b|standard of care|usual care|standard care|no intervention|no treatment", re.I)
+CONTROL_NAME = re.compile(
+    r"\b(placebo|sham|vehicle)\b|standard of care|usual care|standard care|no intervention|no treatment"
+    # Mapper 0.5: about 130 claims in the 0.3 run named a control as the treatment ("In Asthma, X and Control meets …"):
+    # names that are only a control group, nothing given, waiting or observing, or care as usual.
+    r"|^\s*(none|nothing)\b|^\s*controls?\b|\bwait[- ]?list|\bwaiting list|\bwatchful waiting|^\s*observation\b"
+    r"|^\s*(best )?supportive care( \(bsc\))?\s*$|^\s*(standard|conventional|routine|usual) (therapy|treatment|care|chemotherapy)( only)?\s*$"
+    r"|^\s*no (drug|medication|therapy|study drug|additional treatment|active treatment)\s*$", re.I)
 # Fix 4: categories that say nothing about why the study stopped.
 EMPTY_REASONS = {"Invalid Reason", "No Context"}
 # Fix 3: a withdrawn trial never enrolled anyone, so it cannot count against the claim.
@@ -147,18 +153,37 @@ def _get(d: dict, *path, default=None):
     return d
 
 
+def balanced(s: str) -> str:
+    """Close a bracket a cut left open, so what DeepFind writes after it does not read as inside it (mapper 0.5:
+    126 summaries such as "CRT devices with ventricular rate regulation [VRR] (CE… in Atrial Fibrillation")."""
+    stack = []
+    for ch in s:
+        if ch in "([":
+            stack.append(")]"["([".index(ch)])
+        elif ch in ")]":
+            if not stack or stack[-1] != ch:
+                return s                             # the registry's own mismatch ("[CCR)") is left as written
+            stack.pop()
+    return s + "".join(reversed(stack))
+
+
 def _short(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     if len(text) <= limit:
         return text
-    cut = text[: limit - 1].rsplit(" ", 1)[0]
-    return cut.rstrip(",;:") + "…"
+    for r in range(limit - 1, limit - 8, -1):
+        cut = balanced(text[:r].rsplit(" ", 1)[0].rstrip(",;:") + "…")
+        if len(cut) <= limit:
+            return cut
+    return cut
 
 
 def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = True) -> str:
     """noun is the plural; fix 6: one left over reads '(and 1 more intervention)'.
     more=False leaves out the '(and N more …)' count (the full list stays in the record)."""
-    shown = [_short(x, limit) for x in items[:keep]]
+    # Each name as a sentence can carry it: a bracket the registry leaves open is closed ("Densiron [(F6H8)") and a
+    # trailing comma or colon is dropped ("eicosapentaenoic acid (EPA), in …"); the registry's own lists stay as they are.
+    shown = [balanced(_short(x, limit).rstrip(",;: ")) for x in items[:keep]]
     text = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + " and " + shown[-1]
     rest = len(items) - len(shown)
     if not rest or not more:
@@ -282,7 +307,7 @@ def _registered_in_advance(first_submit: str | None, start: str | None) -> bool 
 
 def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrieved: str,
               added: str, running_number: int | None = None,
-              scores: dict | None = None) -> tuple[dict | None, str | None]:
+              scores: dict | None = None, name_entry: bool = False) -> tuple[dict | None, str | None]:
     """Return (record, None) or (None, skip_reason). A reason starting "held for review" is a hold.
     scores: the classifier's score for each label (needed for a record to count against its claim)."""
     ps = study.get("protocolSection") or {}
@@ -362,7 +387,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     intv_text = _listing(names, 2, 100, "interventions")
     if primaries:
         # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
-        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing([x.rstrip('. ') for x in primaries], 1, 200, 'primary outcomes').rstrip('. ')}."
+        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing([x.rstrip('.:;, ') for x in primaries], 1, 200, 'primary outcomes').rstrip('.:;, ')}."
     else:
         claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome."
 
@@ -414,7 +439,10 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     if len(said_cats) > 1:  # the full list stays in stop_reasons
         reason_variants.append(f"{REASON_PHRASE[said_cats[0]]} and {len(said_cats) - 1} other "
                                f"reason{'s' if len(said_cats) > 2 else ''}")
-    how_sure = "registry entry; stop reason classed by " + ("a model" if labelled_by.startswith("model:") else "a person")
+    # name_entry: the registry's own number in the sentence, for trials whose sentence would otherwise be another's
+    # (mapper 0.5: 124 records in the 0.3 run shared their sentence, e.g. two taranabant trials of 1,000 stopped for futility).
+    how_sure = (f"registry entry {nct}" if name_entry else "registry entry") + "; stop reason classed by " + \
+        ("a model" if labelled_by.startswith("model:") else "a person")
     enrolled = f" ({tested_on['sample_size']:,} enrolled)" if status == "TERMINATED" and "sample_size" in tested_on else ""
     summary = None
     steps = [(r, k, lim, e, ph, more) for r in reason_variants

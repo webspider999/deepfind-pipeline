@@ -301,7 +301,9 @@ def balanced(s: str) -> str:
     for ch in s:
         if ch in OPEN:
             stack.append(CLOSE[OPEN.index(ch)])
-        elif ch in CLOSE and stack and stack[-1] == ch:
+        elif ch in CLOSE:
+            if not stack or stack[-1] != ch:
+                return s                             # the source's own mismatch is left as written
             stack.pop()
     return s + "".join(reversed(stack))
 

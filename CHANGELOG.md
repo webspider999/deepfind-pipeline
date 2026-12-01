@@ -2,6 +2,17 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## ClinicalTrials.gov mapper 0.5 (2026-12-01)
+
+Found by sweeping every record of the full 0.4 run (GitHub run 46576869393: 51,914 trials read, 32,955 records) for text a reader or a model would trip on. Every flag was checked against the registry's own text: what the registry wrote stays as written (its typos, its mismatched brackets, ".." inside its own stop reasons), what DeepFind wrote is fixed.
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A control was named as the treatment | About 130 claims, e.g. "Control" (34 trials, NCT00146263), "Control group" (13), "Routine care", "Observation", "None available" (NCT00755989 "A trial of None available in Wounds"), "None, standard chemotherapy only" (NCT02129699), "Wait-list control": fix 1b caught only placebo, sham, vehicle, standard or usual care and no intervention | Names that are only a control group, nothing given, waiting or observing, or care as usual are never the treatment, whatever arm they are filed under; a name that only starts that way ("Controlled-release …", "Standard therapy + physical activity …") stays | `test_fix05_a_control_by_name_is_never_the_treatment`, `test_fix05_a_treatment_whose_name_only_starts_like_a_control_stays` |
+| 2 | Records shared a sentence | 124 records in 58 sentences, e.g. two taranabant trials of 1,000 stopped for futility, eight withdrawn "News items without spin" trials | A trial whose sentence would be another's carries its registry number in it: "(registry entry NCT00384605; stop reason classed by a model)". The report counts shared sentences (0) | `test_run_end_to_end` |
+| 3 | A cut left a bracket open | 89 summaries and 51 claims, e.g. "CRT devices with ventricular rate regulation [VRR] (CE… in Atrial Fibrillation" (NCT00180414) | A cut closes the bracket it is inside | `test_fix05_a_cut_inside_a_bracket_closes_it` |
+| 4 | The registry's open bracket or trailing comma read into the sentence | "Densiron [(F6H8) in Retinal Detachment" (NCT00403702), "eicosapentaenoic acid (EPA), in Coronary Artery Disease" (NCT00578578), "hepatic encephalopathy incidence:." (15 claims) | In the sentence, a name's open bracket is closed and a trailing comma, colon or semicolon dropped; the registry's own lists in the record stay as written; a mismatch in the registry's text ("[CCR)") is left alone | `test_fix05_names_and_measures_end_cleanly_and_open_brackets_close` |
+
 ## ClinicalTrials.gov mapper 0.4 (2026-12-01)
 
 Found by the sweep of every prototype record through its page and Kelp's answers after the v146 check (1 Dec 2026).
