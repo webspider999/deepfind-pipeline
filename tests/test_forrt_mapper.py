@@ -94,10 +94,11 @@ def test_no_description_no_guess():
 
 def test_a_name_becomes_the_claim_that_the_original_finding_holds():
     rec, _ = run(description="Flanker Task")
-    assert rec["claim"] == ("The original finding holds: Flanker Task "
-                            "(in the original paper \"Unconscious goal pursuit in the learning of a new motor skill\").")
+    # mapper 0.4 (Day 7 review): "The original finding holds: Stroop Task" read as if the label were the finding
+    assert rec["claim"] == ("The original finding FReD labels \"Flanker Task\" holds "
+                            "(original paper: \"Unconscious goal pursuit in the learning of a new motor skill\").")
     rec, _ = run(description="Association between ApaLI allele presence and schizophrenia")
-    assert rec["claim"] == "The original finding holds: Association between ApaLI allele presence and schizophrenia."
+    assert rec["claim"] == "The original finding FReD labels \"Association between ApaLI allele presence and schizophrenia\" holds."
     assert run(description="Awe leads to humility")[0]["claim"] == "Awe leads to humility."
 
 
@@ -287,7 +288,7 @@ def test_fred_study_labels_read_as_words(label, said):
     ("The replication tested whether money priming increases system justification. It did not replicate: d = -0.02, p = .43.",
      "Money priming increases system justification."),
     ("Replicated the effect of clipboard weight on perceived importance. No significant differences were observed (p = .54).",
-     "The original finding holds: the effect of clipboard weight on perceived importance."),
+     "The original finding FReD labels \"the effect of clipboard weight on perceived importance\" holds."),
     ("Original study proposed that visual working memory supports mental rotation; replication confirms object-based rather than spatial memory is implicated.",
      "Visual working memory supports mental rotation."),
 ])
@@ -311,7 +312,7 @@ def test_a_description_of_the_replication_is_not_used_as_the_claim(desc, claim):
 ])
 def test_a_name_for_an_effect_is_not_read_as_a_statement(desc, statement):
     rec, _ = run(description=desc)
-    assert rec["claim"].startswith("The original finding holds") is not statement, rec["claim"]
+    assert rec["claim"].startswith("The original finding FReD labels") is not statement, rec["claim"]
 
 
 def test_different_samples_give_a_range_not_one_number():
@@ -328,8 +329,8 @@ def test_no_two_records_share_a_sentence():
         # two original studies, one description: the original's study is named
         {"effect_uid": "fe00010", "study_o": "1"}, {"effect_uid": "fe00011", "study_o": "2"},
         # long descriptions that differ only at the end: the end is kept
-        {"effect_uid": "fe00020", "description": long + "(effect of fairness)", "entry_id": "9"},
-        {"effect_uid": "fe00021", "description": long + "(effect of consumption resources)", "entry_id": "9"},
+        {"effect_uid": "fe00020", "description": long + "when fairness is salient", "entry_id": "9"},
+        {"effect_uid": "fe00021", "description": long + "when consumption resources are salient", "entry_id": "9"},
         # one finding in two studies of one report: the study is named
         {"effect_uid": "fe00030", "description": "Warmth primes generosity", "study_r": "1", "entry_id": "7"},
         {"effect_uid": "fe00031", "description": "Warmth primes generosity", "study_r": "2", "entry_id": "7"})
@@ -337,7 +338,7 @@ def test_no_two_records_share_a_sentence():
     assert len(recs) == 6 and len({r["summary"] for r in recs}) == 6
     by = {r["source"]["record_id"]: r["summary"] for r in recs}
     assert "the original's study 1" in by["fe00010"] and "the original's study 2" in by["fe00011"]
-    assert "(effect of fairness)" in by["fe00020"] and "(effect of consumption resources)" in by["fe00021"]
+    assert "fairness is salient" in by["fe00020"] and "consumption resources are salient" in by["fe00021"]
     assert "(its study 1)" in by["fe00030"] and "(its study 2)" in by["fe00031"]
     assert all(len(s) <= 300 and nrr.validate(r) == ([], []) for s, r in zip(by.values(), recs))
 
@@ -398,3 +399,84 @@ def test_flora_reports_on_one_paper_are_told_apart(tmp_path):
     assert len(fl) == 2 and fl[0]["summary"] != fl[1]["summary"]
     assert fl[0]["summary"].endswith(': "Second Replication of Finn & Hudson Kam (2008) Experiment 1").')
     assert fl[1]["summary"].endswith(': "Second Replication of Finn & Hudson Kam (2008) Experiment 3").')
+
+
+# ----- mapper 0.4 (Day 7 review, 1 Dec 2026) -----
+
+def test_day7_effects_named_in_a_closing_bracket_are_one_attempt():
+    # O'Donnell et al. 2021 of Lee et al. 2018: 22 records of one replication, one per FReD effect row
+    d = "Unearned luxury consumption will lead to lower brand attitude than earned luxury consumption"
+    rows = fred_rows({"effect_uid": "fe02746", "description": d + " (effect of consumption resources)", "entry_id": "1"},
+                     {"effect_uid": "fe02747", "description": d + " (interaction with fairness)", "entry_id": "1"})
+    recs, left = map_fred(rows, retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert len(recs) == 1 and recs[0]["claim"] == d + "." and "2 effects tested" in recs[0]["summary"]
+    assert [e["description"] for e in recs[0]["source"]["original_labels"]["effects"]] == [r["description"] for r in rows]
+    assert nrr.validate(recs[0]) == ([], [])
+
+
+def test_day7_sites_of_a_multi_site_replication_go_with_the_pooled_result():
+    # Many Labs 4 (Klein et al. 2022): a pooled row of 1,550 and 17 rows "- Lab 1" to "- Lab 17" had made 18 records
+    d = "Mortality salience increases preference for authors supporting dominant cultural values"
+    rows = fred_rows({"effect_uid": "fe01810", "description": d, "n_r": "1550", "entry_id": "1"},
+                     {"effect_uid": "fe01811", "description": d + " - In House (IH) - Lab 1", "n_r": "81", "entry_id": "1"},
+                     {"effect_uid": "fe01820", "description": d + " - In House (IH) - Lab 10", "n_r": "89", "entry_id": "1",
+                      "es_value_r": "0.73"})
+    recs, left = map_fred(rows, retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert len(recs) == 1 and recs[0]["source"]["record_id"] == "fe01810"
+    assert "at each of 2 sites (Lab 1 to Lab 10" in recs[0]["outcome"]["description"]
+    assert [s["effect_uid"] for s in recs[0]["source"]["original_labels"]["sites"]] == ["fe01811", "fe01820"]
+    assert recs[0]["tested_on"]["sample_size"] == 1550 and nrr.validate(recs[0]) == ([], [])
+
+
+@pytest.mark.parametrize("desc,why", [
+    ("Experiment 2 Manipulation check Certainty Conditions", "a manipulation check"),            # fe02429
+    ("SCORE component 944y; individual completed report; direct", "only a project code"),      # fe05484
+])
+def test_day7_manipulation_checks_and_codes_are_left_out(desc, why):
+    recs, left = map_fred(fred_rows({"effect_uid": "fe09990", "description": desc}), retrieved="2026-12-01",
+                          added="2026-12-01", release=REL)
+    assert not recs and why in left[0][1]
+
+
+def test_day7_a_failed_code_its_own_figures_contradict_is_held():
+    # fe04410: b -1.3587 against -0.45, p .0002, "We failed to replicate the original result."
+    row = {"effect_uid": "fe04410", "es_type_r": "b (unstd)", "es_value_r": "-1.3587", "es_type_o": "b (unstd)",
+           "es_value_o": "-0.45", "pval_value_r": "0.0002", "pval_type_r": "e (=)"}
+    recs, left = map_fred(fred_rows(row), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert not recs and left[0][1].startswith("held for a person")
+    row["es_value_r"] = "-0.1"                       # smaller than the original's: the code stands
+    recs, left = map_fred(fred_rows(row), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert len(recs) == 1
+
+
+def test_day7_a_claim_of_no_effect_reads_without_a_double_negative():
+    rec, _ = run(description="There was no effect of valence on reading times")             # fe00767
+    assert ": this finding of no effect did not hold in a replication" in rec["summary"]
+    rec, _ = run(description="Awe leads to humility")
+    assert ": this finding did not hold" in rec["summary"]
+
+
+def test_day7_this_study_predicts_is_the_originals_hypothesis():
+    rec, _ = run(description="This study predicts that there will be higher preferences for violent experiences after exposure to scarcity")
+    assert rec["claim"] == "There will be higher preferences for violent experiences after exposure to scarcity."
+    assert 'without its opening "This study predicts that"' in rec["source"]["changes"]
+
+
+def test_day7_tier_needs_a_peer_reviewed_paper():
+    from forrt.mapper import peer_reviewed
+    kinds = {("doi", "10.1/thesis"): ("dissertation", "repository", "X"), ("doi", "10.1/art"): ("article", "journal", "J")}
+    assert peer_reviewed("10.1/art", None, "Doe, J. (2020). A replication. Journal, 1, 1.", kinds)[0]
+    assert not peer_reviewed("10.1/thesis", None, "Doe, J. (2020). A replication.", kinds)[0]
+    assert not peer_reviewed("10.13140/x", None, "Cavojova, V. (2014). Failure to Replicate. Unpublished.", kinds)[0]  # FLORA-000308
+    assert not peer_reviewed("10.71889/x", None, "Smith, R. N. (2019). Determined To Conform? [Appalachian State University].", kinds)[0]
+    assert not peer_reviewed("10.31234/osf.io/x", None, "Doe (2020).", kinds)[0]
+    assert peer_reviewed("10.1/other", None, "Doe, J. (2010). On the hypothesis of X. Journal.", kinds)[0]  # "hypothesis" is no thesis
+
+
+def test_day7_opposite_direction_is_contradicted_only_when_not_a_null():
+    from forrt.mapper import says_opposite
+    assert says_opposite("findings failed to replicate, and biases were consistently in the opposite direction")      # VAL-000385
+    assert says_opposite("a correlation that was statistically significant, but in the opposite direction")           # FLORA-001059
+    assert not says_opposite("observed a nonsignificant effect in the opposite direction")                           # fe01067
+    assert not says_opposite("slightly in the opposite direction and not distinguishable from zero")                 # fe00100
+    assert not says_opposite("in the opposite direction (d = −0.03, 95% CI = [−0.09, 0.03], vs. original d = 0.31)")  # fe05356

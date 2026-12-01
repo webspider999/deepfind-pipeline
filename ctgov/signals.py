@@ -10,6 +10,10 @@ They only ever hold a trial for a person; they never make a record count against
   outside_evidence(text)    the text rests on evidence from outside this trial
   control_arm(text)         the text puts the failure or harm in the control arm
   too_few(text, failure)    the failure may come from too few events or participants
+  running_futility(text)    "futility" is about recruiting or running the trial, not the treatment (mapper 0.7)
+  futility_unclear(text)    futility given beside recruitment or feasibility, with no failure of the treatment stated
+  no_assessment(text)       the trial could not assess the effect at all (mapper 0.7)
+  harm_doubted(text)        the sponsor doubts the harm it stopped for (mapper 0.7)
   clean(text)               the registry's markdown and HTML escapes removed
 """
 from __future__ import annotations
@@ -257,7 +261,16 @@ _OUTSIDE = re.compile(
     r"|\b(previously|elsewhere|externally) (reported|published|observed|seen)\b"
     r"|\b(published|external|new) (data|literature|evidence|information|results)\b"
     r"|\bclass effect\b|\b(FDA|EMA|MHRA|regulatory) (warning|alert|safety communication|communication)\b"
-    r"|\bacross (the )?(program|programme|development program)\b|\bprogram-wide\b",
+    r"|\bacross (the )?(program|programme|development program)\b|\bprogram-wide\b"
+    # mapper 0.7, from the Day 7 review: "another hepatocellular study using OSI906" (NCT01334710), "a study was
+    # published during initial recruitment" (NCT03383588), "bibliographic evidence" (NCT02033278), "in dose
+    # ranging study" (NCT03170232, a separate study), "all follow up studies were terminated"
+    r"|\b(another|separate|sister|companion|parent) ([\w-]+ ){1,3}(study|studies|trials?)\b"
+    r"|\b(study|studies|trials?|paper|article|meta-?analys[ie]s|review|report)s? (was |were |has been |had been |have been )?published\b"
+    r"|\bpublished (\w+ ){0,2}(study|studies|trials?|paper|meta-?analys[ie]s|review|evidence|data|results)\b"
+    r"|\bbibliograph\w*|\b(new|recent|emerging) (\w+ ){0,2}literature\b"
+    r"|\bliterature (shows?|showed|suggests?|suggested|indicates?|indicated|reports?|reported)\b|\bevidence (in|from) (the )?literature\b"
+    r"|\b(in|from) (a |an |the )?(separate |another |earlier |previous |prior )?dose[- ](ranging|finding) (study|trial)\b",
     re.I,
 )
 
@@ -297,6 +310,64 @@ def too_few(text: str, failure: str | None) -> str | None:
     if m and (failure is None or failure.lower().startswith("futil")):
         return m.group(0)
     return None
+
+
+# ----- mapper 0.7, from the Day 7 review -----
+# Futility about recruiting or running the trial, not the treatment: NCT04892680 and NCT04641975 "operational
+# futility", NCT04141917 "Operational futility (i.e. near zero circulation of influenza ...)", NCT02547142 "Study
+# futility with regards to recruitment", NCT00782834 "Stopped early for futility, unable to meet accrual goals".
+_RUNNING_FUTILITY = re.compile(
+    r"\boperational(ly)? futil\w*|\b(enrol\w*|recruit\w*|accrual) futil\w*|\bfutil\w* (with regards? to|regarding|in terms of|due to|because of|of) (\w+ ){0,2}(recruit\w*|enrol\w*|accrual|feasibility)"
+    r"|\bfutil\w*[^.;]{0,20}\bunable to (meet|reach|achieve|complete) (the |its |our )?(planned |target(ed)? |projected )?(accrual|enrol\w*|recruit\w*)"
+    r"|\b(unable|failure|failed) to (meet|reach|achieve) (the |its |our )?(planned |target(ed)? |projected )?(accrual|enrol\w*|recruit\w*) (goals?|targets?|numbers?)[^.;]{0,30}\bfutil\w*",
+    re.I,
+)
+# Recruitment or running the trial named as a problem, not as the action taken ("enrollment was terminated").
+_RUNNING_WORDS = re.compile(
+    r"\bfeasib\w*|\boperational\w*|\blogistic\w*"
+    r"|\b(difficult\w*|challeng\w*|problems?|slow|low|poor|insufficient|inadequate) (with |in )?(\w+ ){0,2}(recruit\w*|accrual|enrol\w*)"
+    r"|\b(recruit\w*|accrual|enrol\w*) (\w+ ){0,3}(difficult\w*|challeng\w*|problems?|slow|low|poor|insufficient|inadequate|(almost )?nil)\b", re.I)
+_NO_ASSESSMENT = re.compile(
+    r"\bwould not (allow|permit) (for )?(a )?(meaningful|reliable|valid|proper) (assessment|evaluation|analysis|test)"
+    r"|\btoo (low|high|mild|few) to (be able (to )?)?(demonstrate|show|detect|assess|evaluate|measure)"
+    r"|\bno (impact|effect) (to|on) (\w+ ){0,2}exposure\b"
+    r"|\b(not|unable to) (be )?(able to )?(assess|evaluate|measure) (the )?(treatment |drug |study )?effect",
+    re.I,
+)
+_HARM_DOUBTED = re.compile(
+    r"\blater (found|determined|shown|considered|deemed|judged|confirmed) (to be |as )?(negligible|unrelated|not related|non-?related|not (drug|treatment)[- ]related|unfounded|a false alarm)"
+    r"|\bunknown (if|whether) (it|this|they|these|the deaths?|the events?) (represented|represents|was|were|is|are) (a |any )?(real )?(safety )?(risk|signal|concern|related)",
+    re.I,
+)
+
+
+def running_futility(text: str) -> str | None:
+    """The phrase saying the futility is about recruiting or running the trial, not the treatment, or None."""
+    m = _RUNNING_FUTILITY.search(text or "")
+    return m.group(0) if m else None
+
+
+def futility_unclear(text: str) -> str | None:
+    """Futility given beside recruitment or feasibility words, with no failure of the treatment stated apart
+    from the word futility itself ("Futility and limited feasibility", NCT01275976), or None."""
+    t = text or ""
+    if not re.search(r"futil", t, re.I) or not _RUNNING_WORDS.search(t) or not failure_statement(t):
+        return None  # no failure read at all is a different hold (the stop reason does not say the treatment failed)
+    if failure_statement(re.sub(r"(?i)\b(futil\w*|futility analysis)\b", " ", t)):
+        return None
+    return _RUNNING_WORDS.search(t).group(0)
+
+
+def no_assessment(text: str) -> str | None:
+    """The phrase saying the trial could not assess the effect at all (NCT06659289, NCT00773890, NCT03587363), or None."""
+    m = _NO_ASSESSMENT.search(text or "")
+    return m.group(0) if m else None
+
+
+def harm_doubted(text: str) -> str | None:
+    """The phrase in which the sponsor doubts the harm it stopped for (NCT05631431, NCT04390152), or None."""
+    m = _HARM_DOUBTED.search(text or "")
+    return m.group(0) if m else None
 
 
 def outside_evidence(text: str) -> str | None:

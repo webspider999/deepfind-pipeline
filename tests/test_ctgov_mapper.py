@@ -75,7 +75,7 @@ def test_futility_trial_maps_to_a_valid_record():
     assert r["counts_against_claim"] == "yes"
     assert r["failure_type"] == "stopped_early" and r["confidence_tier"] == "registry"
     assert r["summary"] == ("A phase 2/3 trial of Testdrug-A in Test Condition (412 enrolled) was terminated for "
-                            "lack of efficacy or futility (registry entry; stop reason classed by a model).")
+                            "what a model reads as lack of efficacy or futility (registry entry).")
     assert r["claim"] == "In Test Condition, Testdrug-A meets this trial's primary outcome: Change in Test Score at Week 52."
     assert r["tested_on"] == {"description": "Conditions listed in the registry: Test Condition", "sample_size": 412,
                               "sample_unit": "participants enrolled"}
@@ -106,7 +106,7 @@ def test_placebo_is_not_the_treatment_under_test():
 def test_business_stop_says_it_does_not_bear_on_the_treatment():
     r, _ = m(study(), labels=["Business or Administrative"])
     assert r["counts_against_claim"] == "no"
-    assert "terminated for business or administrative reasons, which does not bear on whether it works" in r["summary"]
+    assert "terminated for what a model reads as business or administrative reasons, which does not bear on whether it works" in r["summary"]
 
 
 def test_several_reasons():
@@ -134,7 +134,7 @@ def test_withdrawn_trial():
     r, _ = m(study(protocolSection__statusModule__overallStatus="WITHDRAWN",
                    protocolSection__designModule__enrollmentInfo={"count": 0, "type": "ACTUAL"}),
              labels=["Business or Administrative"])
-    assert "was withdrawn before enrolling anyone for business" in r["summary"]
+    assert "was withdrawn before enrolling anyone for what a model reads as business" in r["summary"]
     assert "(0 enrolled)" not in r["summary"]
     assert r["tested_on"]["sample_size"] == 0
 
@@ -152,7 +152,7 @@ def test_fix2_registry_result_tags_do_not_raise_the_tier():
     assert r["confidence_tier"] == "registry"
     assert "report" not in r["links"]
     assert r["source"]["original_labels"]["resultReferencePmids"] == ["12345678"]
-    assert "(registry entry; stop reason classed by a model)" in r["summary"]
+    assert "for what a model reads as" in r["summary"] and r["summary"].endswith("(registry entry).")
 
 
 @pytest.mark.parametrize("over,labels,reason", [
@@ -224,7 +224,7 @@ def test_run_end_to_end(tmp_path):
     assert "4 records mapped" in (out / "report.md").read_text().replace("**", "")
     # Mapper 0.5: four trials alike in every word but their number; each sentence names its own registry entry.
     assert len({r["summary"] for r in recs}) == 4 and report["summaries_shared"] == 0
-    assert all(f"(registry entry {r['source']['record_id']};" in r["summary"] for r in recs)
+    assert all(f"(registry entry {r['source']['record_id']})." in r["summary"] for r in recs)
 
 
 # ----- one test per Day 4 fix (see CHANGELOG.md) -----
@@ -262,13 +262,16 @@ def test_fix1_without_arms_controls_are_dropped_by_name():
     assert "controls dropped" in r["source"]["changes"]
 
 
-def test_fix1_head_to_head_keeps_both():
+def test_fix1_head_to_head_is_held():
+    # mapper 0.7 (Day 7 review): a claim naming both ("Testdrug-A and Testdrug-B meets …") misstated head-to-head trials;
+    # futility there means no difference found, not that both failed (NCT02595840 afatinib against pemetrexed)
     s = study(protocolSection__armsInterventionsModule=arms(
         ("A", "ACTIVE_COMPARATOR"), ("B", "ACTIVE_COMPARATOR"),
         interventions=[{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["A"]},
                        {"type": "DRUG", "name": "Testdrug-B", "armGroupLabels": ["B"]}]))
-    r, _ = m(s)
-    assert "Testdrug-A and Testdrug-B" in r["summary"]
+    for labels in (["Negative"], ["Business or Administrative"]):
+        r, w = m(s, labels=labels)
+        assert r is None and w == mapper.HOLD_HEAD_TO_HEAD and "Testdrug-A" in w.detail
 
 
 def test_fix5_healthy_volunteers():
@@ -307,6 +310,23 @@ def test_fix1b_control_name_filed_as_experimental_is_still_not_the_treatment():
 
 def why(text, labels=("Negative",), scores=None, **over):
     return m(study(protocolSection__statusModule__whyStopped=text, **over), labels=labels, scores=scores)
+
+
+def expect(r, w, reason, text):
+    if reason == "OUTSIDE":
+        assert is_outside(r, w), text
+    elif reason == "RECRUITING":
+        assert w is None and r["counts_against_claim"] == "no" and r["stop_reasons_by"] == mapper.RULES, text
+    else:
+        assert r is None and w == getattr(mapper, reason), text
+
+
+def is_outside(r, w):
+    """Mapper 0.7 (Day 7 review, format answer 4): evidence from outside a trial never counts against its claim. The trial
+    is a record stopped for another study, judged by DeepFind's rules, which is unclear; the outcome says what the rules read."""
+    return (w is None and r["counts_against_claim"] == "unclear" and r["stop_reasons"] == ["Another Study"]
+            and r["stop_reasons_by"] == mapper.RULES and "evidence from outside this trial" in r["summary"]
+            and "evidence from outside this trial" in r["outcome"]["description"] and nrr.validate(r)[0] == [])
 
 
 @pytest.mark.parametrize("text", [
@@ -384,9 +404,9 @@ def test_fullrun_fix3_thin_score_is_held():
     "Safety issues from trials in CLL",                                                          # NCT02439138
     "Clinical study terminated due to preclinical safety findings in non-human primates.",       # NCT02555085
 ])
-def test_fullrun_fix4_outside_evidence_is_held(text):
+def test_fullrun_fix4_outside_evidence_is_unclear(text):
     r, w = why(text)
-    assert r is None and w == mapper.HOLD_OUTSIDE and w.detail
+    assert is_outside(r, w), text
 
 
 def test_fullrun_fix4_this_study_is_not_outside():
@@ -525,8 +545,10 @@ def test_fullrun_fix2_harm_in_the_control_arm_is_held():
 
 
 def test_fullrun_fix2_futility_of_enrolment_is_about_recruiting():
+    # mapper 0.7: the rules' reading replaces the classifier's; recruiting does not bear on whether it works
     r, w = why("The study was terminated early due to futility of enrolment and not for safety reasons.")  # NCT03221842
-    assert r is None and w == mapper.HOLD_TOO_FEW
+    assert w is None and r["counts_against_claim"] == "no" and r["stop_reasons"] == ["Insufficient Enrolment"]
+    assert r["stop_reasons_by"] == mapper.RULES and "futility in recruiting the trial, not the treatment" in r["summary"]
 
 
 @pytest.mark.parametrize("text", [
@@ -569,7 +591,7 @@ def test_fullrun_clinically_meaningful_goal_is_success():
 ])
 def test_fullrun_named_other_trials_are_outside(text):
     r, w = why(text)
-    assert r is None and w == mapper.HOLD_OUTSIDE, text
+    assert is_outside(r, w), text
 
 
 def test_fullrun_safety_label_with_harm_denied_is_held():
@@ -595,7 +617,7 @@ def test_fullrun_one_no_covers_a_list_of_harms():
 ])
 def test_fullrun_programme_and_independent_study_are_outside(text):
     r, w = why(text, labels=["Safety and Side Effects", "Negative"])
-    assert r is None and w == mapper.HOLD_OUTSIDE, text
+    assert is_outside(r, w), text
 
 
 def test_fullrun_larger_sample_needed_is_too_few():
@@ -625,13 +647,13 @@ def test_fullrun_non_inferiority_not_shown_is_a_failure(text):
     ("Study stopped since it was considered that one of the pre-defined stopping criterion was met.", "HOLD_NO_FAILURE"),  # NCT01016951
     ("The stopping rule was met and hence the study was closed", "HOLD_NO_FAILURE"),                # NCT01135329
     ("Phase 2 completed normally, Phase 3 terminated for futility due to lack of aggravation events.", "HOLD_TOO_FEW"),  # NCT04417257
-    ("Enrollment futility", "HOLD_TOO_FEW"),                                                        # NCT01715012
-    ("Safety concerns with the COX-2 specific inhibitor class of drug.", "HOLD_OUTSIDE"),            # NCT00904605
-    ("LTS15823 was stopped after protocol specified interim analysis for futility of the parent EFC15392 study", "HOLD_OUTSIDE"),  # NCT04705051
+    ("Enrollment futility", "RECRUITING"),                                                          # NCT01715012
+    ("Safety concerns with the COX-2 specific inhibitor class of drug.", "OUTSIDE"),                 # NCT00904605
+    ("LTS15823 was stopped after protocol specified interim analysis for futility of the parent EFC15392 study", "OUTSIDE"),  # NCT04705051
 ])
 def test_fullrun_acceptance_round_three(text, reason):
     r, w = why(text, labels=["Negative", "Safety and Side Effects"])
-    assert r is None and w == getattr(mapper, reason), text
+    expect(r, w, reason, text)
 
 
 def test_fullrun_harm_in_the_comparators_group_is_held():
@@ -651,14 +673,14 @@ def test_fullrun_harm_in_the_comparators_group_is_held():
 @pytest.mark.parametrize("text,reason", [
     ("At 75% patient completion overall mortality was much lower than expected and without significant difference", "HOLD_TOO_FEW"),  # NCT02392689
     ("High dropout, problems recruiting, and smaller than expected decline in FEV1.", "HOLD_TOO_FEW"),  # NCT00839644
-    ("Post-marketing reports of hepatotoxicity associated with obeticholic acid emerged", "HOLD_OUTSIDE"),  # NCT02039219
-    ("Based on lack of efficacy in PAI2003, sponsor made the decision to discontinue the trial.", "HOLD_OUTSIDE"),  # NCT00973024
-    ("This study was terminated due to the lack of efficacy of GSK1605786A in Crohn's disease based on the results of Study CCX114151.", "HOLD_OUTSIDE"),  # NCT01316939
+    ("Post-marketing reports of hepatotoxicity associated with obeticholic acid emerged", "OUTSIDE"),  # NCT02039219
+    ("Based on lack of efficacy in PAI2003, sponsor made the decision to discontinue the trial.", "OUTSIDE"),  # NCT00973024
+    ("This study was terminated due to the lack of efficacy of GSK1605786A in Crohn's disease based on the results of Study CCX114151.", "OUTSIDE"),  # NCT01316939
 ])
 
 def test_fullrun_acceptance_round_four(text, reason):
     r, w = why(text, labels=["Negative", "Safety and Side Effects"])
-    assert r is None and w == getattr(mapper, reason), text
+    expect(r, w, reason, text)
 
 
 @pytest.mark.parametrize("text", [
@@ -693,12 +715,12 @@ def test_fullrun_harm_words_with_context_still_count(text):
 
 
 @pytest.mark.parametrize("text,reason", [
-    ("Only Asia cohort is early terminated.Limited efficacy demonstrated in the contRAst program does not support a suitable", "HOLD_OUTSIDE"),  # NCT03970837
+    ("Only Asia cohort is early terminated.Limited efficacy demonstrated in the contRAst program does not support a suitable", "OUTSIDE"),  # NCT03970837
     ("recommendation by the study's DSMB due to insufficient data to determine efficacy.", "HOLD_TOO_FEW"),  # NCT01628198
 ])
 def test_fullrun_acceptance_round_six(text, reason):
     r, w = why(text)
-    assert r is None and w == getattr(mapper, reason), text
+    expect(r, w, reason, text)
 
 
 def test_fullrun_insufficient_efficacy_still_counts():
@@ -709,8 +731,8 @@ def test_fullrun_insufficient_efficacy_still_counts():
 def test_a_measure_ending_in_a_full_stop_gives_one_full_stop():
     # mapper 0.3 wrote 2,417 claims ending in ".." (check of the prototype at v146, 1 Dec 2026), e.g. NCT00099691803's
     # "... Number of Participants Reporting a Serious Adverse Event.."
-    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Number of Participants Reporting a Serious Adverse Event."}]))
-    assert r["claim"].endswith("primary outcome: Number of Participants Reporting a Serious Adverse Event.")
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Change in Test Score at Week 12."}]))
+    assert r["claim"].endswith("primary outcome: Change in Test Score at Week 12.")
     assert not r["claim"].endswith("..")
     r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Score A."}, {"measure": "Score B."}]))
     assert r["claim"].endswith("Score A (and 1 more primary outcome).") and ".." not in r["claim"]
@@ -771,3 +793,197 @@ def test_fix06_a_name_ending_in_a_full_stop_and_entities_escaped_twice():
     assert "transplantation in Lymphomas Non-Hodgkin's B-Cell" in r["summary"]
     assert r["claim"].startswith("In Lymphomas Non-Hodgkin's B-Cell, Hematopoietic stem cell transplantation meets")
     assert "&" not in r["claim"] and ". meets" not in r["claim"]
+
+
+# ----- mapper 0.7 (Day 7 review of 100 mapped records and of all 2,000 counts-against trials, 1 Dec 2026) -----
+# Stop-reason texts are quoted from the real registry entries named in the comments; the trials around them are test data.
+
+SAFETY_FIRST = [{"measure": "Number of Participants With Adverse Events"}]
+
+
+def test_day7_claim_follows_the_stop_reason():
+    # 273 efficacy stops named a safety measure and 340 safety stops named an efficacy measure in the 0.6 run
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=SAFETY_FIRST))
+    assert r["claim"] == "In Test Condition, Testdrug-A shows a benefit (this trial's primary outcomes measure only safety)."
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=SAFETY_FIRST + [{"measure": "Overall Response Rate"}]))
+    assert r["claim"] == "In Test Condition, Testdrug-A meets this trial's primary outcome: Overall Response Rate."
+    r, _ = m(study(protocolSection__statusModule__whyStopped="Hepatic safety signal identified."),  # NCT00762684
+             labels=["Safety and Side Effects"])
+    assert r["claim"] == "In Test Condition, Testdrug-A can be used safely as tested in this trial."
+    r, _ = m(study(protocolSection__statusModule__whyStopped="Lack of benefit and safety concern"),  # NCT00549757
+             labels=["Negative", "Safety and Side Effects"])
+    assert r["claim"] == ("In Test Condition, Testdrug-A meets this trial's primary outcome: Change in Test Score at Week 52, "
+                          "and can be used safely as tested in this trial.")
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=SAFETY_FIRST), labels=["Business or Administrative"])
+    assert r["claim"] == "In Test Condition, Testdrug-A can be used safely as tested in this trial."
+    pk = [{"measure": "Maximum Plasma Concentration (Cmax)"}]
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=pk), labels=["Business or Administrative"])
+    assert r["claim"].endswith("meets this trial's primary outcome: Maximum Plasma Concentration (Cmax).")
+
+
+@pytest.mark.parametrize("arm_label,arm_type,name", [
+    ("Placebo", "EXPERIMENTAL", "Placebos"),                                      # NCT03535675
+    ("Group 2: Single dose Placebo", "EXPERIMENTAL", "Tris Buffered Saline (TBS)"),  # NCT05238025
+    ("Saline", "PLACEBO_COMPARATOR", "Normal saline"),                            # NCT00642382, drug arm filed as a comparator
+])
+def test_day7_a_placebo_by_any_name_or_arm_is_never_the_treatment(arm_label, arm_type, name):
+    drug_type = "ACTIVE_COMPARATOR" if arm_type == "PLACEBO_COMPARATOR" else "EXPERIMENTAL"
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Drug arm", drug_type), (arm_label, arm_type),
+        interventions=[{"type": "DRUG", "name": "Testamab", "armGroupLabels": ["Drug arm"]},
+                       {"type": "DRUG", "name": name, "armGroupLabels": [arm_label]}]))
+    r, w = m(s)
+    assert w is None and "Testamab" in r["claim"] and name not in r["claim"], (w, r and r["claim"])
+    assert [e["name"] for e in r["entities"] if e["type"] != "condition"] == ["Testamab"]
+
+
+@pytest.mark.parametrize("name", ["Diluent", "Negative Control - Intradermal Diluent", "Standard PIV Dressing"])  # NCT05216510, NCT01292070, NCT02725788
+def test_day7_diluents_and_standard_care_by_name_are_controls(name):
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "DRUG", "name": "Testamab"}, {"type": "OTHER", "name": name}]})
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert name not in r["claim"] and "Testamab" in r["claim"]
+
+
+def test_day7_study_procedures_are_not_treatments_beside_a_drug():
+    # NCT01239355 and 42 more named "Laboratory Biomarker Analysis" and the like, typed as drugs
+    s = study(protocolSection__armsInterventionsModule={"interventions": [
+        {"type": "DRUG", "name": "Testamab"}, {"type": "OTHER", "name": "Laboratory Biomarker Analysis"},
+        {"type": "OTHER", "name": "Pharmacological Study"}, {"type": "OTHER", "name": "Quality-of-Life Assessment"}]})
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "Biomarker" not in r["claim"] and "Testamab" in r["claim"] and "more intervention" not in r["claim"]
+    assert "Laboratory Biomarker Analysis" in r["method"]["description"]  # the registry's full list stays
+    s = study(protocolSection__armsInterventionsModule={"interventions": [{"type": "PROCEDURE", "name": "Research tumor biopsy"}]})
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "Research tumor biopsy" in r["claim"]  # named alone, the procedure is what was tested
+
+
+def test_day7_background_treatment_is_held():
+    # NCT00423189: ranibizumab in both arms; photodynamic therapy was tested
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Ranibizumab + PDT", "EXPERIMENTAL"), ("Ranibizumab", "ACTIVE_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testizumab", "armGroupLabels": ["Ranibizumab + PDT", "Ranibizumab"]}]))
+    r, w = m(s)
+    assert r is None and w == mapper.HOLD_BACKGROUND
+    # a placebo-then-drug arm (NCT04248465) is not background: the drug is what was tested
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Testizumab", "EXPERIMENTAL"), ("Placebo then Testizumab", "PLACEBO_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testizumab", "armGroupLabels": ["Testizumab", "Placebo then Testizumab"]},
+                       {"type": "DRUG", "name": "Placebo", "armGroupLabels": ["Placebo then Testizumab"]}]))
+    r, w = m(s)
+    assert w is None and "Testizumab" in r["claim"]
+
+
+def test_day7_dose_arms_of_one_drug_are_not_head_to_head():
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Low", "EXPERIMENTAL"), ("High", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testamab 10 mg", "armGroupLabels": ["Low"]},
+                       {"type": "DRUG", "name": "Testamab 40 mg", "armGroupLabels": ["High"]}]))
+    r, w = m(s)
+    assert w is None and r["counts_against_claim"] == "yes"
+
+
+@pytest.mark.parametrize("text,held", [
+    ("Cohort A,B,C end enrollments. Cohort D and E were considered to have no significant clinical benefit at the SMC meeting and decided to terminate enrollment.", True),  # NCT03838848
+    ("Terminated: higher rate of acute rejection in the Testamab group", True),                    # NCT01002339 (shape)
+    ("VIR-2482 1200 mg did not demonstrate efficacy versus placebo in the primary analysis of the primary endpoint", True),  # NCT05567783
+    ("No clear benefit of GB1275 was observed either as monotherapy or in combination with pembrolizumab.", False),  # NCT04060342
+    ("Interim analysis showed no difference between groups", False),                                # NCT05441579
+    ("This study was halted prematurely because the efficacy endpoints were not met for either treatment arm.", False),  # NCT03323398
+])
+def test_day7_a_stop_naming_part_of_the_trial_is_held(text, held):
+    s = study(protocolSection__statusModule__whyStopped=text, protocolSection__armsInterventionsModule=arms(
+        ("Testamab", "EXPERIMENTAL"), ("Testinib", "EXPERIMENTAL"), ("Placebo", "PLACEBO_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testamab", "armGroupLabels": ["Testamab"]},
+                       {"type": "DRUG", "name": "Testinib", "armGroupLabels": ["Testinib"]},
+                       {"type": "DRUG", "name": "Placebo", "armGroupLabels": ["Placebo"]}]))
+    r, w = m(s, labels=["Negative", "Safety and Side Effects"])
+    assert (w == mapper.HOLD_PART) == held, (text, w)
+
+
+@pytest.mark.parametrize("text,ident", [
+    ("In HPS2-THRIVE, MK-0524A did not meet the primary efficacy objective and there was a significant increase in incidence of some types of non-fatal SAEs",  # NCT01274559
+     {"nctId": "NCT01274559", "briefTitle": "Efficacy and Safety of ER Niacin/Laropiprant (TEST DATA)"}),
+    ("This study was terminated early because the primary endpoint of PARAGON-HF was not met.",  # NCT03909295
+     {"nctId": "NCT03909295", "briefTitle": "An Open-label Extension Study of Testdrug-A in Subjects Who Completed PARAGON-HF"}),
+    ("Study DAR-312 did not meet its primary co-endpoints.",  # NCT00389675, sponsor ID DAR-312-E
+     {"nctId": "NCT00389675", "briefTitle": "A Long-Term Safety Extension Study to the Phase 3 Study (Protocol DAR-312) (TEST DATA)",
+      "orgStudyIdInfo": {"id": "Protocol DAR-312-E"}}),
+    ("This study was terminated early due to lack of efficacy based on the results of Part I of the AURORA study.",  # NCT03059446
+     {"nctId": "NCT03059446", "briefTitle": "Rollover Study of Testdrug-A (TEST DATA)"}),
+    ("Based on interim Analysis outcome being futile for FLZ3001; decision was taken to stop (early terminate) both FLZ3001/3002",  # NCT03381196
+     {"nctId": "NCT03381196", "briefTitle": "Testdrug-A in Hospitalized Patients (TEST DATA)", "secondaryIdInfos": [{"id": "63623872FLZ3002"}]}),
+    ("Phase 3 clinical trial of somavaratan in PGHD did not meet its primary endpoint of non-inferiority.",  # NCT02719990
+     {"nctId": "NCT02719990", "briefTitle": "Open-label Extension Study of Long-term Testdrug-A (TEST DATA)"}),
+    ("After the analysis of the main ADORE study it is concluded that there is no clinical benefit for the patients.",  # NCT05866926
+     {"nctId": "NCT05866926", "briefTitle": "Study of the Long-term Safety of Testdrug-A (TEST DATA)", "acronym": "ADOREXT"}),
+])
+def test_day7_another_studys_result_is_outside(text, ident):
+    s = study(protocolSection__statusModule__whyStopped=text, protocolSection__identificationModule=ident,
+              protocolSection__armsInterventionsModule={"interventions": [
+                  {"type": "DRUG", "name": "MK-0524A"}, {"type": "DRUG", "name": "Placebo"}]})
+    r, w = m(s, labels=["Negative", "Safety and Side Effects"])
+    assert is_outside(r, w), text
+
+
+@pytest.mark.parametrize("text,ident", [
+    ("AIM-HIGH was stopped on the recommendation of the DSMB because of lack of efficacy of niacin in preventing primary outcome events.",  # NCT00120289
+     {"nctId": "NCT00120289", "briefTitle": "Niacin Plus Statin to Prevent Vascular Events (TEST DATA)", "acronym": "AIM-HIGH"}),
+    ("251PP301(PASSPORT) primary endpoint was not met;Biogen decision to close the study early.",  # NCT03068468
+     {"nctId": "NCT03068468", "briefTitle": "Study of Testdrug-A in PSP (TEST DATA)", "acronym": "PASSPORT", "orgStudyIdInfo": {"id": "251PP301"}}),
+    ("The VITAL study was terminated due to futility analysis",  # NCT02312206
+     {"nctId": "NCT02312206", "briefTitle": "The VITAL Amyloidosis Study of Testdrug-A (TEST DATA)"}),
+])
+def test_day7_the_trials_own_name_is_not_another_study(text, ident):
+    r, w = m(study(protocolSection__statusModule__whyStopped=text, protocolSection__identificationModule=ident))
+    assert w is None and r["counts_against_claim"] == "yes", text
+
+
+@pytest.mark.parametrize("text,cat", [
+    ("Study terminated prematurely due to operational futility.", "Logistics or Resources"),       # NCT04892680
+    ("Operational futility (i.e. near zero circulation of influenza in the community during year 2)", "Logistics or Resources"),  # NCT04141917
+    ("Study futility with regards to recruitment", "Insufficient Enrolment"),                       # NCT02547142
+    ("Stopped early for futility, unable to meet accrual goals", "Insufficient Enrolment"),         # NCT00782834
+])
+def test_day7_futility_in_running_the_trial_does_not_count(text, cat):
+    r, w = why(text)
+    assert w is None and r["counts_against_claim"] == "no" and r["stop_reasons"] == [cat], text
+    assert r["stop_reasons_by"] == mapper.RULES and "a model had classed it as Negative" in r["outcome"]["description"]
+    assert "for what DeepFind's rules read as futility in" in r["summary"]
+
+
+@pytest.mark.parametrize("text,labels,reason", [
+    ("The study was stopped due to suspicion of a safety issue that was later found to be negligible", ["Safety and Side Effects"], "HOLD_HARM_DOUBTED"),  # NCT05631431
+    ("Stopped by the IP, because the first 6 patients recruited had died and it was unknown if it represented any safety risk or if the sample was insufficient to evaluate the study hypotesis.", ["Safety and Side Effects"], "HOLD_HARM_DOUBTED"),  # NCT04390152
+    ("Terminated due to futility. Post-enrollment analysis of baseline disease severity indicated that the enrolled population would not allow for a meaningful assessment of the treatment effect on the primary endpoint.", ["Negative"], "HOLD_NO_ASSESSMENT"),  # NCT06659289
+    ("Study was stopped due to perceived futility because the baseline pain score in first 40 patients was too low to be able demonstrate an improvement", ["Negative"], "HOLD_NO_ASSESSMENT"),  # NCT00773890
+    ("Mild/moderate hepatic impairment (HI) cohorts completed with no impact to erdafitinib exposure. Severe HI cohort enrollment stopped early.", ["Negative"], "HOLD_NO_ASSESSMENT"),  # NCT03587363
+    ("Futility and limited feasibility", ["Negative"], "HOLD_FUTILITY_UNCLEAR"),                    # NCT01275976
+    ("due to difficulty with participant recruitment and data futility", ["Negative"], "HOLD_FUTILITY_UNCLEAR"),  # NCT03912428
+])
+def test_day7_doubted_harm_and_no_assessment_are_held(text, labels, reason):
+    r, w = why(text, labels=labels)
+    assert r is None and w == getattr(mapper, reason), text
+
+
+def test_day7_real_harm_resolved_with_caution_still_counts():
+    t = ("Unexpected adverse events were observed in a subset of patients on drug. In an over abundance of caution the "
+         "study was terminated. All adverse events resolved with no sequelae.")                    # NCT05992922
+    r, w = why(t, labels=["Safety and Side Effects"])
+    assert w is None and r["counts_against_claim"] == "yes"
+
+
+def test_day7_lack_of_efficacy_with_slow_accrual_still_counts():
+    for t in ["Lack of efficacy and slow accrual", "Slow recruitment and lack of efficacy"]:      # NCT01514864, NCT02222363 (shape)
+        r, w = why(t)
+        assert w is None and r["counts_against_claim"] == "yes", t
+
+
+def test_day7_a_treatment_every_arm_gives_is_background():
+    # NCT00120289 (AIM-HIGH): niacin + simvastatin against simvastatin; the claim names niacin, what the arms differ by
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Combination Therapy", "EXPERIMENTAL"), ("Monotherapy", "EXPERIMENTAL"),
+        interventions=[{"type": "DRUG", "name": "Testacin", "armGroupLabels": ["Combination Therapy"]},
+                       {"type": "DRUG", "name": "Teststatin", "armGroupLabels": ["Combination Therapy", "Monotherapy"]}]))
+    r, w = m(s)
+    assert w is None and "Testacin meets" in r["claim"] and "Teststatin" not in r["claim"]

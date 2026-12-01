@@ -18,7 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.6"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.7"
+# Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
+RULES = "rules:deepfind-ctgov@0.7"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -43,7 +45,7 @@ REASON_PHRASE = {
     "Logistics or Resources": "logistics or resources",
     "Study Staff Moved": "study staff moving",
     "Covid 19": "COVID-19",
-    "Another Study": "another study",
+    "Another Study": "reasons to do with another study",
     "Regulatory": "regulatory reasons",
     "Study Design": "study design",
     "Interim Analysis": "an interim analysis",
@@ -72,18 +74,82 @@ ENTITY_TYPE = {
     "DRUG": "drug", "BIOLOGICAL": "drug", "COMBINATION_PRODUCT": "drug",
     "PROCEDURE": "method", "BEHAVIORAL": "method", "RADIATION": "method", "DIAGNOSTIC_TEST": "method",
 }
-PLACEBO = re.compile(r"\b(placebo|sham|vehicle)\b", re.I)
+# Mapper 0.7: "Placebos" (NCT03535675) and "dummy" are placebos too.
+PLACEBO = re.compile(r"\b(placebos?|sham|vehicle|dummy)\b", re.I)
 # Fix 1: arms that are not the treatment under test.
 COMPARATOR_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "ACTIVE_COMPARATOR", "NO_INTERVENTION"}
 # Names that are controls, not the treatment: never named as the treatment (fix 1b), and the only
 # filter when the registry gives no usable arms (fix 1).
 CONTROL_NAME = re.compile(
-    r"\b(placebo|sham|vehicle)\b|standard of care|usual care|standard care|no intervention|no treatment"
+    r"\b(placebos?|sham|vehicle|dummy)\b|standard of care|usual care|standard care|no intervention|no treatment"
+    # Mapper 0.7 (Day 7 review): a diluent or a skin-test control (NCT01292070 "Negative Control - Intradermal Diluent",
+    # NCT05216510 "Diluent"), and standard care named after what it is (NCT02725788 "Standard PIV Dressing").
+    r"|\bdiluent\b|\b(positive|negative) control\b|\b(standard|usual|routine|conventional) (\w+ )?(dressing|drain|procedure|practice|management|oral care)\b"
     # Mapper 0.5: about 130 claims in the 0.3 run named a control as the treatment ("In Asthma, X and Control meets …"):
     # names that are only a control group, nothing given, waiting or observing, or care as usual.
     r"|^\s*(none|nothing)\b|^\s*controls?\b|\bwait[- ]?list|\bwaiting list|\bwatchful waiting|^\s*observation\b"
     r"|^\s*(best )?supportive care( \(bsc\))?\s*$|^\s*(standard|conventional|routine|usual) (therapy|treatment|care|chemotherapy)( only)?\s*$"
     r"|^\s*no (drug|medication|therapy|study drug|additional treatment|active treatment)\s*$", re.I)
+# Mapper 0.7 (Day 7 review): an arm is a control by its type, or by a label that names it as one; an EXPERIMENTAL
+# arm counts as a control only when its label names a placebo (NCT03535675 "Placebo", NCT05238025 "Group 2: Single dose Placebo").
+ARM_CONTROL_LABEL = re.compile(
+    r"\b(placebos?|sham|vehicle|dummy)\b|^\s*([\w.]+\s*[:\-]?\s*){0,2}controls?\b|\b(usual|standard|routine|conventional|current)[- ](of[- ])?(oral )?(care|treatment|therapy|practice|management)\b"
+    r"|\bno[- ](intervention|treatment)\b|\bwait[- ]?list|\bwaiting list|^\s*observation( only| alone)?\s*$", re.I)
+ARM_ACTIVE_LABEL = re.compile(r"\b(experimental|investigational|active|intervention)\b", re.I)
+ADD_WORDS = re.compile(r"\b(plus|with|and|followed|then|combined|combination)\b|\+", re.I)
+PLACEBO_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "NO_INTERVENTION"}
+# Mapper 0.7 (Day 7 review): study procedures are never the treatment when something else is named (43 counts-against
+# trials named "Laboratory Biomarker Analysis", "Pharmacological Study", "Quality-of-Life Assessment" and the like,
+# typed as drugs). When only procedures are named, they are what was tested (a biopsy or imaging trial).
+ANCILLARY = re.compile(
+    r"^\s*(laboratory |correlative )?biomarkers? (analysis|analyses|studies|study|assessment)\s*$"
+    r"|^\s*(pharmacological|pharmacokinetic|pharmacogenomic|pharmacodynamic|pharmacogenetic) (study|studies|analysis|sampling|assessment)\s*$"
+    r"|\b(quality[- ]of[- ]life|QoL)\b[^.]*\b(assessment|questionnaire|survey|evaluation)\b|\bquestionnaires?\b|^\s*(\w+ )?survey( administration)?\s*$"
+    r"|^\s*(bio)?specimen (collection|banking)\b|\bspecimen collection procedure\b"
+    r"|^\s*(research |peripheral |optional )?(blood|tissue|tumou?r|serum|plasma) (draws?|samples?|sampling|collection|biopsy|biopsies)\s*$|^\s*research (tumou?r )?biops(y|ies)\s*$"
+    r"|^\s*(medical )?chart review\s*$|^\s*correlative stud(y|ies)\s*$|\bimmunohistochemistry staining method\b|^\s*flow cytometry\s*$|^\s*cytology\s*$"
+    r"|^\s*(computed tomography|CT|CT scan|PET|PET scan|PET/CT( scan)?|MRI|SPECT( scan| imaging)?|SPECT/CT( scan| imaging)?|bone scan|ECG|EKG|electrocardiogram|echocardiogram|ultrasound|magnetic resonance imaging)\s*$"
+    r"|^\s*positron emission tomography\b", re.I)
+# Mapper 0.7: the stop reason names only part of a trial with several arms under test (NCT03838848 "Cohort D and E",
+# NCT01002339 "in the Cyclosporin A group", NCT05567783 "VIR-2482 1200 mg").
+PART_OF_TRIAL = re.compile(
+    # "Part A" and "Part 2" are stages of one trial ("Insufficient efficacy ... The study stopped after Part B."), not arms
+    r"\b(cohorts?|arms?|groups?|strat(a|um)|sub-?stud(y|ies))\s+([A-Z]|\d+|I{1,3}V?|one|two|three)\b"
+    r"|\bexpansion cohorts?\b|\b(combination|monotherapy|single[- ]agent) (therapy |treatment )?(arm|group|cohort|phase|portion)\b"
+    r"|\b\d+(\.\d+)?\s?(mg|mcg|µg|g|mg/kg|mg/m2|mg/m²)\b|\b(high|low|higher|lower)[- ]dose (arm|group|cohort)s?\b"
+    r"|\bin the (?!(both|all|two|three|each|either|treatment and|study and)\b)[\w\-/() ]{1,40}? (group|arm|cohort)\b", re.I)
+WHOLE_TRIAL = re.compile(
+    r"\b(both|all|either|each|any|across) (\w+ )?(treatment |study |the )?(arms|groups|cohorts|doses|dose levels|parts|arm|group|cohort)\b"
+    r"|\bbetween (the )?(\w+ )?(arms|groups|cohorts)\b|\b(as )?monotherapy (or|and) (in )?combination\b|\bcombination (or|and) monotherapy\b", re.I)
+EXTENSION_TITLE = re.compile(r"\b(extension|roll-?over|long[- ]term (follow[- ]?up|safety|treatment)|continuation|follow[- ]?on|OLE)\b", re.I)
+PARENT_PHRASE = re.compile(
+    r"(?<!this )(?<!the present )(?<!the current )\b(phase (i{1,3}|iv|[1-4][ab]?)|parent|core|main|feeder|lead-?in|double[- ]blind|previous|preceding|pivotal|original|initial|prior)"
+    r"(\s+(?!of\b|in\b)[\w-]+){0,3}\s+(study|trial|studies|trials)\b", re.I)
+# Names in the stop text that may be another study's: hyphenated capitals (HPS2-THRIVE, PARAGON-HF, DAR-312),
+# capitals alone (AURORA, ENHANCE) or a code (FLZ3001). Common abbreviations are not study names.
+STUDY_TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\b[A-Z]{4,}[0-9]*\b|\b[A-Z]{2,}\d{3,}[A-Z0-9]*\b")
+NOT_A_STUDY_NAME = {
+    "DSMB", "DSMC", "DMC", "IDMC", "IDSMC", "IDMEAC", "SMC", "IRB", "IEC", "FDA", "EMA", "MHRA", "NIH", "NINDS", "NICHD",
+    "NHLBI", "NIAID", "NCI", "NIA", "NIMH", "NIDA", "NIAAA", "VA", "SAE", "SAES", "AES", "TEAE", "TEAES", "SUSAR",
+    "SUSARS", "DLT", "DLTS", "MTD", "RP2D", "ORR", "PFS", "EFS", "DFS", "OS", "COVID", "COVID-19", "SARS-COV-2", "SARS",
+    "HIV", "AIDS", "GVHD", "COPD", "NASH", "MASH", "GERD", "IBS", "ALS", "ADHD", "PTSD", "LVEF", "HFREF", "HFPEF",
+    "SAFETY", "PART", "DATA", "NOTE", "PHASE", "STUDY", "TRIAL", "FUTILITY", "COHORT", "LACK", "DRUG", "ARM", "INTERIM",
+    "PLACEBO", "NONE", "ONLY", "ALSO", "THIS", "THAT", "WITH", "FROM", "WERE", "WILL", "HAVE", "BEEN", "DUE", "AND",
+    "THE", "FOR", "NOT", "PER", "USA", "EU", "UK", "HBA1C", "LDL-C", "HDL-C", "NT-PROBNP", "CD4", "CD8", "PD-1", "PD-L1",
+    "HER2", "EGFR", "VEGF", "BRAF", "KRAS", "ALK", "BRCA", "IGF-1", "GH", "PK", "PD", "MRI", "CT", "PET", "ECG", "QTC",
+    "FTD-GRN", "FTLD-SB", "NACC", "ADAS-COG", "SMARCB1", "BRD9", "INV-EFS", "E-DMC", "NIH-DSMB", "III-IV", "II-III",
+    "I-II", "FEB2026", "TIVA", "FOLFIRI", "FOLFOX", "XELOX", "R-CHOP", "FODMAP", "BHLRM", "SPMS", "RRMS", "AML", "CLL",
+    "MDS", "NHL", "HCC", "NSCLC", "SCLC", "RCC", "CRPC", "MCRPC", "TNBC", "DLBCL",
+}
+# A name is used as a study's when the text calls it one ("the AURORA study", "Study DAR-312", "In HPS2-THRIVE, …",
+# "the primary endpoint of PARAGON-HF", "futile for FLZ3001"), not when it names a drug ("lack of efficacy of GSK2798745").
+STUDY_CONTEXT_AFTER = re.compile(
+    r"^\W{0,3}(([\w-]+\s+){0,2}(study|trial|studies|trials|program|programme)\b|((study|trial)('s)?\s+)?(results?|data|findings?|part\s+\w+)\b"
+    r"|(was|were) (stopped|terminated|halted|discontinued|negative|not met)\b|(did not|failed to) (meet|show|demonstrate|achieve)\b)", re.I)
+STUDY_CONTEXT_BEFORE = re.compile(
+    r"(\b(study|trial|protocol)\s+|^\s*in\s+|\b(results? (of|from)|analys[ie]s of|data (of|from)|futile for)\s+(the\s+)?)$", re.I)
+TITLE_PARENT = r"(after|completed|completing|completion of|from|extension (study )?(to|of|for)|roll-?over|follow[- ]?up (of|to)|participated in|enrolled in|prior|previous|parent|feeder|core|lead-?in)\b[^.]{0,90}"
+
 # Fix 4: categories that say nothing about why the study stopped.
 EMPTY_REASONS = {"Invalid Reason", "No Context"}
 # Fix 3: a withdrawn trial never enrolled anyone, so it cannot count against the claim.
@@ -98,6 +164,13 @@ HOLD_CONTROL_ARM = f"{HOLD}: the stop reason puts the failure or harm in the con
 HOLD_HARM_DENIED = f"{HOLD}: classed as safety, yet the stop reason denies harm"
 HOLD_LOW_SCORE = f"{HOLD}: the classifier is not sure enough to count it against the claim"
 HOLD_NO_FAILURE = f"{HOLD}: the stop reason does not say the treatment failed or caused harm"
+# Mapper 0.7 (Day 7 review).
+HOLD_NO_ASSESSMENT = f"{HOLD}: the stop reason says the trial could not assess the effect"
+HOLD_HARM_DOUBTED = f"{HOLD}: classed as safety, yet the stop reason doubts the harm"
+HOLD_FUTILITY_UNCLEAR = f"{HOLD}: futility is given beside recruitment or feasibility, with no failure of the treatment stated"
+HOLD_HEAD_TO_HEAD = f"{HOLD}: the trial compares treatments with each other, so a claim naming them all would misstate it"
+HOLD_BACKGROUND = f"{HOLD}: every treatment named is also given in a control arm, so what was tested cannot be told from the registry"
+HOLD_PART = f"{HOLD}: the stop reason names only part of a trial with several arms under test"
 # Fix 3 (full run): below this score the classifier's Negative or Safety is not trusted. In the full run,
 # 429 of 3,349 "counts against" records rested on 0.5 to 0.7, where the misreads clustered.
 YES_MIN_SCORE = 0.7
@@ -193,6 +266,52 @@ def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = Tr
     return text + f" (and {rest} more {noun if rest > 1 else noun[:-1]})"
 
 
+# Mapper 0.7 (Day 7 review): outcome measures that are not about whether the treatment works.
+SAFETY_MEASURE = re.compile(
+    r"adverse (events?|reactions?|effects?)|\b(T?E?AEs?|SAEs?|TEAEs?)\b|safety|tolerab\w*|dose[- ]limiting|\bDLTs?\b|toxicit\w*"
+    r"|maximum(ly)? tolerated|\bMTD\b|side[- ]effects?|treatment[- ]emergent|laborator(y|ies) (tests?|values?|parameters?|abnormalit\w*|assessments?)"
+    r"|clinical laboratory|vital signs?|physical exam\w*|\bECGs?\b|electrocardiogra\w*|recommended phase (2|ii) dose|\bRP2D\b", re.I)
+PK_MEASURE = re.compile(
+    r"pharmacokinetic|\bPK\b|\bC ?max\b|\bT ?max\b|\bAUC|area under the (plasma )?(concentration|curve)|half[- ]life|\bt ?1/2\b"
+    r"|plasma (concentration|level)s?|serum (concentration|level)s? of (the )?(study )?drug|clearance|bioavailab\w*|trough concentration|\bC ?min\b", re.I)
+
+
+def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str], counts: str) -> str:
+    """Mapper 0.7 (Day 7 review, format answer): a stopped trial's claim follows its stop reason.
+
+    In the 0.6 run 273 trials stopped for lack of efficacy had a claim naming a safety measure (so the record read
+    as "failed its adverse-event outcome") and 340 stopped for safety named an efficacy measure they may never
+    have measured. Lack of efficacy or futility: the first primary outcome that is about whether it works; without
+    one, that it shows a benefit. Safety: that it can be used safely as tested. Any other reason: what the trial
+    measured, the first primary outcome about whether it works, else its safety."""
+    # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
+    measures = [x.rstrip(".:;, ") for x in primaries]
+    efficacy = [m for m in measures if not SAFETY_MEASURE.search(m) and not PK_MEASURE.search(m)]
+    safety_only = bool(measures) and not efficacy and any(SAFETY_MEASURE.search(m) for m in measures)
+    lead = f"In {cond_text}, {intv_text}"
+    safe = "can be used safely as tested in this trial"
+    if efficacy:
+        works = f"meets this trial's primary outcome: {_listing(efficacy, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
+    elif measures and not safety_only:  # pharmacokinetic measures only: what the trial measured
+        works = f"meets this trial's primary outcome: {_listing(measures, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
+    elif safety_only:
+        works = "shows a benefit (this trial's primary outcomes measure only safety)"
+    else:
+        works = "shows a benefit"
+    reasons = set(cats)
+    if counts == "yes":
+        harm = "Safety and Side Effects" in reasons
+        fails = "Negative" in reasons
+        if harm and fails:
+            return f"{lead} {works}, and {safe}." if not works.startswith("shows a benefit (") else f"{lead} shows a benefit and {safe}."
+        if harm:
+            return f"{lead} {safe}."
+        return f"{lead} {works}."
+    if safety_only:
+        return f"{lead} {safe}."
+    return f"{lead} {works}."
+
+
 def _shown_condition(c: str) -> str:
     """Fix 5: 'Healthy' as a condition reads 'healthy volunteers' in sentences."""
     return "healthy volunteers" if HEALTHY.fullmatch(c.strip()) else c
@@ -203,26 +322,205 @@ def draft_number(nct: str) -> int:
     return nrr.DRAFT_FROM + int(nct[3:])
 
 
+# An arm label that names only a placebo ("Placebo", "Group 2: Single dose Placebo"); "Placebo-Escitalopram" or
+# "K-645 100 mg - Placebo - K-645 10 mg" are crossover sequences, and "Placebo-Controlled …" names the design.
+PLACEBO_LABEL = re.compile(
+    r"^\s*([\w.]+(\s+\w+)?\s*[:)]\s*)?((single|double)[- ]dose |matching |matched |oral |iv |topical )*(placebos?|sham|vehicle|dummy)"
+    r"( (group|arm|comparator|control|only|alone|injections?|infusions?|tablets?|capsules?|solution|cream|gel|procedure))?\s*$", re.I)
+
+
+def _arm_is_control(a: dict) -> bool:
+    """Mapper 0.7: a comparator arm by type, an arm labelled as a control, or an experimental arm labelled as placebo."""
+    label = a.get("label") or ""
+    if a.get("type") in COMPARATOR_ARMS:
+        return True
+    if PLACEBO_LABEL.search(label):
+        return True
+    return a.get("type") != "EXPERIMENTAL" and bool(ARM_CONTROL_LABEL.search(label)) and not ARM_ACTIVE_LABEL.search(label)
+
+
+def _arm_is_placebo(a: dict) -> bool:
+    label = a.get("label") or ""
+    return a.get("type") in PLACEBO_ARMS or bool(PLACEBO_LABEL.search(label))
+
+
+def _label_control(a: dict) -> bool:
+    label = a.get("label") or ""
+    return bool(ARM_CONTROL_LABEL.search(label)) and not ARM_ACTIVE_LABEL.search(label)
+
+
+def _drop_ancillary(picked: list[dict]) -> list[dict]:
+    """Study procedures are left out when anything else is named; when only procedures are named they stay."""
+    rest = [i for i in picked if not ANCILLARY.search(signals.clean(i["name"]) or "")]
+    return rest or picked
+
+
+def _arms(ps: dict) -> dict:
+    aim = ps.get("armsInterventionsModule") or {}
+    return {a.get("label"): a for a in (aim.get("armGroups") or []) if a.get("label")}
+
+
+def _arms_of(i: dict, arms: dict) -> list[dict]:
+    return [arms[l] for l in (i.get("armGroupLabels") or []) if l in arms]
+
+
 def treatments(ps: dict) -> tuple[list[dict], str]:
     """Fix 1: the interventions under test, using the registry's arm types.
 
-    Returns (interventions, how): 'arms' when picked from experimental arms, 'names' when the registry
-    gives no usable arms and controls are dropped by name."""
+    Returns (interventions, how): 'arms' when picked from the arms under test, 'names' when the registry
+    gives no arm under test (or no usable arms) and controls are dropped by name and by arm.
+    Mapper 0.7 (Day 7 review): an arm labelled as placebo or as a control is a control whatever its type;
+    when every arm is filed as a comparator (NCT00403806 lists its dexamethasone arms as active comparators),
+    what only a placebo arm gets (saline) is never the treatment, and an arm labelled as standard care gives
+    way to the others (NCT02326675); study procedures are not treatments when anything else is named."""
     aim = ps.get("armsInterventionsModule") or {}
     interventions = [i for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
-    arm_type = {a.get("label"): a.get("type") for a in (aim.get("armGroups") or []) if a.get("label")}
-    if arm_type and any(i.get("armGroupLabels") for i in interventions):
-        def types(i):
-            return {arm_type.get(l) for l in (i.get("armGroupLabels") or []) if l in arm_type}
+    usable = [i for i in interventions if not CONTROL_NAME.search(signals.clean(i["name"]) or "")]
+    arms = _arms(ps)
+    if arms and any(i.get("armGroupLabels") for i in interventions):
         # Fix 1b: a control-sounding name is never the treatment, even when the registry files it under an
         # experimental arm (NCT04093557 lists "Typical Standard of Care" as experimental).
-        in_test = [i for i in interventions if types(i) - COMPARATOR_ARMS - {None} and not CONTROL_NAME.search(i["name"])]
-        only_test = [i for i in in_test if not (types(i) & COMPARATOR_ARMS)]
+        in_test = [i for i in usable if any(not _arm_is_control(a) for a in _arms_of(i, arms))]
+        only_test = [i for i in in_test if not any(_arm_is_control(a) for a in _arms_of(i, arms))]
         if only_test:
-            return only_test, "arms"
+            return _drop_ancillary(only_test), "arms"
         if in_test:
-            return in_test, "arms"
-    return [i for i in interventions if not CONTROL_NAME.search(i["name"])], "names"
+            return _drop_ancillary(in_test), "arms"
+        # no arm under test: leave out what only placebo arms get, then prefer arms not labelled as standard care
+        not_placebo = [i for i in usable if not _arms_of(i, arms) or any(not _arm_is_placebo(a) for a in _arms_of(i, arms))]
+        preferred = [i for i in not_placebo if _arms_of(i, arms) and all(not _label_control(a) for a in _arms_of(i, arms))]
+        # every arm filed as a placebo comparator (NCT00370942 files its three GW823093C arms so) says nothing
+        return _drop_ancillary(preferred or not_placebo or usable), "names"
+    return _drop_ancillary(usable), "names"
+
+
+def _norm_treatment(name: str) -> str:
+    """A treatment's name without its dose or regimen, to tell dose arms of one drug from different drugs."""
+    n = re.sub(r"\([^)]*\)", " ", (name or "").lower())
+    n = re.sub(r"\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|g|ml|iu|mg/kg|mg/m2|%|units?)\b|\b(low|high|medium|mid|standard)[- ]dose\b|\bdose\b", " ", n)
+    words = re.findall(r"[a-z][a-z0-9-]+", n)
+    return words[0] if words else n.strip()
+
+
+def _test_arm_sets(ps: dict, active: list[dict], picked_by: str) -> list[set]:
+    """The treatments named from `active` that each arm under test gives (arms with none left out)."""
+    arms = _arms(ps)
+    out = []
+    for a in arms.values():
+        if _arm_is_placebo(a) or _label_control(a) or (picked_by == "arms" and _arm_is_control(a)):
+            continue
+        got = {i["name"] for i in active if a.get("label") in (i.get("armGroupLabels") or [])}
+        if got:
+            out.append(got)
+    return out
+
+
+def _drop_shared(ps: dict, active: list[dict], picked_by: str) -> list[dict]:
+    """Mapper 0.7: a treatment every arm under test gives is the background when the arms differ by something else
+    ("Simvastatin" beside "Extended release niacin + Simvastatin"): the claim names what the arms differ by."""
+    sets = _test_arm_sets(ps, active, picked_by)
+    if len(sets) < 2:
+        return active
+    common = set.intersection(*sets)
+    if common and any(x - common for x in sets):
+        return [i for i in active if i["name"] not in common]
+    return active
+
+
+def _design_problem(ps: dict, active: list[dict], picked_by: str) -> tuple[str, str] | None:
+    """Mapper 0.7 (Day 7 review): (hold reason, detail) when a claim naming `active` would misstate the trial.
+
+    Head to head: randomised arms under test that share no named treatment and have no placebo or control arm
+    (NCT02595840 afatinib against pemetrexed): futility there means no difference found, not that both failed.
+    Background: every treatment named is also given in a control arm, and the control arm is not a placebo-then-drug
+    design (NCT00423189 names ranibizumab, given in both arms; photodynamic therapy was tested)."""
+    arms = _arms(ps)
+    if not arms:
+        return None
+    names = {i["name"] for i in active}
+    controls = [a for a in arms.values() if _arm_is_control(a)]
+    design = _get(ps, "designModule", "designInfo") or {}
+    aim = ps.get("armsInterventionsModule") or {}
+    # background (only when there are arms under test; with none, the registry filed every arm as a comparator)
+    if picked_by == "arms" and controls and all(any(_arm_is_control(a) for a in _arms_of(i, arms)) for i in active):
+        crossover = re.compile(r"(?i)\b(then|followed by|switch\w*|cross\w*|open[- ]label|extension|OLE|delayed[- ]start|after week|re-?randomi[sz]ed|roll-?over)\b")
+        explained = []
+        for i in active:
+            ctl = [a for a in _arms_of(i, arms) if _arm_is_control(a)]
+            explained.append(all(
+                crossover.search((a.get("label") or "") + " " + (a.get("description") or ""))
+                or any(PLACEBO.search(n) for n in (a.get("interventionNames") or []))
+                for a in ctl))
+        if not all(explained):
+            return HOLD_BACKGROUND, "; ".join(sorted(names))[:200]
+    # head to head
+    # an arm filed as an active comparator is one of the treatments compared; a placebo arm or an arm labelled as
+    # standard care is a control
+    true_controls = [a for a in arms.values() if _arm_is_placebo(a) or _label_control(a)]
+    if design.get("allocation") == "RANDOMIZED" and not true_controls and not any(
+            PLACEBO.search(i.get("name") or "") for i in (aim.get("interventions") or [])):
+        per_arm = _test_arm_sets(ps, active, picked_by)
+        if len(per_arm) >= 2 and len({frozenset(x) for x in per_arm}) >= 2 and not set.intersection(*per_arm):
+            if len({_norm_treatment(n) for n in names}) >= 2:  # dose arms of one drug are not head to head
+                return HOLD_HEAD_TO_HEAD, " / ".join(" + ".join(sorted(x)) for x in per_arm)[:200]
+    return None
+
+
+def _part_of_trial(ps: dict, active: list[dict], why: str) -> str | None:
+    """Mapper 0.7: the words naming one arm, cohort, part or dose, when several arms under test hold different
+    treatments; None when the stop reason speaks of the whole trial."""
+    arms = _arms(ps)
+    test_arms = [a for a in arms.values() if not _arm_is_control(a)]
+    given = _get(ps, "armsInterventionsModule", "interventions") or []
+    sets = {frozenset(i.get("name") for i in given if a.get("label") in (i.get("armGroupLabels") or []))
+            or frozenset(a.get("interventionNames") or []) for a in test_arms}
+    if len(test_arms) < 2 or len(sets) < 2:
+        return None
+    if WHOLE_TRIAL.search(why):
+        return None
+    m = PART_OF_TRIAL.search(why)
+    if m and len({_norm_treatment(n) for x in sets for n in x}) < 2:
+        # dose cohorts of one drug: the failure is the drug's, unless the stop names one dose ("VIR-2482 1200 mg", NCT05567783)
+        return m.group(0) if re.search(r"\d\s?(mg|mcg|µg|g|mg/kg|mg/m2)\b", m.group(0)) else None
+    return m.group(0) if m else None
+
+
+def _outside_named(ps: dict, why: str) -> str | None:
+    """Mapper 0.7 (Day 7 review): the stop reason names another study, or an extension trial's stop rests on its
+    parent study. A name in the stop text is this trial's own when it is its acronym, a sponsor or secondary ID,
+    a drug it gives, or in its title or summary other than as a study it follows on from."""
+    idm = _get(ps, "identificationModule") or {}
+    own_ids = " ".join([idm.get("acronym") or "", (idm.get("orgStudyIdInfo") or {}).get("id") or ""]
+                       + [x.get("id") or "" for x in (idm.get("secondaryIdInfos") or [])]).upper()
+    own_tokens = set(re.split(r"[\s,;/()]+", own_ids))
+    title = " ".join(filter(None, [idm.get("briefTitle"), idm.get("officialTitle")]))
+    summary = " ".join(filter(None, [_get(ps, "descriptionModule", "briefSummary"), _get(ps, "descriptionModule", "detailedDescription")]))
+    drugs = " ".join((i.get("name") or "") + " " + " ".join(i.get("otherNames") or [])
+                     for i in (_get(ps, "armsInterventionsModule", "interventions") or [])).upper()
+    conds = " ".join(_get(ps, "conditionsModule", "conditions") or []).upper()
+    if EXTENSION_TITLE.search(" ".join(filter(None, [idm.get("briefTitle"), idm.get("officialTitle")]))):
+        m = PARENT_PHRASE.search(why)
+        if m:
+            return m.group(0)
+    for m in STUDY_TOKEN.finditer(why):
+        tok = m.group(0)
+        up = tok.upper()
+        if up in NOT_A_STUDY_NAME or up.replace("-", "") in NOT_A_STUDY_NAME or up in own_tokens:
+            continue
+        if re.search(r"(?<![\w-])" + re.escape(up) + r"(?![\w-])", drugs) or up.replace("-", "") in drugs.replace("-", "") \
+                or re.search(r"(?<![\w-])" + re.escape(up) + r"(?![\w-])", conds):
+            continue
+        before, after = why[:m.start()], why[m.end():]
+        if not (STUDY_CONTEXT_AFTER.search(after) or STUDY_CONTEXT_BEFORE.search(before)):
+            continue
+        name = r"(?<![\w-])" + re.escape(tok).replace("\\-", "[- ]?") + r"(?![\w-])"  # "AIM HIGH" in a title is AIM-HIGH
+        in_title = re.search(name, title, re.I)
+        in_summary = re.search(name, summary, re.I)
+        parent = re.search(TITLE_PARENT + name, title + " " + summary, re.I)
+        if (in_title or in_summary) and not parent:
+            continue
+        return tok
+    return None
 
 
 def _conditions(ps: dict) -> tuple[list[str], list[str]]:
@@ -326,6 +624,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         return None, "not an interventional study"
     interventions = _get(ps, "armsInterventionsModule", "interventions") or []
     active, picked_by = treatments(ps)
+    active = _drop_shared(ps, active, picked_by)
     if not active:
         return None, "no active intervention named"
     conditions, not_conditions = _conditions(ps)
@@ -342,6 +641,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         return None, "stop reason says nothing about why (invalid or no context)"
     counts = nrr.counts_from_stop_reasons(cats)
     enrol = _get(ps, "designModule", "enrollmentInfo") or {}
+    # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading.
+    stop_by, read_as, rules_note = labelled_by, None, None
 
     # ----- mapper 0.3: two independent readers before anything counts against its claim -----
     said = signals.success_statement(why)
@@ -352,9 +653,27 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             return None, Reason(HOLD_WITHDRAWN)
         if enrol.get("type") == "ACTUAL" and enrol.get("count") == 0:  # fix 5 (full run)
             return None, Reason(HOLD_NOBODY)
-        outside = signals.outside_evidence(why)
-        if outside:  # fix 4 (full run), until the Day 7 review decides
-            return None, Reason(HOLD_OUTSIDE, outside)
+        outside = signals.outside_evidence(why) or _outside_named(ps, why)
+        running = None if outside else signals.running_futility(why)
+        if outside:
+            # Day 7 (format answer 4): evidence from outside a trial never counts against its claim. The trial is
+            # recorded as stopped for another study, which is unclear: it bears on the claim but did not test it here.
+            rules_note = (f"DeepFind's rules read the stop reason as resting on evidence from outside this trial "
+                          f"(\"{outside}\"); {'a model' if labelled_by.startswith('model:') else 'the first reading'} had classed it as "
+                          f"{' and '.join(cats)}.")
+            cats, stop_by, read_as = ["Another Study"], RULES, "evidence from outside this trial"
+            counts = nrr.counts_from_stop_reasons(cats)
+        elif running:
+            # NCT04892680 "operational futility", NCT02547142 "futility with regards to recruitment": not the treatment.
+            recruiting = re.search(r"(?i)recruit|enrol|accrual", running)
+            rules_note = (f"DeepFind's rules read the futility as being about {'recruiting' if recruiting else 'running'} the trial, "
+                          f"not the treatment (\"{running}\"); {'a model' if labelled_by.startswith('model:') else 'the first reading'} had classed it as "
+                          f"{' and '.join(cats)}.")
+            cats = ["Insufficient Enrolment"] if recruiting else ["Logistics or Resources"]
+            stop_by = RULES
+            read_as = "futility in recruiting the trial, not the treatment" if recruiting else "futility in running the trial, not the treatment"
+            counts = nrr.counts_from_stop_reasons(cats)
+    if counts == "yes":
         in_control = signals.control_arm(why) or _named_control_group(ps, why)
         if in_control:  # fix 2 (full run): NCT04402580 "high rate of relapse in the active comparator arm"
             return None, Reason(HOLD_CONTROL_ARM, in_control)
@@ -363,15 +682,31 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         if denied and YES_CATEGORIES & set(cats) == {"Safety and Side Effects"}:
             # NCT00577356 "Safety reasons, though no safety issues arose."; NCT06162351 "No signal of significant toxicity"
             return None, Reason(HOLD_HARM_DENIED, denied)
+        doubted = signals.harm_doubted(why)
+        if doubted and YES_CATEGORIES & set(cats) == {"Safety and Side Effects"}:
+            # mapper 0.7: NCT05631431 "a safety issue that was later found to be negligible"
+            return None, Reason(HOLD_HARM_DOUBTED, doubted)
+        cannot = signals.no_assessment(why)
+        if cannot:  # mapper 0.7: NCT06659289 "would not allow for a meaningful assessment of the treatment effect"
+            return None, Reason(HOLD_NO_ASSESSMENT, cannot)
         few = signals.too_few(why, failure)
         if few:
             return None, Reason(HOLD_TOO_FEW, few)
+        unclear_futility = signals.futility_unclear(why)
+        if unclear_futility:  # mapper 0.7: NCT01275976 "Futility and limited feasibility"
+            return None, Reason(HOLD_FUTILITY_UNCLEAR, unclear_futility)
         if labelled_by.startswith("model:"):  # fix 3 (full run)
             score = _yes_score(cats, scores)
             if score is None or score < YES_MIN_SCORE:
                 return None, Reason(HOLD_LOW_SCORE, f"score {score:.2f}" if score is not None else "no score kept")
         if not failure:  # fix 2 (full run)
             return None, Reason(HOLD_NO_FAILURE)
+        part = _part_of_trial(ps, active, why)
+        if part:  # mapper 0.7: NCT03838848 "Cohort D and E were considered to have no significant clinical benefit"
+            return None, Reason(HOLD_PART, part)
+    problem = _design_problem(ps, active, picked_by)
+    if problem:  # mapper 0.7: whatever the stop reason, a claim that misstates what was tested is not published
+        return None, Reason(*problem)
 
     # ----- what was tested and on what -----
     names = []
@@ -387,11 +722,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             shown_conds.append(_shown_condition(c))
     cond_text = _listing(shown_conds, 2, 120, "conditions")
     intv_text = _listing(names, 2, 100, "interventions")
-    if primaries:
-        # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
-        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing([x.rstrip('.:;, ') for x in primaries], 1, 200, 'primary outcomes').rstrip('.:;, ')}."
-    else:
-        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome."
+    claim = _claim(cond_text, intv_text, primaries, cats, counts)
 
     tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions + not_conditions)}
     if enrol.get("type") == "ACTUAL" and isinstance(enrol.get("count"), int):
@@ -423,7 +754,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     has_results = bool(study.get("hasResults"))
     outcome = {"description": (
         f"Overall status in the registry: {status}. Reason given in the registry: \"{why}\". "
-        f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}.")}
+        f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}."
+        + (f" {rules_note}" if rules_note else ""))}
 
     # ----- who stands behind it -----
     # Fix 2: sponsors tag background papers as RESULT, so a linked paper does not raise the tier.
@@ -437,14 +769,18 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     status_phrase = TAKEN_STATUSES[status]
     # Fix 6 (full run): an empty reason beside a real one adds nothing to the sentence (it stays in stop_reasons).
     said_cats = [c for c in cats if c not in EMPTY_REASONS] or cats
-    reason_variants = [" and ".join(REASON_PHRASE[c] for c in said_cats)]
-    if len(said_cats) > 1:  # the full list stays in stop_reasons
+    reason_variants = [read_as] if read_as else [" and ".join(REASON_PHRASE[c] for c in said_cats)]
+    if len(said_cats) > 1 and not read_as:  # the full list stays in stop_reasons
         reason_variants.append(f"{REASON_PHRASE[said_cats[0]]} and {len(said_cats) - 1} other "
                                f"reason{'s' if len(said_cats) > 2 else ''}")
     # name_entry: the registry's own number in the sentence, for trials whose sentence would otherwise be another's
     # (mapper 0.5: 124 records in the 0.3 run shared their sentence, e.g. two taranabant trials of 1,000 stopped for futility).
-    how_sure = (f"registry entry {nct}" if name_entry else "registry entry") + "; stop reason classed by " + \
-        ("a model" if labelled_by.startswith("model:") else "a person")
+    how_sure = f"registry entry {nct}" if name_entry else "registry entry"
+    # Mapper 0.7 (Day 7 review): the sentence says whose reading the reason is, in the sentence itself. A model misread
+    # 3 of 25 sampled "does not count" reasons (NCT00550849 "Enrollment discontinued after second cohort completed"
+    # read as too few participants enrolling), and the sentence had stated its reading as fact.
+    reader = ("what a model reads as " if stop_by.startswith("model:") else
+              "what DeepFind's rules read as " if stop_by.startswith("rules:") else "")
     enrolled = f" ({tested_on['sample_size']:,} enrolled)" if status == "TERMINATED" and "sample_size" in tested_on else ""
     summary = None
     steps = [(r, k, lim, e, ph, more) for r in reason_variants
@@ -456,7 +792,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
         s = (f"{article} {lead} of {_listing(names, keep, limit, 'interventions', more)} in "
              f"{_listing(shown_conds, keep, limit, 'conditions', more)}{enrolled if with_enrolled else ''} was "
-             f"{status_phrase} for {reasons_text}{COUNTS_TAIL[counts]} ({how_sure}).")
+             f"{status_phrase} for {reader}{reasons_text}{COUNTS_TAIL[counts]} ({how_sure}).")
         if len(s) <= SUMMARY_MAX:
             summary = s
             break
@@ -506,7 +842,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         "outcome": outcome,
         "failure_type": "stopped_early",
         "stop_reasons": cats,
-        "stop_reasons_by": labelled_by,
+        "stop_reasons_by": stop_by,
         "counts_against_claim": counts,
         "transferability": {"scope": "unknown", "does_not_apply_when": None},
         "confidence_tier": tier,
@@ -522,8 +858,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             "retrieved": retrieved,
             "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind "
                         f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}); "
-                        f"stop-reason categories assigned by {labelled_by} from the "
-                        f"registry's stop-reason text, which is kept in original_labels.whyStopped as the registry displays it "
+                        + (f"stop-reason categories assigned by DeepFind's fixed rules ({RULES}) from the "
+                           f"registry's stop-reason text, in place of those {labelled_by} had assigned (see the outcome); that text "
+                           if stop_by == RULES else
+                           f"stop-reason categories assigned by {labelled_by} from the registry's stop-reason text, which ")
+                        + f"is kept in original_labels.whyStopped as the registry displays it "
                         f"(its markdown and HTML escapes removed)"
                         + (f"; left out of the claim as not conditions: {'; '.join(not_conditions)}" if not_conditions else "")
                         + "."),

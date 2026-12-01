@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from .mapper import FLORA_NAME, MAPPER, field_lookup, fred_keys, map_flora_row, map_fred, telling_apart
+from .mapper import FLORA_NAME, MAPPER, field_lookup, fred_keys, map_flora_row, map_fred, report_kinds, telling_apart
 from ctgov.nrr_import import nrr
 
 csv.field_size_limit(sys.maxsize)
@@ -51,9 +51,10 @@ def main(argv=None) -> int:
     oa_path = src / "openalex.json"
     openalex = json.loads(oa_path.read_text()) if oa_path.exists() else None
     fields = field_lookup(rows, openalex)
+    kinds = report_kinds(openalex)         # mapper 0.4: what kind of work each report is, for the tier
 
     records, left, reasons, ids = [], [], collections.Counter(), set()
-    fred_records, fred_left = map_fred(rows, retrieved=retrieved, added=added, release=release, fields=fields)
+    fred_records, fred_left = map_fred(rows, retrieved=retrieved, added=added, release=release, fields=fields, kinds=kinds)
     for row, why in fred_left:
         reasons[why] += 1
         left.append({"effect_uid": row.get("effect_uid"), "reported_success": row.get("reported_success"), "reason": why})
@@ -76,7 +77,8 @@ def main(argv=None) -> int:
         for row in rows:
             pairs |= fred_keys(row)
         for row in frows:
-            rec, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs, fields=fields)
+            rec, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs, fields=fields,
+                                     kinds=kinds)
             if rec is None:
                 reasons["FLoRA: " + why] += 1
                 left.append({"flora_id": row.get("id"), "type": row.get("type"), "reason": why})
@@ -110,7 +112,7 @@ def main(argv=None) -> int:
                 notes = ["DOI " + (row.get("doi_r") or row.get("url_r") or row.get("id")) for row in rws]
             for r, row, nt in zip(fl, rws, notes):
                 new, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs,
-                                         fields=fields, note=nt)
+                                         fields=fields, note=nt, kinds=kinds)
                 if new is None:
                     raise SystemExit(f"{row.get('id')} could not be told apart: {why}")
                 records[records.index(by_id[r["id"]])] = new
@@ -135,6 +137,10 @@ def main(argv=None) -> int:
         "by_counts": dict(c(r["counts_against_claim"] for r in records)),
         "by_failure_type": dict(c(r["failure_type"] for r in records)),
         "by_tier": dict(c(r["confidence_tier"] for r in records)),
+        "by_degree": dict(c(r.get("failure_degree", "none") for r in records)),
+        "attempts_fred": len({(r["links"].get("tested_work"), r["links"].get("report")) for r in records
+                              if r["source"]["name"].startswith("FORRT Replication")}),
+        "report_types_known": len(kinds),
         "by_field": dict(c(r.get("field", "none") for r in records).most_common(12)),
         "with_effect": sum("effect" in r["outcome"] for r in records),
         "with_quote": sum("In their words" in r["outcome"]["description"] for r in records),
@@ -155,7 +161,10 @@ def main(argv=None) -> int:
           "- field from: " + ", ".join(f"{k} {v:,}" for k, v in report["field_from"].items()) + f" (OpenAlex: {report['openalex']})"]
     md += [f"  - from {k}: {v:,}" for k, v in report["by_source"].items()]
     md += [f"  - {k}: {v:,}" for k, v in report["by_outcome"].items()]
-    md += [f"- tiers: " + ", ".join(f"{k} {v:,}" for k, v in report["by_tier"].items()), "- left out:"]
+    md += [f"- tiers: " + ", ".join(f"{k} {v:,}" for k, v in report["by_tier"].items()),
+           f"- failure degree: " + ", ".join(f"{k} {v:,}" for k, v in report["by_degree"].items()),
+           f"- FReD replication attempts (original and report pairs) in the records: {report['attempts_fred']:,}",
+           f"- reports whose kind OpenAlex gives: {report['report_types_known']:,}", "- left out:"]
     md += [f"  - {k}: {v:,}" for k, v in reasons.most_common()]
     (out / "report.md").write_text("\n".join(md) + "\n")
     print("\n".join(md))

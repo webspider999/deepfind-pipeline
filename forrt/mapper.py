@@ -27,7 +27,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.3"
+MAPPER = "FORRT mapper 0.4"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None
@@ -54,6 +54,84 @@ QUOTE_FROM_REPORT = re.compile(r"^(abstract|discussion|general discussion|result
 NOT_THE_AUTHORS = re.compile(r"cod(ing|er|ed)|data ?file|dataset|github|column|subjective replication success|"
                              r"\bI am\b|rating\s*[\d.]+$", re.I)
 B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+# ----- mapper 0.4 (Day 7 review of 100 mapped records and of all 2,222 FORRT records, 1 Dec 2026) -----
+# A manipulation check tests whether the replication's set-up took, not the finding (fe02429, fe02244, fe02245, fe00806).
+MANIPULATION_CHECK = re.compile(r"\bmanipulation checks?\b", re.I)
+# A description that is only a project code says nothing a claim could be built from (fe05484 "SCORE component 944y;
+# individual completed report; direct").
+CODE_ONLY = re.compile(r"^\s*SCORE component\b", re.I)
+# One site of a multi-site replication ("… - In House (IH) - Lab 10", Many Labs 4): part of one attempt, never a record
+# of its own beside the pooled result.
+SITE_SUFFIX = re.compile(r"\s*[-–—,;(]\s*(lab|site|location|team|university|sample)\s*#?\s*[\w.]+\)?\s*$", re.I)
+# A bracket at the end of a description that names one effect of the finding ("… (interaction with fairness)").
+TRAILING_BRACKET = re.compile(r"\s*\((?:[^()]|\([^()]*\))*\)\s*$")
+# A claim that is itself a finding of no effect ("There was no effect of valence on reading times"): "this finding did not
+# hold" would read as a double negative; the sentence says it was a finding of no effect.
+NULL_CLAIM = re.compile(
+    r"^(the original finding \w+ \"?)?(there (was|were|is|are) no\b|no (significant |reliable |clear )?(difference|effect|interaction|relationship|association|correlation)s?\b)"
+    r"|\b(did|does|do) not (have a (significant|reliable)|significantly|independently|influence|affect|differ|predict|achie\w+ (a )?significant)"
+    r"|\b(resulted in|showed|creates?|created|produced?) (a |an )?(non-?significant|no)\b|\bnot (significantly|independently) (\w+ )?(affect|influence|differ|predict)", re.I)
+# The authors' own words say the replication's effect went the other way (FLoRA VAL-000385: "biases were consistently in
+# the opposite direction"): failure_degree "contradicted", judged by the source (format answer 1).
+OPPOSITE = re.compile(r"\b(in the )?opposite direction\b|\breversed? (direction|effect|pattern|sign)\b|\bthe reverse (effect|pattern)\b", re.I)
+# ... unless the same words say the result was a null one ("a nonsignificant effect in the opposite direction", fe01067;
+# "slightly in the opposite direction and not distinguishable from zero", fe00100; an interval that spans zero, fe05356):
+# that is no effect, not a contradiction.
+NULL_SIGNAL = re.compile(
+    r"\bnon-?significant\b|\bnot (statistically )?significant\b|\bnot distinguishable from zero\b|\bindistinguishable from zero\b"
+    r"|\b(close|near) to zero\b|\bno (systematic |significant |main |reliable |clear )?effects?\b"
+    r"|\bCI\s*=?\s*\[\s*[−-]\s*\d[\d.]*\s*,\s*\d", re.I)
+
+
+def says_opposite(quote: str | None) -> bool:
+    """The authors' words say the effect went the other way, and do not say the result was a null one."""
+    q = quote or ""
+    return bool(OPPOSITE.search(q)) and not NULL_SIGNAL.search(q)
+# "This study predicts that X", "H6: X": the original's hypothesis; "this study" would read as the replication.
+HYPOTHESIS_LEAD = re.compile(r"^(this (study|paper|experiment) (predicts|predicted|hypothesi[sz]es|hypothesi[sz]ed|proposes|proposed|tests|tested) (that )?"
+                             r"|(we|the authors) (predict|predicted|hypothesi[sz]e|hypothesi[sz]ed|expect|expected) (that )?|it (is|was) (predicted|hypothesi[sz]ed|expected) that "
+                             r"|h\d+[a-z]?\s*[:.)]\s*)", re.I)
+# What a report is, from its reference (mapper 0.4): these are not peer-reviewed papers, whatever their DOI.
+NOT_PEER_REVIEWED_REF = re.compile(
+    r"\[[^\]]*\b(university|college|institute|thesis|dissertation)\b[^\]]*\]|\bunpublished\b|\bthesis\b|\bdissertation\b"
+    r"|\bworking paper\b|\bdiscussion paper\b|\bundergraduate\b|\bmcnair\b|\bpreprint\b|\btechnical report\b"
+    r"|\bconference (abstract|poster|presentation)\b|\bposter\b", re.I)
+# OpenAlex's own word for a peer-reviewed paper, and the venues they appear in.
+PEER_REVIEWED_TYPES = {"article", "review", "letter"}
+PEER_REVIEWED_VENUES = {"journal", "conference"}
+
+
+def report_kinds(openalex: dict | None) -> dict:
+    """OpenAlex's type for every work it returned, by OpenAlex ID and by DOI: {key: (type, venue type, venue name)}."""
+    out = {}
+    for w in (openalex or {}).get("works", {}).values():
+        if not w.get("type"):
+            continue
+        v = (w.get("type"), w.get("source_type"), w.get("source_name"))
+        if w.get("id"):
+            out[("openalex", w["id"])] = v
+        if w.get("doi"):
+            out[("doi", w["doi"].lower())] = v
+    return out
+
+
+def peer_reviewed(doi: str | None, oa_id: str | None, ref: str | None, kinds: dict | None) -> tuple[bool, str]:
+    """(whether the report is a peer-reviewed paper, how DeepFind told). Format answer 3: `published` only for a journal
+    article or peer-reviewed conference proceedings; a thesis, preprint, working paper, report or unpublished manuscript
+    is `registry` whatever its DOI."""
+    if ref and NOT_PEER_REVIEWED_REF.search(ref):
+        return False, "the report's reference names it a thesis, working paper, poster or unpublished work"
+    if doi and doi.lower().startswith(PREPRINT_DOI):
+        return False, "the report's DOI is a preprint server's"
+    k = None
+    if kinds:
+        k = kinds.get(("openalex", oa_id or "")) or kinds.get(("doi", (doi or "").lower()))
+    if k:
+        typ, venue, _ = k
+        ok = typ in PEER_REVIEWED_TYPES and (venue in PEER_REVIEWED_VENUES or venue is None)
+        return ok, f"OpenAlex gives the report as {typ or 'unknown'}" + (f" in a {venue}" if venue else "")
+    return bool(doi), "the report has a DOI that is not a preprint's (OpenAlex gave no type)" if doi else "the report has no DOI"
 
 
 def text(v) -> str | None:
@@ -125,12 +203,19 @@ def authors(js, year) -> str | None:
     return f"{name} {year}" if year else name
 
 
-def published(row) -> bool:
+def published(row, kinds: dict | None = None) -> bool:
+    """FReD: the venue it names is a journal (not a repository, preprint server or thesis), and, mapper 0.4, OpenAlex
+    does not give the report as a preprint, thesis, report or the like."""
     doi = (first_doi(row.get("doi_r")) or "").lower()
     journal = text(row.get("journal_r"))
-    if not journal or doi.startswith(PREPRINT_DOI):
+    if not journal or doi.startswith(PREPRINT_DOI) or NOT_A_JOURNAL.search(journal):
         return False
-    return not NOT_A_JOURNAL.search(journal)
+    if NOT_PEER_REVIEWED_REF.search(text(row.get("ref_r")) or ""):
+        return False
+    k = (kinds or {}).get(("doi", doi)) if doi else None
+    if k and (k[0] not in PEER_REVIEWED_TYPES or (k[1] and k[1] not in PEER_REVIEWED_VENUES)):
+        return False
+    return True
 
 
 def effect(value, kind) -> dict | None:
@@ -177,15 +262,23 @@ FINITE = re.compile(r"(?<!that )(?<!which )(?<!who )\b(is|are|was|were|depends|d
 def claim_of(desc: str, title_o: str | None) -> tuple[str, str]:
     """(claim, where it came from)."""
     d = balanced(desc.strip().rstrip("."))
+    lead = HYPOTHESIS_LEAD.match(d)
+    if lead and len(d) > lead.end() + 10:       # mapper 0.4: "This study predicts that X" -> X (the original's hypothesis)
+        d = d[lead.end():].strip()
     statement = len(d.split()) >= 3 and bool(PREDICATE.search(d))
+    if re.match(r"(?i)this (study|paper|experiment|research) (explored|examined|investigated|looked at|studied|assessed|addressed)\b", d):
+        statement = False                         # mapper 0.4: what a paper did is not a claim (fe05136)
     if NOMINAL.match(d):
         statement = bool(FINITE.search(re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", d)))
     if statement:
-        return d[0].upper() + d[1:] + ".", "FReD's description of the effect"
-    c = f"The original finding holds: {d}"      # FReD's words as they are, capitals included
+        return d[0].upper() + d[1:] + ".", "FReD's description of the effect" + (
+            f" without its opening \"{lead.group(0).strip()}\"" if lead and len(desc.strip()) > lead.end() + 10 else "")
+    # Mapper 0.4 (Day 7 review): "The original finding holds: Stroop Task" read as if the label were the finding. The
+    # claim now says it is FReD's label for the finding, in quotation marks, with the original paper's title when short.
+    c = f"The original finding FReD labels \"{d}\" holds"      # FReD's words as they are, capitals included
     if len(d.split()) < SHORT_NAME and title_o:
-        return c + f" (in the original paper \"{title_o.strip().rstrip('.')}\").", "FReD's name for the effect and the original paper's title"
-    return c + ".", "FReD's name for the effect"
+        return c + f" (original paper: \"{title_o.strip().rstrip('.')}\").", "FReD's label for the effect and the original paper's title"
+    return c + ".", "FReD's label for the effect"
 
 
 # Some of FReD's descriptions describe the replication, not the original finding: "The replication tested whether money
@@ -329,13 +422,14 @@ def span(ns: list[int]) -> str:
 
 
 def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=None, study=None, study_o=None,
-               middle=False, note=None) -> str | None:
+               middle=False, note=None, null=False) -> str | None:
     """One sentence: what was tested, on what, what happened, how sure. FReD's descriptions are sometimes a
     clause ("x leads to y") and sometimes a name ("the anchoring effect"), so the sentence works for both.
     n is one number, or a list when the effects of one finding in one study were tested on different numbers.
     When the whole description will not fit, its start is kept with an ellipsis: a sentence that names the effect
     tells records apart, which a list of keywords did not (84 FReD records shared a sentence in mapper 0.1)."""
     held = "held only in part (a mixed result)" if mixed else "did not hold"
+    finding = "this finding of no effect" if null else "this finding"    # mapper 0.4: no double negative
     notes = ([study_phrase(study, "its")] if study else []) + ([study_phrase(study_o, "the original's")] if study_o else []) \
         + ([note] if note else [])
     if of_all and of_all > effects:
@@ -353,28 +447,26 @@ def summary_of(desc, orig, rep, n, mixed, is_pub, tags, *, effects=1, of_all=Non
     else:
         nn = f"{n:,} in the critical test; " if n else ""
     topic = ", ".join(t for t in tags[:3] if t != "replication")
-    tail_full = f": this finding {held} in a replication{by}{st}, as the replication's authors report ({nn}{how})."
-    tail_short = f": this finding {held} in a replication{by}{st}, as the replication's authors report ({how})."
+    tail_full = f": {finding} {held} in a replication{by}{st}, as the replication's authors report ({nn}{how})."
+    tail_short = f": {finding} {held} in a replication{by}{st}, as the replication's authors report ({how})."
     tries = [f"{d}{of}{tail_full}", f"{d}{of}{tail_short}"]
     if middle:                                           # asked for when records must be told apart: keep the start and the end
         for tail in (of + tail_full, of + tail_short):
             c = cut_middle(d, SUMMARY_MAX - len(tail))
             if c:
                 tries.append(c + tail)
-    # Who did the original and the replication tells attempts apart, so a description cut by a fifth at most keeps them;
-    # past that the whole description comes first, then any cut that still names the effect.
-    for tail in (of + tail_full, of + tail_short):
-        c = cut(d, SUMMARY_MAX - len(tail))
-        if c and len(c) >= 0.8 * len(d):
-            tries.append(c + tail)
-    tries.append(f"{d}: this finding {held} in a replication{st}, as the replication's authors report ({how}).")
+    # Who did the original and the replication tells attempts apart and says whose finding it is, so it is kept: a cut
+    # description that still names the effect comes before the whole description without them (mapper 0.4: 38 sentences
+    # in the 0.3 run had dropped the authors for a long description, e.g. fe01188).
     for tail in (of + tail_full, of + tail_short):
         c = cut(d, SUMMARY_MAX - len(tail))
         if c:
             tries.append(c + tail)
+    tries.append(f"{d}: {finding} {held} in a replication{st}, as the replication's authors report ({how}).")
     if topic:
-        tries += [f"A finding on {topic}{of} {held} in a replication{by}{st}, as the replication's authors report ({nn}{how}).",
-                  f"A finding on {topic} {held} in a replication{st}, as the replication's authors report ({how})."]
+        a_finding = "A finding of no effect" if null else "A finding"
+        tries += [f"{a_finding} on {topic}{of} {held} in a replication{by}{st}, as the replication's authors report ({nn}{how}).",
+                  f"{a_finding} on {topic} {held} in a replication{st}, as the replication's authors report ({how})."]
     for s in tries:
         if len(s) <= SUMMARY_MAX:
             return s
@@ -399,10 +491,39 @@ def telling_apart(descs: list[str]) -> list[str]:
     return out
 
 
+def base_description(d: str) -> str:
+    """Mapper 0.4: the finding a description names, without a site of a multi-site replication ("… - Lab 10") or a bracket
+    at its end that names one effect of it ("… (interaction with fairness)")."""
+    b = SITE_SUFFIX.sub("", (d or "").strip(' "“”').rstrip(". "))
+    nb = TRAILING_BRACKET.sub("", b).rstrip(". ")
+    return nb if len(nb.split()) >= 3 else b
+
+
 def group_key(row) -> tuple:
-    """One finding, tested in one study of one replication report: FReD's rows for its several effects are one attempt."""
-    desc = (text(row.get("description")) or "").strip(' "“”').rstrip(". ").lower()
+    """One finding, tested in one study of one replication report: FReD's rows for its several effects are one attempt.
+    Mapper 0.4 (Day 7 review): rows that differ only by the effect named in a closing bracket, or by the site of a
+    multi-site replication, are one attempt too (O'Donnell et al. 2021 had made 22 records of one replication of Lee et
+    al. 2018; 938 FReD records came from 429 replication attempts)."""
+    desc = base_description(text(row.get("description")) or "").lower()
     return tuple(text(row.get(k)) or "" for k in ("entry_id", "ref_r", "doi_r", "study_r", "ref_o", "doi_o", "study_o")) + (desc,)
+
+
+HELD_CONTRADICTED = ("held for a person: FReD codes it failed, yet FReD's own figures give the replication's effect as large "
+                     "as the original's or larger, significant and in the same direction")
+
+
+def contradicted_failed(row) -> bool:
+    """Mapper 0.4 (Day 7 review): a 'failed' code that FReD's own figures contradict (fe04410: b -1.36 against -0.45,
+    p .0002, "We failed to replicate"). A person reads the report before such a row counts against its claim."""
+    if (text(row.get("reported_success")) or "").lower() != "failed":
+        return False
+    e_r, e_o = effect(row.get("es_value_r"), row.get("es_type_r")), effect(row.get("es_value_o"), row.get("es_type_o"))
+    p = number(row.get("pval_value_r"))
+    if not e_r or not e_o or e_r["measure"] != e_o["measure"] or p is None:
+        return False
+    if not (text(row.get("pval_type_r")) or "").lower().startswith("e") or p >= 0.05:
+        return False
+    return e_r["value"] * e_o["value"] > 0 and abs(e_r["value"]) >= abs(e_o["value"])
 
 
 def effects_text(rows) -> str | None:
@@ -421,7 +542,8 @@ def effects_text(rows) -> str | None:
     return "; ".join(parts)
 
 
-def map_row(row: dict, *, retrieved: str, added: str, release: dict, fields: dict | None = None) -> tuple[dict | None, str | None]:
+def map_row(row: dict, *, retrieved: str, added: str, release: dict, fields: dict | None = None,
+            kinds: dict | None = None) -> tuple[dict | None, str | None]:
     """Return (record, None) or (None, reason it was left out) for one FReD row on its own."""
     uid = text(row.get("effect_uid"))
     if not uid:
@@ -429,12 +551,13 @@ def map_row(row: dict, *, retrieved: str, added: str, release: dict, fields: dic
     outcome = (text(row.get("reported_success")) or "").lower()
     if outcome not in TAKEN:
         return None, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")
-    return map_group([row], [], retrieved=retrieved, added=added, release=release, fields=fields)
+    return map_group([row], [], retrieved=retrieved, added=added, release=release, fields=fields, kinds=kinds)
 
 
 def map_group(rows: list, others: list, *, retrieved: str, added: str, release: dict, fields: dict | None = None,
               study_named: bool = False, study_o_named: bool = False, summary_desc: str | None = None,
-              middle: bool = False, note: str | None = None) -> tuple[dict | None, str | None]:
+              middle: bool = False, note: str | None = None, kinds: dict | None = None,
+              sites: list | None = None) -> tuple[dict | None, str | None]:
     """One record for one finding in one study of one replication report. ROWS are FReD's rows the replication's
     authors call failed (or all mixed) for it, OTHERS the rows for the same finding in the same study that they code
     otherwise (successful, say): those are said on the record, never hidden. STUDY_NAMED puts the study's number in the
@@ -450,6 +573,9 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     outcome = (text(row.get("reported_success")) or "").lower()
     desc = text(row.get("description"))
     desc = unquote(desc).lstrip(".… ") if desc else desc        # an excerpt's leading dots are not words
+    named_effects = len({(text(r.get("description")) or "").strip(' "“”').rstrip(". ").lower() for r in rows}) > 1
+    if desc and named_effects:
+        desc = base_description(desc)                            # mapper 0.4: the finding, not the first effect's name
     if not desc:
         return None, "FReD gives no description of the effect, so the claim would have to be guessed"
     ns = [whole(r.get("n_r")) for r in rows]
@@ -458,7 +584,7 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     if not year_r:
         return None, "no year for the replication"
     mixed = outcome == "mixed"
-    is_pub = published(row)
+    is_pub = published(row, kinds)
     orig = authors(row.get("author_o"), year_o)
     rep = authors(row.get("author_r"), year_r)
     tags = tags_of(row)
@@ -476,9 +602,11 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
         claim_from = "the part of FReD's description that names what was tested (the description is of the replication; the outcome quotes it)"
     k, m = len(rows), len(rows) + len(others)
     study_r = text(row.get("study_r"))
+    null = (bool(NULL_CLAIM.search(claim)) and " but " not in claim.lower()      # a claim of an effect and a null is not a null
+            and not re.search(r"\bsignificantly (more|less|higher|lower|greater|better|worse|fewer|faster|slower)\b", claim, re.I))
     summary = summary_of(summary_desc or desc, orig, rep, n, mixed, is_pub, tags, effects=k, of_all=m if others else None,
                          study=study_r if study_named else None, study_o=text(row.get("study_o")) if study_o_named else None,
-                         middle=middle, note=note)
+                         middle=middle, note=note, null=null)
     if not summary:
         return None, "summary sentence would not fit 300 characters"
 
@@ -535,6 +663,15 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
             out.append(f"In their words ({qsrc}): \"{quote.strip(chr(34))}\"")
     if about_rep:
         out.append(f"FReD describes this replication: \"{about_rep.rstrip()}\"")
+    if named_effects:
+        out.append("FReD names each effect in its description; the names are kept with the effects in original_labels.")
+    if sites:
+        names = [SITE_SUFFIX.search(text(r.get("description")) or "").group(0).strip(" -–—,;()") for r in sites
+                 if SITE_SUFFIX.search(text(r.get("description")) or "")]
+        sn = [whole(r.get("n_r")) for r in sites if whole(r.get("n_r"))]
+        out.append(f"FReD also codes this replication's result at each of {len(sites)} sites"
+                   + (f" ({names[0]} to {names[-1]}" + (f"; {span(sn)} each" if sn else "") + ")" if names else "")
+                   + ": they are part of this one attempt and are not counted as attempts of their own.")
     quoted_ = any(x.startswith("In their words") for x in out)
     o = {"description": " ".join(out)}
     if k == 1:
@@ -570,6 +707,13 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
                 labels[key] = next(iter(vs))
         labels["effects"] = [{key: text(r.get(key)) for key in ("effect_uid", "n_r", "es_type_r", "es_value_r", "pval_value_r", "pval_type_r")
                               if text(r.get(key)) is not None} for r in rows]
+        if named_effects:
+            for e, r in zip(labels["effects"], rows):
+                e["description"] = text(r.get("description"))
+    if sites:
+        labels["sites"] = [{key: text(r.get(key)) for key in ("effect_uid", "description", "n_r", "es_type_r", "es_value_r",
+                                                             "pval_value_r", "reported_success") if text(r.get(key)) is not None}
+                           for r in sites]
     if others:
         labels["not_counted"] = [{"effect_uid": text(r.get("effect_uid")), "reported_success": text(r.get("reported_success"))} for r in others]
 
@@ -579,8 +723,10 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
         if hit:
             fld, fld_from = hit
     changes = (f"Rewritten into this format by the {MAPPER}: claim from {claim_from}; "
-               "summary sentence written by DeepFind; tier set by DeepFind (published when the replication appeared "
-               "in a journal, registry otherwise)"
+               "summary sentence written by DeepFind; tier set by DeepFind (published when the replication report is a "
+               "journal article or peer-reviewed proceedings, from the venue FReD names, the report's reference and OpenAlex's "
+               "type for it; registry otherwise)"
+               + (f"; FReD's {len(sites)} per-site rows for this replication are part of this record" if sites else "")
                + (f"; FReD's {k} effect rows for this finding in this study ({', '.join(uids)}) are one record, one attempt" if k > 1 else "")
                + (f"; field from {fld_from}" if fld and fld_from != "FReD's discipline" else "")
                + ("; a bracket FReD's description leaves open is closed" if balanced(desc) != desc else "")
@@ -595,6 +741,10 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     }
     if mixed:
         rec["failure_degree"], rec["failure_degree_by"] = "partial", "source"
+    elif quoted_ and says_opposite(o["description"].split("In their words", 1)[-1]):
+        # format answer 1: the kind of attempt is the failure type; the authors' own words that the effect went the other
+        # way give the degree
+        rec["failure_degree"], rec["failure_degree_by"] = "contradicted", "source"
     rec |= {
         "counts_against_claim": "yes",
         "transferability": {"scope": "unknown", "does_not_apply_when": None},
@@ -616,9 +766,47 @@ def map_group(rows: list, others: list, *, retrieved: str, added: str, release: 
     return rec, None
 
 
-def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: dict | None = None) -> tuple[list, list]:
+def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: dict | None = None,
+             kinds: dict | None = None) -> tuple[list, list]:
     """Every FReD row: (records, left out). The rows for one finding in one study of one replication report become one
-    record; a report that tested the same finding in several studies names the study in each summary."""
+    record; a report that tested the same finding in several studies names the study in each summary.
+    Mapper 0.4 (Day 7 review): manipulation checks, rows that give only a project code, and 'failed' rows FReD's own
+    figures contradict are left out with their reason; a multi-site replication's site rows are part of the record of
+    its pooled result."""
+    left = []
+    kept = []
+    for row in rows:
+        outcome = (text(row.get("reported_success")) or "").lower()
+        d = text(row.get("description")) or ""
+        if outcome in TAKEN and MANIPULATION_CHECK.search(d):
+            left.append((row, "a manipulation check: it tests whether the replication's set-up took, not the finding"))
+        elif outcome in TAKEN and CODE_ONLY.search(d):
+            left.append((row, "FReD gives only a project code for the effect, so the claim would have to be guessed"))
+        elif contradicted_failed(row):
+            left.append((row, HELD_CONTRADICTED))
+        else:
+            kept.append(row)
+    rows = kept
+    # Sites of a multi-site replication (Many Labs 4: a pooled row of 1,550 and 17 rows "- Lab 1" to "- Lab 17") are one
+    # attempt: they go with the pooled row, never into records of their own.
+    attempts = collections.defaultdict(list)
+    for row in rows:
+        attempts[group_key(row)[:-1]].append(row)
+    site_rows, sites_of = set(), {}
+    for grp in attempts.values():
+        sites = [r for r in grp if SITE_SUFFIX.search(text(r.get("description")) or "")]
+        pooled = [r for r in grp if not SITE_SUFFIX.search(text(r.get("description")) or "") and whole(r.get("n_r"))]
+        if sites and pooled:
+            big = max(pooled, key=lambda r: whole(r.get("n_r")))
+            if whole(big.get("n_r")) >= max(whole(r.get("n_r")) or 0 for r in sites):
+                sites_of[id(big)] = sites
+                site_rows |= {id(r) for r in sites}
+    pooled_ok = {id(r): (text(r.get("reported_success")) or "").lower() in TAKEN for r in rows if id(r) in sites_of}
+    for big_id, sites in sites_of.items():
+        if not pooled_ok.get(big_id):
+            for r in sites:
+                left.append((r, "a site of a multi-site replication whose pooled result FReD does not code as failed or mixed"))
+    rows = [r for r in rows if id(r) not in site_rows]
     groups, order = {}, []
     for row in rows:
         k = group_key(row)
@@ -627,7 +815,7 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
             order.append(k)
         groups[k].append(row)
     studies = collections.Counter(k[:3] + k[4:] for k in order)
-    jobs, left, pending = [], [], []                 # pending: rows not taken beside rows that were, by group
+    jobs, pending = [], []                           # pending: rows not taken beside rows that were, by group
     for k in order:
         grp = groups[k]
         taken, others = [], []
@@ -651,13 +839,15 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
             by_code.setdefault((text(row.get("reported_success")) or "").lower(), []).append(row)
         for code, rs in by_code.items():
             rest = others + [r for c, x in by_code.items() if c != code for r in x]
-            jobs.append({"rows": rs, "others": rest, "study_named": studies[k[:3] + k[4:]] > 1 and bool(k[3]), "key": k})
+            jobs.append({"rows": rs, "others": rest, "study_named": studies[k[:3] + k[4:]] > 1 and bool(k[3]), "key": k,
+                         "sites": [x for r in rs for x in sites_of.get(id(r), [])] or None})
         pending.append((k, others))
 
     def run(job):
         rec, why = map_group(job["rows"], job["others"], retrieved=retrieved, added=added, release=release, fields=fields,
                              study_named=job["study_named"], study_o_named=job.get("study_o_named", False),
-                             summary_desc=job.get("summary_desc"), middle=job.get("middle", False), note=job.get("note"))
+                             summary_desc=job.get("summary_desc"), middle=job.get("middle", False), note=job.get("note"),
+                             kinds=kinds, sites=job.get("sites"))
         job["rec"], job["why"] = rec, why
 
     for job in jobs:
@@ -698,7 +888,7 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
     records, made = [], set()
     for job in jobs:
         if job["rec"] is None:
-            left += [(r, job["why"]) for r in job["rows"]]
+            left += [(r, job["why"]) for r in job["rows"] + (job.get("sites") or [])]
         else:
             records.append(job["rec"])
             made.add(job["key"])
@@ -781,7 +971,7 @@ def is_published_doi(doi) -> bool:
 
 
 def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_pairs: set,
-                  fields: dict | None = None, note: str | None = None) -> tuple[dict | None, str | None]:
+                  fields: dict | None = None, note: str | None = None, kinds: dict | None = None) -> tuple[dict | None, str | None]:
     """NOTE, when given, names what tells this report apart from another FLoRA report on the same paper (its title's
     own words, or its DOI): two records must never share a sentence."""
     fid = text(row.get("id"))
@@ -799,7 +989,9 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
     orig, rep = apa_authors(row.get("apa_ref_o"), year_o), apa_authors(row.get("apa_ref_r"), year_r)
     doi_o, doi_r = first_doi(row.get("doi_o")), first_doi(row.get("doi_r"))
     url_o, url_r = first_url(row.get("url_o")), first_url(row.get("url_r"))
-    is_pub = is_published_doi(doi_r)
+    # mapper 0.4 (Day 7 review, format answer 3): a DOI alone does not make a report a peer-reviewed paper (FLORA-000308
+    # is "Unpublished", FLORA-001002 a thesis); the reference and OpenAlex's type for the report decide
+    is_pub, pub_why = peer_reviewed(doi_r, text(row.get("oa_work_id_r")), text(row.get("apa_ref_r")), kinds)
     how = ("published " if is_pub else "") + kind + (" report listed in FLoRA" if not is_pub else "")
     if note:
         how += f": {note}"
@@ -811,6 +1003,9 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
         mixed = outcome == "mixed"
         failure, counts = "failed_replication", "yes"
         degree = "partial" if mixed else None
+        if not mixed and (quoted(row.get("outcome_quote"), row.get("outcome_quote_source")) or "") and \
+                says_opposite(text(row.get("outcome_quote"))):
+            degree = "contradicted"       # format answer 1: VAL-000385 "biases were consistently in the opposite direction"
         what = "held only in part (a mixed result)" if mixed else "did not hold"
         tries = [f"\"{title.rstrip('.')}\"{' (' + orig + ')' if orig else ''}: its central finding {what} in a replication"
                  f"{' by ' + rep if rep else ''}, as the replication's authors report ({how}).",
@@ -911,8 +1106,8 @@ def map_flora_row(row: dict, *, retrieved: str, added: str, release: dict, fred_
         "name": FLORA_NAME, "record_id": fid, "url": release.get("url") or "https://doi.org/10.5281/zenodo.24477135",
         "licence": SOURCE_LICENCE, "retrieved": retrieved,
         "changes": (f"Rewritten into this format by the {MAPPER}: claim from the original paper's title (FLoRA holds no "
-                    "description of the effect); summary sentence written by DeepFind; tier set by DeepFind (published when "
-                    "the report has a DOI that is not a preprint's, registry otherwise)"
+                    "description of the effect); summary sentence written by DeepFind; tier set by DeepFind "
+                    f"({'published' if is_pub else 'registry'}: {pub_why})"
                     + (f"; field from {fld_from}" if fld else "")
                     + ("; the authors' words quoted as FLoRA records them" if len(out) > 1 else "")
                     + (f". FLoRA release {release.get('version')} ({release.get('doi')})." if release.get("version") else ".")),

@@ -95,7 +95,14 @@ def main(argv=None) -> int:
                 "scores": {k: v for k, v in ((label_rows.get(r["source"]["record_id"]) or {}).get("scores") or {}).items()
                            if v >= 0.05}}
                for r in records if r["counts_against_claim"] == "yes"]
-    for name, rows in (("counts-against.jsonl", against), ("held.jsonl", held), ("skipped.jsonl", skipped)):
+    # Mapper 0.7: every trial whose stop reason DeepFind's rules read in place of the classifier, for a person to check.
+    relabelled = [{"id": r["id"], "nct": r["source"]["record_id"], "stop_reasons": r["stop_reasons"],
+                   "counts_against_claim": r["counts_against_claim"],
+                   "whyStopped": r["source"]["original_labels"]["whyStopped"],
+                   "rules_read": r["outcome"]["description"].split("Results posted on ClinicalTrials.gov: ")[-1][4:].strip()}
+                  for r in records if r["stop_reasons_by"].startswith("rules:")]
+    for name, rows in (("counts-against.jsonl", against), ("held.jsonl", held), ("skipped.jsonl", skipped),
+                       ("read-by-rules.jsonl", relabelled)):
         (out / "review" / name).write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
     rng = random.Random(a.seed)
     for r in rng.sample(records, min(a.sample, len(records))):
@@ -118,6 +125,9 @@ def main(argv=None) -> int:
         "by_tier": dict(collections.Counter(r["confidence_tier"] for r in records)),
         "review_counts_against": len(against),
         "review_held": len(held),
+        "stop_reasons_by": dict(collections.Counter(r["stop_reasons_by"].split("@")[0] for r in records)),
+        "review_read_by_rules": len(relabelled),
+        "held_by_reason": dict(collections.Counter(h["reason"] for h in held).most_common()),
         "sample_size": min(a.sample, len(records)),
         "sample_seed": a.seed,
     }
@@ -133,7 +143,7 @@ Source: {studies_meta.get('api', 'ClinicalTrials.gov API v2')}, statuses {studie
 
 **{len(records):,} records mapped**; {sum(skips.values()):,} skipped. All IDs are drafts (DF9 + the NCT number, never issued).
 
-For review before any ID is issued: {len(against):,} records that count against their claim (`review/counts-against.jsonl`) and {len(held):,} held trials (`review/held.jsonl`).
+For review before any ID is issued: {len(against):,} records that count against their claim (`review/counts-against.jsonl`), {len(held):,} held trials (`review/held.jsonl`) and {len(relabelled):,} trials whose stop reason DeepFind's rules read in place of the classifier (`review/read-by-rules.jsonl`).
 
 ## Counts against the claim
 
@@ -146,6 +156,12 @@ For review before any ID is issued: {len(against):,} records that count against 
 | Category | Records |
 |---|---|
 {table(report['by_stop_reason'])}
+
+## Held for a person, and why
+
+| Reason | Trials |
+|---|---|
+{table(report['held_by_reason'])}
 
 ## Skipped, and why
 

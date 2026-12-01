@@ -52,7 +52,11 @@ OPENALEX = "https://api.openalex.org/works"
 def openalex(out: Path) -> dict:
     """OpenAlex's classification (primary topic: domain, field, subfield) of the original papers that FLoRA and FReD give
     no field for: FLoRA rows by their OpenAlex ID, FReD rows with no discipline by their DOI. OpenAlex's data is CC0.
-    Written to OUT/openalex.json. If OpenAlex cannot be reached the run goes on, and those records get no field."""
+    Mapper 0.4 (Day 7 review): also what kind of work each replication or reproduction report is (OpenAlex's `type`, and
+    the type of the venue it appeared in), so the tier can tell a journal article from a thesis, a working paper or an
+    unpublished manuscript (about 20 to 36 FLoRA records were `published` that were none of these).
+    Written to OUT/openalex.json. If OpenAlex cannot be reached the run goes on: those records get no field, and the tier
+    falls back to the report's DOI and reference."""
     import csv
     import sys
     import urllib.parse
@@ -75,15 +79,22 @@ def openalex(out: Path) -> dict:
             ids.add(w)
         elif clean(r.get("doi_o")).startswith("10."):
             dois.add(clean(r.get("doi_o")).lower())
+        w = clean(r.get("oa_work_id_r"))      # the report: what kind of work it is
+        if w.startswith("W"):
+            ids.add(w)
+        elif clean(r.get("doi_r")).startswith("10."):
+            dois.add(clean(r.get("doi_r")).split()[0].lower())
     for r in rows(out / "fred" / "fred.csv"):
         if not clean(r.get("discipline")) and clean(r.get("doi_o")).startswith("10."):
             dois.add(clean(r.get("doi_o")).split()[0].lower())
+        if clean(r.get("doi_r")).startswith("10."):
+            dois.add(clean(r.get("doi_r")).split()[0].lower())
     works, errors = {}, []
     for kind, keys in (("openalex", sorted(ids)), ("doi", sorted(dois))):
         for i in range(0, len(keys), 50):
             batch = keys[i:i + 50]
             q = urllib.parse.urlencode({"filter": f"{kind}:" + "|".join(batch), "per-page": 50,
-                                        "select": "id,doi,primary_topic", "mailto": "deepfind-pipeline@users.noreply.github.com"})
+                                        "select": "id,doi,primary_topic,type,primary_location", "mailto": "deepfind-pipeline@users.noreply.github.com"})
             try:
                 data = json.loads(get(f"{OPENALEX}?{q}"))
             except Exception as exc:  # noqa: BLE001 - recorded, the run goes on without these fields
@@ -94,7 +105,10 @@ def openalex(out: Path) -> dict:
                 t = w.get("primary_topic") or {}
                 works[wid] = {"id": wid, "doi": (w.get("doi") or "").replace("https://doi.org/", "").lower() or None,
                               "topic": t.get("display_name"), "subfield": (t.get("subfield") or {}).get("display_name"),
-                              "field": (t.get("field") or {}).get("display_name"), "domain": (t.get("domain") or {}).get("display_name")}
+                              "field": (t.get("field") or {}).get("display_name"), "domain": (t.get("domain") or {}).get("display_name"),
+                              "type": w.get("type"),
+                              "source_type": (((w.get("primary_location") or {}).get("source") or {}).get("type")),
+                              "source_name": (((w.get("primary_location") or {}).get("source") or {}).get("display_name"))}
             time.sleep(0.2)
     res = {"source": OPENALEX, "licence": "CC0-1.0", "retrieved": time.strftime("%Y-%m-%d", time.gmtime()),
            "asked": {"openalex_ids": len(ids), "dois": len(dois)}, "found": len(works), "errors": errors, "works": works,
