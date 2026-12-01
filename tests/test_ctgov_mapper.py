@@ -1265,3 +1265,24 @@ def test_v09_a_choice_must_be_between_treatments(description, held):
         "interventions": [{"type": "DRUG", "name": n, "armGroupLabels": ["Drug arm"]} for n in ("Teststat", "Testlutide", "Testplatin")]})
     r, w = m(s, labels=["Business or Administrative"])
     assert (w == mapper.HOLD_CHOICE) == held, (description, w)
+
+
+# ----- mapper 0.9.1: the read of the 0.9 run -----
+
+def test_v091_a_procedure_an_arm_gives_on_its_own_is_what_it_tests():
+    # NCT00755599 "no-stirrup vaginal examination" against "Vaginal speculum examination done with stirrups": 0.9 left the
+    # first out as a study procedure and the comparison read as one treatment; it is head to head, held
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("No stirrups", "EXPERIMENTAL"), ("Stirrups", "EXPERIMENTAL"),
+        interventions=[{"type": "PROCEDURE", "name": "no-stirrup vaginal examination", "armGroupLabels": ["No stirrups"]},
+                       {"type": "PROCEDURE", "name": "Vaginal speculum examination done with stirrups", "armGroupLabels": ["Stirrups"]}]))
+    r, w = m(s, labels=["Business or Administrative"])
+    assert r is None and w == mapper.HOLD_HEAD_TO_HEAD
+    # a procedure every arm gets beside the treatment is still left out (NCT02710422)
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Arm 1 - Testmembrane Placement", "EXPERIMENTAL"), ("Arm 2 - No Testmembrane Placement", "OTHER"),
+        interventions=[{"type": "PROCEDURE", "name": "Testmembrane Placement", "armGroupLabels": ["Arm 1 - Testmembrane Placement"]},
+                       {"type": "OTHER", "name": "EPIC 26", "armGroupLabels": ["Arm 1 - Testmembrane Placement", "Arm 2 - No Testmembrane Placement"]},
+                       {"type": "OTHER", "name": "PSA Measurement", "armGroupLabels": ["Arm 1 - Testmembrane Placement", "Arm 2 - No Testmembrane Placement"]}]))
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, Testmembrane Placement meets") and "EPIC" not in r["claim"]

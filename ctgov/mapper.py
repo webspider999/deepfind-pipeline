@@ -18,9 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9.1"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.9"
+RULES = "rules:deepfind-ctgov@0.9.1"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -459,10 +459,18 @@ def _label_control(a: dict) -> bool:
     return bool(ARM_CONTROL_LABEL.search(label)) and not ARM_ACTIVE_LABEL.search(label)
 
 
-def _drop_ancillary(picked: list[dict]) -> list[dict]:
-    """Study procedures are left out when anything else is named; when only procedures are named they stay."""
-    rest = [i for i in picked if not ANCILLARY.search(signals.clean(i["name"]) or "")]
-    return rest or picked
+def _drop_ancillary(picked: list[dict], arms: dict | None = None) -> list[dict]:
+    """Study procedures are left out when anything else is named; when only procedures are named they stay.
+    Mapper 0.9.1: a procedure given only in arms that give no treatment is what those arms test, not an assessment
+    (NCT00755599 compares "no-stirrup vaginal examination" with "Vaginal speculum examination done with stirrups";
+    NCT04180566 "Ultrasound Examination" with antenatal testing): 0.9 left it out and the comparison read as one treatment.
+    A procedure every arm gets beside the treatment is still left out (NCT02710422's EPIC 26 and PSA measurement)."""
+    anc = [i for i in picked if ANCILLARY.search(signals.clean(i["name"]) or "")]
+    if not anc or len(anc) == len(picked):
+        return picked
+    treated = {l for i in picked if i not in anc for l in (i.get("armGroupLabels") or [])}
+    own = [i for i in anc if arms and i.get("armGroupLabels") and not (set(i["armGroupLabels"]) & treated)]
+    return [i for i in picked if i not in anc or i in own]
 
 
 def _arms(ps: dict) -> dict:
@@ -494,14 +502,14 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
         in_test = [i for i in usable if any(not _arm_is_control(a) for a in _arms_of(i, arms))]
         only_test = [i for i in in_test if not any(_arm_is_control(a) for a in _arms_of(i, arms))]
         if only_test:
-            return _drop_ancillary(only_test), "arms"
+            return _drop_ancillary(only_test, arms), "arms"
         if in_test:
-            return _drop_ancillary(in_test), "arms"
+            return _drop_ancillary(in_test, arms), "arms"
         # no arm under test: leave out what only placebo arms get, then prefer arms not labelled as standard care
         not_placebo = [i for i in usable if not _arms_of(i, arms) or any(not _arm_is_placebo(a) for a in _arms_of(i, arms))]
         preferred = [i for i in not_placebo if _arms_of(i, arms) and all(not _label_control(a) for a in _arms_of(i, arms))]
         # every arm filed as a placebo comparator (NCT00370942 files its three GW823093C arms so) says nothing
-        return _drop_ancillary(preferred or not_placebo or usable), "names"
+        return _drop_ancillary(preferred or not_placebo or usable, arms), "names"
     return _drop_ancillary(usable), "names"
 
 
