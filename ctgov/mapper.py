@@ -18,9 +18,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9.1"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.9.2"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.9.1"
+RULES = "rules:deepfind-ctgov@0.9.2"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -119,7 +119,7 @@ ANCILLARY = re.compile(
     r"|\bsurveys?( administration)?\s*$|^\s*(gene expression|genetic|genomic|molecular|cytogenetic|mutation(al)?) (analysis|analyses|profiling|testing|study|studies)\s*$"
     r"|^\s*((reverse transcriptase[- ])?polymerase chain reaction|(RT-?|q)?PCR|fluorescence in situ hybridi[sz]ation|FISH|mass spectrometry|ELISA"
     r"|immunoenzyme technique|western blot(ting)?|microarray analysis|enzyme-linked immunosorbent assay|nucleic acid sequencing)\s*$"
-    r"|^\s*(buccal|nasal|nasopharyngeal|oral|throat) swabs?( collection)?\s*$|^\s*(saliva|stool|urine|sputum) (samples?|collection|sampling)\s*$"
+    r"|^\s*(buccal|nasal|nasopharyngeal|oral|throat) swabs?( collection)?( for [\w ]{1,30})?\s*$|^\s*(saliva|stool|urine|sputum) (samples?|collection|sampling)\s*$"
     # Mapper 0.9 (the 0.8 run read in full): questionnaires, measurements, tests and procedures beside a treatment
     # (NCT02710422 "Amniotic Membrane Placement and EPIC 26 and PSA Measurement and Sexual History Inventory for Men",
     # NCT00608595 "celecoxib and protein expression analysis", NCT04516538 "Mini Mental State Examination",
@@ -155,6 +155,34 @@ GENERIC_WORDS = DESIGN_WORDS | set("""drug drugs dual triple single quadruple co
 # Mapper 0.9: a part, group or phase tag at the start of a name ("Part 1 Blinded - AL001", NCT04374136; "Group 1: Radiation,
 # Paclitaxel, Carbo, Dasatinib days 1-47", NCT00787852), left out of the claim's names.
 LEAD_TAG = re.compile(r"^\s*(part|phase|cohort|group|arm|stage|period|step)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)\b[^:\-\u2013]{0,30}?\s*(:|\s[-\u2013]\s)\s*(?=\S)", re.I)
+# Mapper 0.9.2: the same tag with no colon after it ("Part 1 OMS302" and "Part 2 OMS302", NCT02093689; "Arm B-Ipilimumab",
+# NCT01984255; "Phase Ib - nivolumab", NCT03307603; "Part B, Cohort 1- VS-4718", NCT02651727), and a design word before the
+# name ("Arm A Double-blind Phase: TMC207", NCT01600963). 60 records of the 0.9 run named their treatments with the tag on.
+# Not when what follows joins two names ("Group 1 or Orencia treated group") or names a bacterium's group ("Group B Streptococcus").
+BARE_TAG = re.compile(r"^\s*(part|phase|cohort|group|arm|stage|period)\s*([0-9]+[a-z]?|(?-i:[A-Z])|(?-i:[IVX]+)b?)(?![\w])\s*(\([^)]{0,60}\))?\s*"
+                      r"([:,\-\u2013\u2014)]+\s*|\s+(?=[^\W_]))", re.I)
+TAG_KEEP = re.compile(r"(?i)^(or|and|vs\.?(?=\s)|versus|plus|with|&|\+|strep\w*|streptococ\w*|meningococ\w*)\b")
+DESIGN_LEAD = re.compile(r"(?i)^(double[- ]blind(ed)?|single[- ]blind(ed)?|blinded|open[- ]label|OLE|extension)( (phase|period|part|treatment))?\s*[:\-\u2013]\s*(?=\S)")
+
+
+def _strip_tags(n: str) -> str:
+    """Mapper 0.9.2: a cleaned name without the part, group or arm tags and the design words a registry puts before it."""
+    n = LEAD_TAG.sub("", n).strip() or n
+    for _ in range(3):
+        m = BARE_TAG.match(n)
+        if not m:
+            break
+        rest = n[m.end():].strip()
+        if len(rest) < 2 or TAG_KEEP.match(rest):
+            break
+        n = rest
+    return DESIGN_LEAD.sub("", n).strip() or n
+
+
+# Mapper 0.9.2: an arm that only measures before and after another arm's treatment (NCT03895658: "MRI", "Structural and functional
+# neuroimaging pre and post ECT treatment", and "TMS", "... measurements of cortical excitability pre and post ECT treatment",
+# both filed as experimental) is not an arm under test.
+MEASURE_ARM = re.compile(r"(?i)\b(pre[- ]?(and|&|/)[- ]?post|before and after|prior to and (after|following))\b")
 # Mapper 0.8: the words a registry puts in a name to say which part or arm it belongs to, left out of the claim's names
 # ("GLWL-01, Part A" and "GLWL-01, Part B" are one treatment), and a prefix naming the arm's role ("Comparator: raltegravir").
 PART_TAG = re.compile(r"\s*(\((part|stage|cohort|period) [A-Z0-9]{1,3}\)|[,-]\s*(part|stage|cohort|period) [A-Z0-9]{1,3})\s*$", re.I)
@@ -465,12 +493,32 @@ def _drop_ancillary(picked: list[dict], arms: dict | None = None) -> list[dict]:
     (NCT00755599 compares "no-stirrup vaginal examination" with "Vaginal speculum examination done with stirrups";
     NCT04180566 "Ultrasound Examination" with antenatal testing): 0.9 left it out and the comparison read as one treatment.
     A procedure every arm gets beside the treatment is still left out (NCT02710422's EPIC 26 and PSA measurement)."""
-    anc = [i for i in picked if ANCILLARY.search(signals.clean(i["name"]) or "")]
+    anc = [i for i in picked if ANCILLARY.search(signals.clean(i["name"]) or "") or ANCILLARY.search(_strip_tags(signals.clean(i["name"]) or ""))]
     if not anc or len(anc) == len(picked):
         return picked
     treated = {l for i in picked if i not in anc for l in (i.get("armGroupLabels") or [])}
-    own = [i for i in anc if arms and i.get("armGroupLabels") and not (set(i["armGroupLabels"]) & treated)]
+    # Mapper 0.9.2: not when the treatment is given in an arm filed as experimental and the procedure's own arms are not. In the
+    # 0.9.1 run NCT00873886 claimed "Oseltamivir (Tamiflu) and Blood Draws" (blood draws in an "Esterase" arm filed as other),
+    # NCT04354025 the donor's leukapheresis beside the recipient's chemotherapy and NK cells, NCT03694548 a survey beside a yoga programme.
+    tested = any(((arms or {}).get(l) or {}).get("type") == "EXPERIMENTAL" for l in treated)
+
+    def own_arm(i: dict) -> bool:
+        labels = set(i.get("armGroupLabels") or [])
+        if not arms or not labels or labels & treated:
+            return False
+        return not tested or any((arms.get(l) or {}).get("type") == "EXPERIMENTAL" for l in labels)
+
+    own = [i for i in anc if own_arm(i)]
     return [i for i in picked if i not in anc or i in own]
+
+
+def _measure_arm(a: dict, arms: dict) -> bool:
+    """Mapper 0.9.2: the arm's description says it measures before and after another arm's treatment, naming that arm."""
+    d = a.get("description") or ""
+    if not MEASURE_ARM.search(d):
+        return False
+    return any(o is not a and o.get("label") and re.search(r"(?i)(?<![\w-])" + re.escape(o["label"]) + r"(?![\w-])", d)
+               for o in arms.values())
 
 
 def _arms(ps: dict) -> dict:
@@ -493,9 +541,17 @@ def treatments(ps: dict) -> tuple[list[dict], str]:
     way to the others (NCT02326675); study procedures are not treatments when anything else is named."""
     aim = ps.get("armsInterventionsModule") or {}
     interventions = [_bracket_named(i) for i in (aim.get("interventions") or []) if i.get("name") and not PLACEBO.search(i["name"])]
-    usable = [i for i in interventions if not CONTROL_NAME.search(signals.clean(i["name"]) or "")
-              and not GROUP_LABEL.search(signals.clean(i["name"]) or "") and not _group_only(i["name"])]
+    def _named_control(i: dict) -> bool:
+        # mapper 0.9.2: also behind a part tag ("Phase 1 - Control", NCT05449665)
+        c = signals.clean(i["name"]) or ""
+        return any(CONTROL_NAME.search(x) or GROUP_LABEL.search(x) for x in {c, _strip_tags(c)})
+    usable = [i for i in interventions if not _named_control(i) and not _group_only(i["name"])]
     arms = _arms(ps)
+    if arms:
+        meas = {l for l, a in arms.items() if _measure_arm(a, arms)}
+        rest = [i for i in usable if not (i.get("armGroupLabels") and set(i["armGroupLabels"]) <= meas)]
+        if meas and rest:
+            usable = rest
     if arms and any(i.get("armGroupLabels") for i in interventions):
         # Fix 1b: a control-sounding name is never the treatment, even when the registry files it under an
         # experimental arm (NCT04093557 lists "Typical Standard of Care" as experimental).
@@ -629,7 +685,7 @@ def _claim_names(active: list[dict]) -> list[str]:
     for i in active:
         n = signals.clean(i["name"]).strip()
         n = ROLE_PREFIX.sub("", PART_TAG.sub("", n)).strip() or n
-        n = LEAD_TAG.sub("", n).strip() or n  # mapper 0.9: "Part 1 Blinded - AL001"
+        n = _strip_tags(n)  # mapper 0.9: "Part 1 Blinded - AL001"; 0.9.2: "Part 1 OMS302", "Arm B-Ipilimumab"
         if n.lower() not in [x.lower() for x in names]:
             names.append(n)
     return names

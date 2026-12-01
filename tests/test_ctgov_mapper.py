@@ -1286,3 +1286,65 @@ def test_v091_a_procedure_an_arm_gives_on_its_own_is_what_it_tests():
                        {"type": "OTHER", "name": "PSA Measurement", "armGroupLabels": ["Arm 1 - Testmembrane Placement", "Arm 2 - No Testmembrane Placement"]}]))
     r, w = m(s, labels=["Business or Administrative"])
     assert w is None and r["claim"].startswith("In Test Condition, Testmembrane Placement meets") and "EPIC" not in r["claim"]
+
+
+def test_v092_a_procedure_in_an_arm_beside_the_experimental_arm_stays_out():
+    # NCT00873886: "Oseltamivir (Tamiflu) and Blood Draws" in the 0.9.1 run; the blood draws are given in an arm filed as other
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Testamivir", "EXPERIMENTAL"), ("Esterase", "OTHER"),
+        interventions=[{"type": "DRUG", "name": "Testamivir", "armGroupLabels": ["Testamivir"]},
+                       {"type": "PROCEDURE", "name": "Blood Draws", "armGroupLabels": ["Esterase"]}]))
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, Testamivir meets") and "Blood" not in r["claim"]
+    # NCT03694548: a survey in its own arms beside a yoga programme (and the programme's part tag leaves its name)
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Part A Survey: Group 1", "OTHER"), ("Part B Testyoga Program", "EXPERIMENTAL"),
+        interventions=[{"type": "BEHAVIORAL", "name": "Part A Survey", "armGroupLabels": ["Part A Survey: Group 1"]},
+                       {"type": "BEHAVIORAL", "name": "Part B Testyoga Program", "armGroupLabels": ["Part B Testyoga Program"]}]))
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, Testyoga Program meets") and "Survey" not in r["claim"]
+
+
+def test_v092_an_arm_that_measures_before_and_after_another_is_not_under_test():
+    # NCT03895658: "MRI" and "TMS" arms, filed as experimental, measure before and after the "ECT" arm's treatment
+    s = study(protocolSection__armsInterventionsModule={"armGroups": [
+        {"label": "ECT", "type": "EXPERIMENTAL", "description": "ECT treatment, within subject cross-over"},
+        {"label": "MRI", "type": "EXPERIMENTAL", "description": "Structural and functional neuroimaging pre and post ECT treatment"},
+        {"label": "TMS", "type": "EXPERIMENTAL", "description": "Transcranial magnetic stimulation measurements of cortical excitability pre and post ECT treatment"}],
+        "interventions": [{"type": "DEVICE", "name": "Testatron System", "armGroupLabels": ["ECT"]},
+                          {"type": "DEVICE", "name": "MRI", "armGroupLabels": ["MRI"]},
+                          {"type": "DEVICE", "name": "Testmag stimulator and coil", "armGroupLabels": ["TMS"]}]})
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, Testatron System meets"), r["claim"]
+    assert "MRI" not in r["claim"] and "Testmag" not in r["claim"]
+
+
+@pytest.mark.parametrize("names, claimed", [
+    (["Part 1 Testumab", "Part 2 Testumab"], "Testumab meets"),                                   # NCT02093689 "Part 1 OMS302"
+    (["Arm B-Testumab 3mg/kg IV"], "Testumab 3mg/kg IV meets"),                                    # NCT01984255
+    (["Phase Ib - Testumab", "Phase II - Testumab"], "Testumab meets"),                            # NCT03307603
+    (["Part B, Cohort 1- TS-4718, Testaxel", "Part B, Cohort 2- TS-4718, Testaxel"], '"TS-4718, Testaxel" meets'),   # NCT02651727
+    (["Arm A Double-blind Phase: TMC-Test"], "TMC-Test meets"),                                    # NCT01600963
+    (["Group 1 -- using Testlaser Device"], "using Testlaser Device meets"),                        # NCT03945240
+    (["Stage 1-Low dose Testgene", "Stage 2-High dose Testgene"], "Low dose Testgene and High dose Testgene meets"),  # NCT03404024
+    (["Group B Streptococcus Testvaccine"], "Group B Streptococcus Testvaccine meets"),              # a bacterium's group stays
+    (["Group 1 or Testcept treated group"], "Group 1 or Testcept treated group meets"),            # two names joined stay as written
+])
+def test_v092_part_tags_without_a_colon_leave_the_names(names, claimed):
+    labels = [f"Arm {k}" for k in range(len(names))]
+    s = study(protocolSection__armsInterventionsModule=arms(
+        *[(l, "EXPERIMENTAL") for l in labels],
+        interventions=[{"type": "DRUG", "name": n, "armGroupLabels": [l]} for n, l in zip(names, labels)]))
+    s["protocolSection"]["designModule"]["designInfo"]["allocation"] = "NON_RANDOMIZED"
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, " + claimed), r["claim"]
+
+
+def test_v092_a_control_behind_a_part_tag_is_a_control():
+    # NCT05449665 "Phase 1 - Control", "Phase 2 - High Fibre", "Phase 3 - Low Fibre"
+    s = study(protocolSection__armsInterventionsModule=arms(
+        ("Diet", "EXPERIMENTAL"),
+        interventions=[{"type": "OTHER", "name": "Phase 1 - Control", "armGroupLabels": ["Diet"]},
+                       {"type": "OTHER", "name": "Phase 2 - High Testfibre", "armGroupLabels": ["Diet"]}]))
+    r, w = m(s, labels=["Business or Administrative"])
+    assert w is None and r["claim"].startswith("In Test Condition, High Testfibre meets") and "Control" not in r["claim"]

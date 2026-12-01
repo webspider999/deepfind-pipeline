@@ -2,7 +2,22 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
-## ClinicalTrials.gov mapper 0.9.1 (2026-12-01; committed, not yet pushed or run)
+## ClinicalTrials.gov mapper 0.9.2 (2026-12-01)
+
+Found by reading the 0.9.1 run (GitHub run 46697534188) against the 0.9 run, with the registry entries of the 1,007 trials not fetched before (run 46697593481), so that every trial with an intervention on the procedure list was read beside its arms; and by scanning every name the 0.9 run's claims give for a part, group or arm tag left on it (registry entries of the 56 such trials not yet fetched: run 46698789052). The rules' judge is `rules:deepfind-ctgov@0.9.2`.
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | 0.9.1 named a study procedure given in its own arm beside the arm under test | NCT00873886 "Oseltamivir (Tamiflu) and Blood Draws" (the blood draws are an "Esterase" arm filed as other); NCT04354025 the donor's leukapheresis beside the recipient's chemotherapy and NK cells; NCT03694548 a survey beside the yoga programme it asks about | A procedure in its own arm is what that arm tests only when the treatment is not given in an arm filed as experimental, or the procedure's own arm is filed as experimental too (two examinations compared, NCT00755599, stay) | `test_v092_a_procedure_in_an_arm_beside_the_experimental_arm_stays_out` |
+| 2 | An arm that only measures before and after another arm's treatment was read as an arm under test | NCT03895658 claimed "MRI and MagPro TMS stimulator and coil (and 1 more)" can be used safely; its "MRI" and "TMS" arms, filed as experimental, are "neuroimaging pre and post ECT treatment" and "measurements of cortical excitability pre and post ECT treatment" (0.9 named the TMS too) | An arm whose description says it measures before and after another arm's treatment, naming that arm, is not under test when anything else is named; it was the only such trial among the 4,532 fetched | `test_v092_an_arm_that_measures_before_and_after_another_is_not_under_test` |
+| 3 | Claims named treatments with the registry's part, group or arm tag still on | 60 records of the 0.9 run, all but 4 `no` or `unclear`: "Part 1 OMS302 and Part 2 OMS302" (NCT02093689), "Stage 1 Active Methylenedioxymethamphetamine and Stage 2 Active Methylenedioxymethamphetamine" (NCT00252174), "Arm B-Ipilimumab …" (NCT01984255), "Phase Ib - nivolumab" (NCT03307603), "Part B, Cohort 1- VS-4718, …" (NCT02651727), "Arm A Double-blind Phase: TMC207" (NCT01600963): 0.9's rule took a tag off only before a colon or a spaced dash | A tag is taken off with no colon after it, before a dash with or without spaces, with a bracket after it, or several in a row ("Part B, Cohort 1-"), and a design word before the name ("Double-blind Phase:"); the same treatment is then named once. Not when what follows joins two names ("Group 1 or …") or is a bacterium's group ("Group B Streptococcus") | `test_v092_part_tags_without_a_colon_leave_the_names` (9 cases) |
+| 4 | A control behind a part tag was named as the treatment | NCT05449665 "Control and High Fibre (and 1 more)" from "Phase 1 - Control" | The control, group and procedure checks also read the name without its tag | `test_v092_a_control_behind_a_part_tag_is_a_control` |
+
+Effect on the 4,532 fetched trials, re-mapped with the 0.9 run's labels: 26 claims change, no count changes and nothing moves between held, skipped and mapped. Effect on the full run: below, once run.
+
+Known limit: NCT04450212 still names "Buccal Swab Collection for DNA Isolation" beside the vitamin K it tests: the registry files the swab, a screening step, as an experimental arm of its own, and nothing in the arms tells it from a procedure under comparison. It is a `no` record, and 0.9 named it the same way.
+
+## ClinicalTrials.gov mapper 0.9.1 (2026-12-01)
 
 Found by reading the full 0.9 run (GitHub run 46687534298) against the 0.8 run trial by trial. The rules' judge is `rules:deepfind-ctgov@0.9.1`.
 
@@ -10,7 +25,7 @@ Found by reading the full 0.9 run (GitHub run 46687534298) against the 0.8 run t
 |---|---|---|---|---|
 | 1 | 0.9's wider list of study procedures took a compared procedure out of a comparison | NCT00755599 compares "no-stirrup vaginal examination" with "Vaginal speculum examination done with stirrups": 0.9 left the first out as an examination, the trial was no longer read as head to head, and its claim named only the second; NCT04180566 "Ultrasound Examination" against antenatal testing likewise; on the fetched trials, NCT00511160 (two biopsy techniques) and NCT04770714 (breast MRI against contrast mammography) | A procedure given only in arms that give no treatment is what those arms test, and stays; a procedure every arm gets beside the treatment is still left out (NCT02710422's EPIC 26) | `test_v091_a_procedure_an_arm_gives_on_its_own_is_what_it_tests` |
 
-Effect on the 3,469 fetched trials, re-mapped with the 0.9 run's labels: NCT00511160 and NCT04770714 are held as head to head again; 3 claims change (NCT02744651 names both biopsy methods it compares; NCT04007640 names both MRI protocols; NCT03694548 also names its Part A survey, given in its own arms). Not yet run: the session lost push access to the pipeline before it could be pushed, and the registry entries of the 1,007 other trials with an intervention on the procedure list could not be fetched.
+Effect on the 3,469 fetched trials, re-mapped with the 0.9 run's labels: NCT00511160 and NCT04770714 are held as head to head again; 3 claims change (NCT02744651 names both biopsy methods it compares; NCT04007640 names both MRI protocols; NCT03694548 also names its Part A survey, given in its own arms). Effect on the full run (GitHub run 46697534188, the same 51,914 trials): 30,476 records (30,483 in 0.9); 1,859 count against their claim, as before; the 7 trials whose compared procedures 0.9 had taken out (NCT00511160, NCT00755599, NCT01544452, NCT02655068, NCT02860078, NCT04180566, NCT04770714) are held as head to head again (1,462 such holds); 6 claims change, exactly as re-mapped locally on the 4,476 fetched trials. Three of those six named a study procedure given in a reference arm, fixed in 0.9.2 above.
 
 ## ClinicalTrials.gov mapper 0.9 (2026-12-01)
 
