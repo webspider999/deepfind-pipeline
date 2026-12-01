@@ -74,6 +74,9 @@ jobs:
           EOF
           cp work/labels.model.json data/ctgov/classifier.json
           cp work/studies.meta.json data/ctgov/fetch.json
+          # loop run 1, round 2 (L-check-9): the run keeps every registry entry it mapped, so review/remap.py can re-map
+          # the whole run, not only trials fetched on the side
+          gzip -c work/studies.jsonl > data/ctgov/studies.jsonl.gz
       - name: Encrypt the output and commit only the encrypted files to run-output
         env:
           TOKEN: ${{ github.token }}
@@ -88,6 +91,10 @@ jobs:
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
           unset KEY
           rm -rf data/ctgov "/tmp/$ID.tgz"
+          if [ "$(stat -c %s "/tmp/out/runs/$ID.tgz.enc")" -gt 47185920 ]; then
+            split -b 45m -d -a 2 "/tmp/out/runs/$ID.tgz.enc" "/tmp/out/runs/$ID.tgz.enc.part"
+            rm "/tmp/out/runs/$ID.tgz.enc"
+          fi
           cd /tmp/out
           git init -q
           git config user.name "deepfind-pipeline"

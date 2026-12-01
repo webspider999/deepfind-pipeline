@@ -1,0 +1,62 @@
+name: ctgov-source
+# Loop run 1, round 2 (lesson L-check-9): a mapper change is predicted on every trial it can move, not only on the trials
+# that mattered under the old mapper. This fetches every terminated and withdrawn trial exactly as a ctgov run does
+# (same fields, same fetcher) and keeps the file, so review/remap.py can re-map the whole run with the old and the new
+# mapper before anything is run. No classifier: the re-map takes the labels of the last ctgov run.
+# Registry entries are packed with the review's material, so they are encrypted as a run's output is (AES-256, key
+# wrapped with .github/run-output-key.pub.pem) and only encrypted files go to the branch run-output, in parts of 45 MB.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "How many trials to fetch (0 = all)"
+        default: "0"
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Fetch
+        run: |
+          mkdir -p data/ctgov-source
+          python -m ctgov.fetch --out work/studies.jsonl --limit ${{ github.event.inputs.limit }}
+          gzip -c work/studies.jsonl > data/ctgov-source/studies.jsonl.gz
+          cp work/studies.meta.json data/ctgov-source/fetch.json
+          ls -la data/ctgov-source
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="ctgov-source-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data ctgov-source
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/ctgov-source "/tmp/$ID.tgz"
+          if [ "$(stat -c %s "/tmp/out/runs/$ID.tgz.enc")" -gt 47185920 ]; then
+            split -b 45m -d -a 2 "/tmp/out/runs/$ID.tgz.enc" "/tmp/out/runs/$ID.tgz.enc.part"
+            rm "/tmp/out/runs/$ID.tgz.enc"
+          fi
+          ls -la /tmp/out/runs
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of ctgov-source run $ID [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc (or its parts)"
