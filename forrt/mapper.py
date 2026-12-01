@@ -508,7 +508,7 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
             order.append(k)
         groups[k].append(row)
     studies = collections.Counter(k[:3] + k[4:] for k in order)
-    jobs, left = [], []
+    jobs, left, pending = [], [], []                 # pending: rows not taken beside rows that were, by group
     for k in order:
         grp = groups[k]
         taken, others = [], []
@@ -532,10 +532,8 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
             by_code.setdefault((text(row.get("reported_success")) or "").lower(), []).append(row)
         for code, rs in by_code.items():
             rest = others + [r for c, x in by_code.items() if c != code for r in x]
-            jobs.append({"rows": rs, "others": rest, "study_named": studies[k[:3] + k[4:]] > 1 and bool(k[3])})
-        for row in others:
-            outcome = (text(row.get("reported_success")) or "").lower()
-            left.append((row, NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})") + " (said on the record for the same finding in the same study)"))
+            jobs.append({"rows": rs, "others": rest, "study_named": studies[k[:3] + k[4:]] > 1 and bool(k[3]), "key": k})
+        pending.append((k, others))
 
     def run(job):
         rec, why = map_group(job["rows"], job["others"], retrieved=retrieved, added=added, release=release, fields=fields,
@@ -578,12 +576,21 @@ def map_fred(rows: list, *, retrieved: str, added: str, release: dict, fields: d
                     j["study_named"] = True
             for j in js:
                 run(j)
-    records = []
+    records, made = [], set()
     for job in jobs:
         if job["rec"] is None:
             left += [(r, job["why"]) for r in job["rows"]]
         else:
             records.append(job["rec"])
+            made.add(job["key"])
+    # A success beside failures of the same finding in the same study is said on that record ("did not hold for 2 of
+    # the 3 effects tested"), and the review list says so; when no record was made for the group (all 9 such groups in
+    # FReD 2026.11.2 give no description of the effect), the review list must not claim a record says it.
+    for k, others in pending:
+        for row in others:
+            outcome = (text(row.get("reported_success")) or "").lower()
+            why = NOT_TAKEN.get(outcome, f"outcome not coded ({outcome or 'empty'})")
+            left.append((row, why + (" (said on the record for the same finding in the same study)" if k in made else "")))
     return records, left
 
 

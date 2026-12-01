@@ -236,6 +236,17 @@ def test_a_success_in_the_same_study_is_said_not_hidden():
     assert [r.get("effect_uid") for r, _ in left] == ["fe00003"] and "said on the record" in left[0][1]
 
 
+def test_the_review_list_never_points_to_a_record_that_was_not_made():
+    # All 9 FReD 2026.11.2 groups with a success beside failures give no description, so no record is made; the
+    # successes were listed as "said on the record for the same finding in the same study" (14 rows, found 1 Dec 2026).
+    rows = fred_rows({"effect_uid": "fe00001", "description": ""}, {"effect_uid": "fe00002", "description": "", "reported_success": "successful"})
+    recs, left = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)
+    assert recs == []
+    why = dict((r.get("effect_uid"), w) for r, w in left)
+    assert "would have to be guessed" in why["fe00001"]
+    assert why["fe00002"] == "the replication's authors report it as successful"
+
+
 def test_different_samples_give_a_range_not_one_number():
     rows = fred_rows({"effect_uid": "fe00001", "n_r": "133"}, {"effect_uid": "fe00002", "n_r": "140"})
     rec = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)[0][0]
