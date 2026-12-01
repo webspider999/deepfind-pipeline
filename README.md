@@ -6,7 +6,7 @@ Every record is checked with the format's own validator (`nrr.py`) before it is 
 
 Every fix to a mapper is logged in [`CHANGELOG.md`](CHANGELOG.md): the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
-## Mapper 1: ClinicalTrials.gov stopped trials (`ctgov/`, mapper 0.5)
+## Mapper 1: ClinicalTrials.gov stopped trials (`ctgov/`, mapper 0.6)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -103,7 +103,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-232 tests, at least one per logged fix (175 for ClinicalTrials.gov, 49 for FORRT, 8 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+233 tests, at least one per logged fix (176 for ClinicalTrials.gov, 49 for FORRT, 8 for the Null Registry). Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

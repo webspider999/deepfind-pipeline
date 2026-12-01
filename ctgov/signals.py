@@ -26,7 +26,15 @@ def clean(text: str | None) -> str | None:
     """The text as the registry displays it: markdown backslash escapes and HTML entities removed."""
     if text is None:
         return None
-    return _MD_ESCAPE.sub(r"\1", html.unescape(str(text)))
+    t = str(text)
+    # An entity escaped more than once, in any case, is undone in full (mapper 0.6: NCT06561425 lists
+    # "Lymphomas Non-Hodgkin&Amp;Amp;#39;s B-Cell", which read into the sentence as it stood).
+    for _ in range(4):
+        u = html.unescape(re.sub(r"&amp;", "&", t, flags=re.I))
+        if u == t:
+            break
+        t = u
+    return _MD_ESCAPE.sub(r"\1", t)
 
 
 # ----- success (fix 1) -----

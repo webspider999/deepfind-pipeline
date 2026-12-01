@@ -2,6 +2,15 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## ClinicalTrials.gov mapper 0.6 (2026-12-01)
+
+Found by sweeping every record of the full 0.5 run (GitHub run 46581343121: 51,914 trials read, 32,946 records, no shared sentences).
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A name's closing full stop stopped the sentence midway | About 250 sentences, e.g. "Hematopoietic stem cell transplantation. meets this trial's primary outcome" (NCT00278486), "Glivec in Metastatic Solid Tumors. was withdrawn" (NCT00159016) | In the sentence a name or condition loses a closing full stop, as it already lost a trailing comma or colon; an ellipsis from a cut stays; the registry's own lists in the record stay as written | `test_fix06_a_name_ending_in_a_full_stop_and_entities_escaped_twice` |
+| 2 | An entity escaped twice read into the sentence | NCT06561425 "Lymphomas Non-Hodgkin&Amp;Amp;#39;s B-Cell" | Entities escaped more than once, in any case, are undone in full, as fix 7 of 0.3 meant | same test |
+
 ## ClinicalTrials.gov mapper 0.5 (2026-12-01)
 
 Found by sweeping every record of the full 0.4 run (GitHub run 46576869393: 51,914 trials read, 32,955 records) for text a reader or a model would trip on. Every flag was checked against the registry's own text: what the registry wrote stays as written (its typos, its mismatched brackets, ".." inside its own stop reasons), what DeepFind wrote is fixed.

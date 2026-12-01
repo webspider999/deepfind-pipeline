@@ -18,7 +18,7 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.5"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.6"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -183,7 +183,9 @@ def _listing(items: list[str], keep: int, limit: int, noun: str, more: bool = Tr
     more=False leaves out the '(and N more …)' count (the full list stays in the record)."""
     # Each name as a sentence can carry it: a bracket the registry leaves open is closed ("Densiron [(F6H8)") and a
     # trailing comma or colon is dropped ("eicosapentaenoic acid (EPA), in …"); the registry's own lists stay as they are.
-    shown = [balanced(_short(x, limit).rstrip(",;: ")) for x in items[:keep]]
+    # mapper 0.6: a full stop that ends a name ends nothing in the sentence ("Hematopoietic stem cell transplantation. meets",
+    # about 250 sentences in the 0.5 run); an ellipsis from a cut stays
+    shown = [balanced(_short(x, limit).rstrip(",;:. ")) for x in items[:keep]]
     text = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown[:-1]) + " and " + shown[-1]
     rest = len(items) - len(shown)
     if not rest or not more:

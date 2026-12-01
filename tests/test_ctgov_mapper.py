@@ -760,3 +760,14 @@ def test_fix05_names_and_measures_end_cleanly_and_open_brackets_close():
     from ctgov.mapper import balanced
     assert balanced("Overall response rate (complete clinical response [CCR) and partial response [PR])") == \
         "Overall response rate (complete clinical response [CCR) and partial response [PR])"
+
+
+def test_fix06_a_name_ending_in_a_full_stop_and_entities_escaped_twice():
+    # NCT00278486 "Hematopoietic stem cell transplantation. meets this trial's primary outcome" (about 250 sentences);
+    # NCT06561425 "Lymphomas Non-Hodgkin&Amp;Amp;#39;s B-Cell".
+    s = study(protocolSection__armsInterventionsModule={"interventions": [{"type": "OTHER", "name": "Hematopoietic stem cell transplantation."}]},
+              protocolSection__conditionsModule={"conditions": ["Lymphomas Non-Hodgkin&Amp;Amp;#39;s B-Cell"]})
+    r, _ = m(s, labels=["Business or Administrative"])
+    assert "transplantation in Lymphomas Non-Hodgkin's B-Cell" in r["summary"]
+    assert r["claim"].startswith("In Lymphomas Non-Hodgkin's B-Cell, Hematopoietic stem cell transplantation meets")
+    assert "&" not in r["claim"] and ". meets" not in r["claim"]
