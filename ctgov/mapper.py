@@ -18,7 +18,7 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.3"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.4"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
@@ -361,7 +361,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     cond_text = _listing(shown_conds, 2, 120, "conditions")
     intv_text = _listing(names, 2, 100, "interventions")
     if primaries:
-        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing(primaries, 1, 200, 'primary outcomes')}."
+        # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
+        claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome: {_listing([x.rstrip('. ') for x in primaries], 1, 200, 'primary outcomes').rstrip('. ')}."
     else:
         claim = f"In {cond_text}, {intv_text} meets this trial's primary outcome."
 

@@ -2,6 +2,16 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## ClinicalTrials.gov mapper 0.4 (2026-12-01)
+
+Found by the sweep of every prototype record through its page and Kelp's answers after the v146 check (1 Dec 2026).
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | Claims ended in two full stops | 2,417 of the 32,947 claims in the full run (mapper 0.3): a primary outcome measure the registry ends with a full stop, then the claim's own ("… Reporting a Serious Adverse Event..") | The measures in the claim lose their own closing full stop; the claim ends with one | `test_a_measure_ending_in_a_full_stop_gives_one_full_stop` |
+
+The registry's own words quoted in the outcome (`whyStopped`) are left exactly as written, two full stops included where the registry has them (11 records).
+
 ## FORRT mapper 0.2 and Null Registry mapper 0.2 (2026-12-01)
 
 Found when the search front door prototype (v146) was checked against the system on 30 Nov 2026 (`claude/prototype-check-v146.md` in the DeepFind project, issues 2 and 9, and the design check of v122, issues 7 and 8). Web: "I want every single error fixed not one should remain at all by the end of this."

@@ -701,3 +701,13 @@ def test_fullrun_acceptance_round_six(text, reason):
 def test_fullrun_insufficient_efficacy_still_counts():
     r, w = why("Insufficient clinical benefit to participants at the selected recommended phase 2 dose in Part A.")  # NCT03449030
     assert w is None and r["counts_against_claim"] == "yes"
+
+
+def test_a_measure_ending_in_a_full_stop_gives_one_full_stop():
+    # mapper 0.3 wrote 2,417 claims ending in ".." (check of the prototype at v146, 1 Dec 2026), e.g. NCT00099691803's
+    # "... Number of Participants Reporting a Serious Adverse Event.."
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Number of Participants Reporting a Serious Adverse Event."}]))
+    assert r["claim"].endswith("primary outcome: Number of Participants Reporting a Serious Adverse Event.")
+    assert not r["claim"].endswith("..")
+    r, _ = m(study(protocolSection__outcomesModule__primaryOutcomes=[{"measure": "Score A."}, {"measure": "Score B."}]))
+    assert r["claim"].endswith("Score A (and 1 more primary outcome).") and ".." not in r["claim"]
