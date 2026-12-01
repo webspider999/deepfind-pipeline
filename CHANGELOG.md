@@ -10,7 +10,7 @@ Found by scanning every treatment name in the 0.9.2 run's claims for a part, gro
 |---|---|---|---|---|
 | 1 | A tag before a semicolon stayed on the name | NCT04099667 and NCT04815967: "Phase 2; Low Dose MYOBLOC (15,000 Units)" and "Phase 2; High Dose MYOBLOC (20,000 Units)" | A semicolon after the tag is taken off like a colon | `test_v092_part_tags_without_a_colon_leave_the_names` (a tenth case) |
 
-The only name the scan still finds with a tag on is "Group 1 or Orencia treated group" (NCT01717846), kept as written on purpose: what follows the tag joins two names. Effect on the 4,534 fetched trials (registry entries of the two: run 46711720328): those 2 claims change and nothing else. Effect on the full run: below, once run.
+The only name the scan still finds with a tag on is "Group 1 or Orencia treated group" (NCT01717846), kept as written on purpose: what follows the tag joins two names. Effect on the 4,534 fetched trials (registry entries of the two: run 46711720328): those 2 claims change and nothing else. Effect on the full run (GitHub run 46712075332, commit f881614): exactly those 2 claims change, as re-mapped; 30,476 records, 1,859 counting against their claim, 1,174 `unclear`, 27,443 `no`, 3,955 held, 230 read by the rules (`rules:deepfind-ctgov@0.9.3`); no two records share a sentence; the tag scan finds no name with a tag left on but the one kept on purpose. This is the run Day 8 issues IDs from.
 
 ## ClinicalTrials.gov mapper 0.9.2 (2026-12-01)
 
