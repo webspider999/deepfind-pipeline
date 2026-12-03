@@ -78,6 +78,8 @@ Open from round 3: FReD findings cut mid-phrase (scan cut_headline 76), FLoRA's 
 | G3 | Brief v5 | Four checks the agents missed: another study of the same treatment, what a stop covered, posted results with several rows, counts; short write-ups for `ok` | |
 | G4 | No issue any check has caught may ship again (Web, 3 Dec) | The run workflows stop before writing records if a gold item or a zero-held scan fails (`review/gold.py --quiet --allow-missing`, `review/scans.py --zero`); gold items say what a record must and must not say | |
 
+| G5 | A finding confirmed before its fix had nowhere to live but a bank, and could be forgotten (Web, 3 Dec: "all the loops are never forgotten") | the gate's holds and the blind audits of round 4 | Every confirmed finding goes into the gold set at once; still to fix, it is `"status": "open"`: checked and reported on every run, never failing it; the commit that fixes it marks it fixed, and from then on a break fails the run. 9 open items from round 4 | `test_an_open_finding_*` (2) |
+
 The gate's test on the 60 records (workflow `checker`, run 47187230305, brief v5): every bad record held (34 flagged, 2 write-ups cut at the token limit and held as unparsed), $1.46 at batch price, about $0.024 a record, 4 minutes.
 
 ## Loop run 1 (2026-12-01): ClinicalTrials.gov mapper 0.10, FORRT mapper 0.6, Null Registry mapper 0.3

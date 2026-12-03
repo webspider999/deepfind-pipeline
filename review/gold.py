@@ -1,5 +1,10 @@
 """Gate on the gold set: re-maps every gold trial from its fetched registry entry and fails on any broken expectation.
 
+Every finding goes in at once (Web, 3 Dec 2026: "all the loops are never forgotten"). An item still to fix is
+`"status": "open"`: it is checked and reported on every run but does not fail it; the commit that fixes it sets it to
+"fixed" (the default), and from then on a break fails the run. An open item that already holds is reported so it is
+marked fixed.
+
   python -I review/gold.py --repo . --gold review/gold-ctgov.json --remap <remap.json from review/remap.py>
 """
 import argparse
@@ -17,6 +22,7 @@ def main():
     gold = json.load(open(a.gold))["items"]
     d = json.load(open(a.remap))
     bad = missing = 0
+    still_open, now_holds = [], []
     for g in gold:
         if a.allow_missing and g["nct"] not in d:
             missing += 1
@@ -44,11 +50,17 @@ def main():
                 ok &= bool(rec) and rec["counts_against_claim"] == v
             elif k == "not_counts":
                 ok &= rec is None or rec["counts_against_claim"] != v
+        if g.get("status") == "open":
+            (now_holds if ok else still_open).append(g["nct"])
+            continue
         if not ok:
             bad += 1
             print("BROKEN", g["nct"], g["lesson"], g["expect"], *(() if a.quiet else ("|", (rec["claim"][:120] if rec else why[:120]))))
-    print(f"{len(gold) - bad - missing} of {len(gold) - missing} gold expectations hold"
+    fixed = len(gold) - missing - len(still_open) - len(now_holds)
+    print(f"{fixed - bad} of {fixed} gold expectations hold"
           + (f" ({missing} trials not in this run)" if missing else ""))
+    print(f"open findings: {len(still_open)} still to fix" + (f"; {len(now_holds)} now hold, mark them fixed: "
+          + ", ".join(now_holds) if now_holds else ""))
     sys.exit(1 if bad else 0)
 
 

@@ -1,5 +1,5 @@
 {
- "about": "Gold set for the ClinicalTrials.gov mapper: real trials whose right reading is known, each from a finding (lesson ID). review/gold.py re-maps them and fails on any expectation broken. Add an item for every escape.",
+ "about": "Gold set for the ClinicalTrials.gov mapper: real trials whose right reading is known, each from a finding (lesson ID) with who found it. review/gold.py re-maps them on every change and in every run workflow. A fixed item (the default) that breaks fails the run; an open item (\"status\": \"open\") is a finding still to fix, reported on every run and marked fixed by the commit that fixes it. Every finding goes in when it is confirmed (Web, 3 Dec 2026).",
  "items": [
   {
    "nct": "NCT00366301",
@@ -523,6 +523,87 @@
    "found_by": "own checks (move read, 0.11)",
    "expect": {
     "summary_lacks": "another study"
+   }
+  },
+  {
+   "nct": "NCT00420355",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-65",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "(each in arms of its own)"
+   }
+  },
+  {
+   "nct": "NCT03387267",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-65",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "measuring only safety"
+   }
+  },
+  {
+   "nct": "NCT02310763",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-65",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Liver Iron"
+   }
+  },
+  {
+   "nct": "NCT00562016",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-65",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "measuring only safety"
+   }
+  },
+  {
+   "nct": "NCT01640249",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-66",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT01230827",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-66",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "added to"
+   }
+  },
+  {
+   "nct": "NCT00526890",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-66",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Esophagitis"
+   }
+  },
+  {
+   "nct": "NCT01611662",
+   "lesson": "L-ctgov-45",
+   "found_by": "gate (Opus 5.5) and blind audit A-66",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "surgery can be used safely"
+   }
+  },
+  {
+   "nct": "NCT02952586",
+   "lesson": "L-ctgov-45",
+   "found_by": "blind audit A-66",
+   "status": "open",
+   "expect": {
+    "summary_has": "Head And Neck"
    }
   }
  ]
