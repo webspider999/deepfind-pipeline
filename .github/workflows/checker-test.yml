@@ -1,0 +1,88 @@
+name: checker-test
+# Loop run 1, round 4 (3 Dec 2026): does a Claude model through the API catch what the session's audit agents catch?
+# Reads the encrypted test packets from run-output (60 trial records: 30 clean, 30 with a known defect; the answers are
+# not in the repository), checks them with each model named, and commits only encrypted results to run-output.
+# Two caps: the Console workspace this key belongs to has a monthly spend limit, and review/checker.py refuses any
+# request that would take this run's own spend past the cap given here (one cap for all models together).
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models, comma-separated"
+        default: "claude-haiku-5-5,claude-sonnet-5-5"
+      cap_usd:
+        description: "Hard cap for this whole run, in US dollars (at most 50)"
+        default: "5"
+      input:
+        description: "Encrypted input on run-output"
+        default: "inputs/checker-test-2026-12-03.tgz.enc"
+permissions:
+  contents: write
+concurrency:
+  group: checker-test
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Decrypt the test packets
+        env:
+          TEST_KEY: ${{ secrets.DEEPFIND_TEST_KEY }}
+          INPUT: ${{ inputs.input }}
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin run-output
+          git show "FETCH_HEAD:$INPUT" > /tmp/in.enc
+          mkdir -p /tmp/in
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass env:TEST_KEY | tar -xz -C /tmp/in
+          ls /tmp/in/test5
+      - name: Check with each model, under one cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODELS: ${{ inputs.models }}
+          CAP: ${{ inputs.cap_usd }}
+        run: |
+          set -euo pipefail
+          mkdir -p data/checker
+          IFS=',' read -ra LIST <<< "$MODELS"
+          for m in "${LIST[@]}"; do
+            m="$(echo "$m" | tr -d ' ')"
+            start=$(date +%s)
+            python review/checker.py --brief /tmp/in/test5/PROCEDURE.md \
+              --packets /tmp/in/test5/packets_t1.json /tmp/in/test5/packets_t2.json /tmp/in/test5/packets_t3.json \
+              --model "$m" --cap-usd "$CAP" --spend-file data/checker/spend.json \
+              --out "data/checker/results_$m.json" --log "data/checker/calls_$m.jsonl"
+            echo "{\"model\": \"$m\", \"seconds\": $(( $(date +%s) - start ))}" >> data/checker/timing.jsonl
+          done
+          cat data/checker/spend.json
+      - name: Encrypt the results and commit only the encrypted files to run-output
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="checker-test-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          mkdir -p data/checker
+          tar -czf "/tmp/$ID.tgz" -C data checker
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/checker "/tmp/$ID.tgz" /tmp/in /tmp/in.enc
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth=1 origin run-output && git checkout -q -b run-output FETCH_HEAD
+          git add runs
+          git commit -qm "Encrypted output of checker-test run ${GITHUB_RUN_ID} [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
