@@ -2,7 +2,8 @@
 
 Web, 3 Dec: a model checks every record that counts against its claim or is unclear before any ID; Opus 5.5 runs it.
 The ledger keeps, per record, the fingerprint the checker saw and its verdict:
-  content_hash  the record's own hash (any change to the record)
+  content_hash  SHA-256 of the record as a reader sees it: every field but its own content_hash, dates.added and
+                source.retrieved, which change on every run (a rerun of an unchanged record is not checked again)
   source_hash   SHA-256 of the source entry in the packet (any change to the registry entry or source row)
   model         the checker model
   brief         the brief's version ("v5"), from its title; only a new version, not an edit of wording, re-checks
@@ -33,13 +34,21 @@ def brief_version(path: str) -> str:
     return "v" + m.group(1)
 
 
+def reading_hash(rec: dict) -> str:
+    r = json.loads(json.dumps(rec))
+    r.pop("content_hash", None)
+    (r.get("dates") or {}).pop("added", None)
+    (r.get("source") or {}).pop("retrieved", None)
+    return hashlib.sha256(json.dumps(r, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def source_hash(packet: dict) -> str:
     return hashlib.sha256(json.dumps(packet.get("source"), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def fingerprint(packet: dict, model: str, brief: str) -> dict:
     rec = packet["record"]
-    return {"id": rec["id"], "content_hash": rec.get("content_hash"), "source_hash": source_hash(packet),
+    return {"id": rec["id"], "content_hash": reading_hash(rec), "source_hash": source_hash(packet),
             "model": model, "brief": brief}
 
 

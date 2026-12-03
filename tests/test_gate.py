@@ -13,7 +13,9 @@ def run(*args):
 
 def packets(tmp, recs):
     p = tmp / "packets.json"
-    p.write_text(json.dumps([{"record": {"id": i, "content_hash": h}, "source": {"s": s}} for i, h, s in recs]))
+    p.write_text(json.dumps([{"record": {"id": i, "summary": h, "content_hash": "x" + h, "dates": {"added": "2026-12-0" + h[-1]},
+                                         "source": {"retrieved": "2026-12-0" + h[-1]}},
+                              "source": {"s": s}} for i, h, s in recs]))
     return str(p)
 
 
@@ -42,3 +44,23 @@ def test_checked_records_are_not_sent_again_until_the_record_source_model_or_bri
     brief.write_text("# Reader audit: procedure (v5)\n")
     assert "3 of 3" in run("select", "--packets", p, "--out-prefix", str(tmp_path / "todo_"), "--ledger", ledger,
                            "--model", "claude-sonnet-5-5", "--brief", str(brief))
+
+
+def test_a_rerun_of_an_unchanged_record_is_not_checked_again(tmp_path):
+    # Null Registry 0.4 and 0.5 runs: every record's content_hash changed with its retrieval date, so 31 of 31 were
+    # selected again although 26 read the same
+    brief = tmp_path / "brief.md"
+    brief.write_text("# Reader audit: procedure (v5)\n")
+    ledger = str(tmp_path / "ledger.jsonl")
+    common = ["--ledger", ledger, "--model", "claude-opus-5-5", "--brief", str(brief)]
+    rec = {"id": "A", "summary": "s", "content_hash": "h1", "dates": {"added": "2026-12-01"}, "source": {"retrieved": "2026-12-01"}}
+    p1 = tmp_path / "p1.json"
+    p1.write_text(json.dumps([{"record": rec, "source": {"s": 1}}]))
+    r = tmp_path / "r.json"
+    r.write_text(json.dumps([{"id": "A", "verdict": "ok", "model": "claude-opus-5-5"}]))
+    run("record", "--packets", str(p1), "--results", str(r), *common)
+    rec2 = dict(rec, content_hash="h2", dates={"added": "2026-12-03"}, source={"retrieved": "2026-12-03"})
+    p2 = tmp_path / "p2.json"
+    p2.write_text(json.dumps([{"record": rec2, "source": {"s": 1}}]))
+    assert "0 of 1" in run("select", "--packets", str(p2), "--out-prefix", str(tmp_path / "todo_"), *common)
+
