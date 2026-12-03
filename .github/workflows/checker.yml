@@ -1,0 +1,87 @@
+name: checker
+# Loop run 1, round 4 (3 Dec 2026): the gate. Web chose Claude Opus 5.5 to check every record that counts against its
+# claim or is unclear before any ID, with a Console workspace limit of $100 a month.
+# Reads encrypted packets from run-output (built in the review workspace by review/packets.py and review/gate.py select,
+# encrypted with the packets key held as the DEEPFIND_TEST_KEY secret), checks them through the Message Batches API at
+# half price with the brief in review/checker-brief.md, and commits only encrypted results to run-output.
+# Two caps: the workspace's monthly limit, and review/checker.py, which sends only the records whose worst-case cost
+# fits under the cap given here and marks the rest "not checked".
+on:
+  workflow_dispatch:
+    inputs:
+      input:
+        description: "Encrypted packets on run-output (a .tgz.enc holding packets_*.json)"
+        required: true
+      model:
+        description: "Checker model"
+        default: "claude-opus-5-5"
+      cap_usd:
+        description: "Hard cap for this run, in US dollars (at most 100)"
+        default: "10"
+permissions:
+  contents: write
+concurrency:
+  group: checker
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Decrypt the packets
+        env:
+          PACKETS_KEY: ${{ secrets.DEEPFIND_TEST_KEY }}
+          INPUT: ${{ inputs.input }}
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin run-output
+          git show "FETCH_HEAD:$INPUT" > /tmp/in.enc
+          mkdir -p /tmp/in
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass env:PACKETS_KEY | tar -xz -C /tmp/in
+          find /tmp/in -name 'packets_*.json' ! -name '*_summaries.json' | sort > /tmp/packets.txt
+          wc -l < /tmp/packets.txt
+      - name: Check through the Message Batches API, under the cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          CAP: ${{ inputs.cap_usd }}
+        run: |
+          set -euo pipefail
+          mkdir -p data/checker
+          start=$(date +%s)
+          python review/checker.py --batch --max-wait 19800 --brief review/checker-brief.md \
+            --packets $(cat /tmp/packets.txt) --model "$MODEL" --cap-usd "$CAP" \
+            --spend-file data/checker/spend.json --out "data/checker/results_$MODEL.json" --log "data/checker/calls_$MODEL.jsonl"
+          echo "{\"model\": \"$MODEL\", \"seconds\": $(( $(date +%s) - start ))}" >> data/checker/timing.jsonl
+          cp review/checker-brief.md data/checker/brief.md
+          cat data/checker/spend.json
+      - name: Encrypt the results and commit only the encrypted files to run-output
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="checker-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          mkdir -p data/checker
+          tar -czf "/tmp/$ID.tgz" -C data checker
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/checker "/tmp/$ID.tgz" /tmp/in /tmp/in.enc
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth=1 origin run-output && git checkout -q -b run-output FETCH_HEAD
+          git add runs
+          git commit -qm "Encrypted output of checker run ${GITHUB_RUN_ID} [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"

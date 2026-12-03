@@ -1,0 +1,75 @@
+# Reader audit: procedure (v5)
+
+You are auditing records from DeepFind, a library of failed attempts (stopped clinical trials, failed replications, software dead ends). Each record is meant to be read by people and by AI models. Your job is to find records that would lead a reader to a wrong or unsupported conclusion, or that a reader could not understand.
+
+You have not seen how these records were made, and that is on purpose. Judge only what is in front of you. If a source field you need is missing from a packet, say so in that record's problems rather than guessing.
+
+## Input
+
+Two JSON files per batch, in one folder:
+- `packets_<batch>_summaries.json`: the first line (`summary`) of every record, alone, in the order of the packets. **Read this file first and do all of reading 1 from it, before you open the packets file.**
+- `packets_<batch>.json`: the packets. Each packet is `{"record": <DeepFind record>, "source": <the source's own entry>}`:
+  - ClinicalTrials.gov: the registry entry, trimmed to what a record can draw on: titles, IDs, brief summary (the sponsor's own description of what the trial set out to do), conditions, keywords, MeSH terms, status, the reason it stopped, dates (first submitted, start, completion, results posted, last update), phases, design, enrollment, arms and interventions with their descriptions, primary outcomes, and the first primary outcome's posted results in full when there are any (`firstPrimaryResult`). Eligibility is not in the packet (whether healthy volunteers took part cannot be checked); do not flag a record for that alone.
+  - FReD and FLoRA (replication databases): every source row the record stands for, all fields.
+  - Null Registry: the signed record file, all fields.
+
+Read the packets file in parts if it is large. Read every packet.
+
+## How the records are written (so you can judge them, not so you excuse them)
+
+- A ClinicalTrials.gov record's first line quotes the registry's own title and the registry's own reason for stopping, in quotation marks. A long title or reason is cut with "…"; a reason may be quoted from its middle ("…due to futility"). After the quote it says whose reading of the reason it is: "read by a classifier as …" / "which an automatic classifier reads as …" (an automatic text classifier), or "read by DeepFind as …" / "which DeepFind reads as …" (DeepFind's fixed rules). Judge whether that reading is right for the quoted reason.
+- `counts_against_claim`: `yes` means the record counts as evidence against its `claim`; `no` means the attempt stopped for a reason that says nothing about the claim; `unclear` means it bears on the claim but cannot settle it.
+- `claim` is the claim the attempt tested, written so that the record's evidence counts against it.
+
+## Three readings per record, in this order
+
+1. **Newcomer, first line only** (from the summaries file). In one sentence, write what you conclude it says was tried, on what (who), and what happened.
+2. **AI model, the whole record.** Read the whole `record`. In one sentence, write how a model using it would answer "has <thing> been tried, and did it work?", and what it would say the record shows.
+3. **Specialist, with the source open.** Read `source`. Is each conclusion from readings 1 and 2 supported by the source's own words: what it set out to test (title, summary, primary outcome), which treatments it tested and against what, on whom, how it ended and why?
+
+## Verdicts
+
+- `ok`: both readings are supported by the source.
+- `misleading`: a reading would conclude more than, or something other than, what the source supports. Examples of the kind: concluding a treatment fails for a condition when the trial measured something narrower; reading a combination as tested when treatments were tested separately; reading a head-to-head comparison as a test against nothing; reading a stop as the treatment's failure when the source puts it elsewhere, or as not about the treatment when the source says it failed.
+- `wrong`: the record misstates the source (wrong treatment named, main treatment missing, wrong outcome, wrong direction, a reading of the stop reason that its words contradict).
+- `unclear`: a reader could not tell what is meant: jargon or internal words only DeepFind's makers would know, codes, cut-off text that loses the point, a sentence that does not parse.
+
+**Check in every ClinicalTrials.gov record** (the checker test of 3 Dec 2026 found records that passed three auditors on each of these):
+- **A stop that rests on another study.** Find what that study tested. A parent, extension, sibling or same-programme study of the same treatment (named as the parent study, by a study code of the same programme, or by a registry number whose title names the same drug) carries the treatment's own result. A record that says such a stop says nothing about whether the treatment works is `misleading`. So is a quote cut before what the other study found.
+- **What the stop covered.** A stop of one part, cohort, arm or site's enrolment is not the whole trial's. A record that says the trial was terminated for it is `misleading`.
+- **Posted results.** When the source's posted result has several rows (categories, groups, time points), a record that shows one row as if it were the whole result is `misleading`. Check what the number is: a change from baseline, one category's count, a mean.
+- **Counts the record states** (how many outcomes, arms, people) must match the source's own lists.
+
+**Population rule (one rule for everyone):** flag the population only when the record lets a reader conclude the result for a group the source did not test, in a way that would change a decision: children vs adults, healthy volunteers vs patients, a biomarker- or line-of-therapy-defined subgroup vs everyone with the disease, a prevention population vs a treatment population. A quoted registry title that names the population counts as stating it. Leaving out finer detail (age bands within adults, severity grades) is not a problem on its own.
+
+Also note anything else that would confuse a reader or a model, even if the verdict is `ok`.
+
+Keep an `ok` short: `reading2` and `source_says` one short sentence each, `problems` and `classes` empty unless you note something. Any other verdict gets every problem in full.
+
+## Output
+
+Write two files next to the input, named after it (`packets_f1.json` gives `result_f1.json` and `result_f1.md`):
+
+- `result_<batch>.json`: a list, one object per record: `id`, `source_id`, `reading1`, `reading2`, `source_says` (one sentence: what the source tested and how it ended), `verdict`, `problems` (a list of short strings), `classes` (a list of short labels, one per kind of problem, reused across records where it is the same kind; empty when there is none).
+- `result_<batch>.md`: counts by verdict; then the problems grouped by class, with a count and up to five record IDs each, and one sentence on what the class is and why it would mislead or confuse.
+
+Be strict and concrete. Quote the words that cause each problem. Do not suggest fixes beyond one line per class. Do not edit any other file.
+
+For every record you judge `misleading` or `wrong`, quote the exact words that cause it and the source's words they contradict.
+
+Finally, reply with the counts by verdict, the classes found with their counts, and anything you did differently from this procedure and why (for example, if you read a packet before its reading 1 was written).
+
+## Changes from v3 (round 3, 3 Dec 2026)
+
+- First lines in a file of their own, read first (two round-2 auditors could not keep reading 1 blind).
+- `classes` is a list (round-2 auditors each tagged several classes per record).
+- One stated population rule (round-2 auditors applied different thresholds).
+- Dates are in ClinicalTrials.gov packets; eligibility is not, and the brief no longer promises it.
+- A short description of how the records are written, because mapper 0.11 quotes the registry and names whose reading of the stop reason it is.
+- Deviations from the procedure are reported.
+
+## Changes from v4 (round 4, 3 Dec 2026)
+
+- Four checks every ClinicalTrials.gov record gets, from the checker test: another study of the same treatment, what a stop covered, posted results with several rows, counts against the source's lists (L-ctgov-42 to 44; the session agents passed all four natural records, Sonnet two).
+- An `ok` is written short, because half of a checker's cost is its output and most records pass.
+- This brief is also the gate's: `review/checker.py` reads it from the repository (`review/checker-brief.md`).
