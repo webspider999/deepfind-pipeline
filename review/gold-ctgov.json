@@ -605,6 +605,33 @@
    "expect": {
     "summary_has": "Head And Neck"
    }
+  },
+  {
+   "nct": "NCT00120289",
+   "lesson": "L-ctgov-46",
+   "found_by": "blind audit of the gate's passes (A-70)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "measuring Composite End Point of CHD Death,"
+   }
+  },
+  {
+   "nct": "NCT02510911",
+   "lesson": "L-ctgov-46",
+   "found_by": "blind audit of the gate's passes (A-67)",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Radiopaque marker"
+   }
+  },
+  {
+   "nct": "NCT00300885",
+   "lesson": "L-ctgov-46",
+   "found_by": "blind audit of the gate's passes (A-68)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "(BAY)"
+   }
   }
  ]
 }

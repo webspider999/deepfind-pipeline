@@ -22,6 +22,12 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
                      study tested the same treatment (checker test, 3 Dec 2026, L-ctgov-44; mapper 0.12 writes neither)
   result_cut         a quoted stop reason cut before what a study found ("did not meet the…" primary endpoint; NCT05439941,
                      NCT01251354, L-ctgov-44)
+  measure_cut_silent the measure in a first line cut without an ellipsis, past a qualifier, so it reads as another measure
+                     (blind audit of the gate's passes, 3 Dec 2026: NCT00120289 AIM-HIGH "measuring Composite End Point of
+                     CHD Death," for a five-part composite)
+  title_altered      a quoted title that is not the registry's own words ("Sorafenib (BAY)…" for "(BAY 43-9006)", NCT00300885)
+  procedure_as_base  a measurement procedure named as what a treatment was added to ("Caffeine added to Radiopaque marker",
+                     NCT02510911)
 
   python -I review/scans.py --remap remap.json --zero <scan,scan,...>   the run's gate (Web, 3 Dec 2026: no issue any check
       has caught may ship again): exits 1 if a named scan finds anything; prints counts and IDs only, never record text
@@ -40,6 +46,10 @@ REASON_WORDS = re.compile(r"futil\w*|efficac\w*|benefit\w*|safety|toxic\w*|harm\
 RESULT = re.compile(r"(?i)\b(?:end ?-?points?|objectives?|outcomes?|goals?)\s+(?:was|were|will|would|could)\s+not\s+(?:be\s+)?"
                     r"(?:met|reached|achieved)|\b(?:did|does|will|would) not (?:meet|reach|achieve) (?:the |its |their )?"
                     r"(?:co-?primary |primary |main )?(?:efficacy )?(?:end ?-?points?|objectives?)")
+QUALIFIER = re.compile(r"(?i)^[\s,;:-]*(at|from|through|during|after|before|by|as|measured|using|over|within|until|on|per|in|"
+                       r"assessed|evaluated|defined|via|up to|between|since|following)\b")
+PROCEDURE = re.compile(r"(?i)marker|x-?ray|imaging|\bscan\b|assessment|questionnaire|biopsy|sampling|blood draw|monitoring|"
+                       r"measurement|screening test|amniocentesis")
 INTERNAL = re.compile(r"\bwhat a model reads as\b|\bwhat DeepFind's rules read as\b|\bfocal DV\b|\bDV\b")
 
 
@@ -94,6 +104,17 @@ def scan(records):
                 found = RESULT.search(full.group(1))
                 if found and found.group(0).lower() not in q.group(1).lower():
                     hits["result_cut"].append(rid)
+            m = re.search(r", measuring (.+?), was ", s)
+            mc = re.search(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.?$", c)
+            if m and mc and m.group(1) != mc.group(1) and mc.group(1).startswith(m.group(1)) \
+                    and not m.group(1).endswith("\u2026") and not QUALIFIER.match(mc.group(1)[len(m.group(1)):]):
+                hits["measure_cut_silent"].append(rid)
+            mt, ct = re.search(r'trial, "(.*?)"(?: \(|,)', s), re.search(r'^In the trial "(.*?)", ', c)
+            if mt and ct and not ct.group(1).startswith(mt.group(1).rstrip("\u2026")):
+                hits["title_altered"].append(rid)
+            ma = re.search(r" added to (.+?) (?:meets|can be used|shows)", c)
+            if ma and PROCEDURE.search(ma.group(1)):
+                hits["procedure_as_base"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
         if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
@@ -109,7 +130,8 @@ def scan(records):
 
 
 NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
-         "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut")
+         "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut",
+         "measure_cut_silent", "title_altered", "procedure_as_base")
 
 
 def main():
