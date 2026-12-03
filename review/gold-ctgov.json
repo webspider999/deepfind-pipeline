@@ -617,7 +617,7 @@
   },
   {
    "nct": "NCT02510911",
-   "lesson": "L-ctgov-46",
+   "lesson": "L-ctgov-47",
    "found_by": "blind audit of the gate's passes (A-67)",
    "status": "open",
    "expect": {
@@ -626,11 +626,38 @@
   },
   {
    "nct": "NCT00300885",
-   "lesson": "L-ctgov-46",
+   "lesson": "L-ctgov-48",
    "found_by": "blind audit of the gate's passes (A-68)",
    "status": "open",
    "expect": {
     "summary_lacks": "(BAY)"
+   }
+  },
+  {
+   "nct": "NCT00905398",
+   "lesson": "L-ctgov-49",
+   "found_by": "blind audit of the gate's passes (A-67)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "and low…"
+   }
+  },
+  {
+   "nct": "NCT01416181",
+   "lesson": "L-ctgov-50",
+   "found_by": "blind audit of the gate's passes (A-69)",
+   "status": "open",
+   "expect": {
+    "summary_has": "Multiple Sclerosis"
+   }
+  },
+  {
+   "nct": "NCT01601873",
+   "lesson": "L-ctgov-50",
+   "found_by": "blind audit of the gate's passes (A-68)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "at planned interim…"
    }
   }
  ]

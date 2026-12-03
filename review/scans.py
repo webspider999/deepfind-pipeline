@@ -28,6 +28,16 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   title_altered      a quoted title that is not the registry's own words ("Sorafenib (BAY)…" for "(BAY 43-9006)", NCT00300885)
   procedure_as_base  a measurement procedure named as what a treatment was added to ("Caffeine added to Radiopaque marker",
                      NCT02510911)
+  reason_dangling    a quoted stop reason cut right after a word that invites the reader to finish it ("excessive toxicity
+                     and low…" for "low compliance to the protocol scheme", NCT00905398 blind audit, 3 Dec 2026)
+  no_condition       a ClinicalTrials.gov first line that names none of the trial's conditions (a cut or brand-only title:
+                     "Propaten…" NCT01601873, natalizumab "…With Secondary…" NCT01416181; blind audit, 3 Dec 2026)
+  groups_hidden      a posted result that shows some groups and says "(and N more groups)": the hidden ones can carry the
+                     signal (LY3006072 NCT01640249: 6 of 6 on 40 mg had side effects, against 0 of 9 on placebo, hidden)
+  groups_overlap     posted groups whose sizes add up to more than were enrolled: dose periods or overlapping sets shown as
+                     separate arms (domagrozumab NCT02310763, 80 + 78 + 76 shown for 121 enrolled)
+
+  Every scan here that has a confirmed finding also blocks first IDs: review/issue-block.json, review/issuable.py.
 
   python -I review/scans.py --remap remap.json --zero <scan,scan,...>   the run's gate (Web, 3 Dec 2026: no issue any check
       has caught may ship again): exits 1 if a named scan finds anything; prints counts and IDs only, never record text
@@ -45,7 +55,11 @@ REASON_WORDS = re.compile(r"futil\w*|efficac\w*|benefit\w*|safety|toxic\w*|harm\
                           r"inferior\w*|not (?:meet|met|achieve)\w*|lack of \w+|tolera\w*|death\w*")
 RESULT = re.compile(r"(?i)\b(?:end ?-?points?|objectives?|outcomes?|goals?)\s+(?:was|were|will|would|could)\s+not\s+(?:be\s+)?"
                     r"(?:met|reached|achieved)|\b(?:did|does|will|would) not (?:meet|reach|achieve) (?:the |its |their )?"
-                    r"(?:co-?primary |primary |main )?(?:efficacy )?(?:end ?-?points?|objectives?)")
+                    r"(?:co-?primary |primary |main )?(?:efficacy )?(?:end ?-?points?|objectives?)|"
+                    r"\bdid not meet the (?:study |trial |pre-?specified )?criteria")
+DANGLING = re.compile(r"(?i)\b(low|lower|high|higher|poor|no|not|insufficient|lack|lack of|limited|than|slow|without|less|"
+                      r"more|unexpected|unacceptable)\u2026$")
+NOT_CONDITION = {"healthy", "healthy volunteers", "healthy volunteer"}
 QUALIFIER = re.compile(r"(?i)^[\s,;:-]*(at|from|through|during|after|before|by|as|measured|using|over|within|until|on|per|in|"
                        r"assessed|evaluated|defined|via|up to|between|since|following)\b")
 PROCEDURE = re.compile(r"(?i)marker|x-?ray|imaging|\bscan\b|assessment|questionnaire|biopsy|sampling|blood draw|monitoring|"
@@ -115,6 +129,20 @@ def scan(records):
             ma = re.search(r" added to (.+?) (?:meets|can be used|shows)", c)
             if ma and PROCEDURE.search(ma.group(1)):
                 hits["procedure_as_base"].append(rid)
+            if q and DANGLING.search(q.group(1)):
+                hits["reason_dangling"].append(rid)
+            conds = [e["name"] for e in r.get("entities", []) if e.get("type") == "condition"
+                     and (e.get("name") or "").lower() not in NOT_CONDITION]
+            words = {w.lower() for x in conds for w in re.findall(r"[A-Za-z]{4,}", x)}
+            if words and not any(re.search(r"(?i)\b" + re.escape(w), s) for w in words):
+                hits["no_condition"].append(rid)
+            posted = r.get("outcome", {}).get("description", "")
+            if re.search(r"\(and \d+ more groups?\)", s + " " + posted):
+                hits["groups_hidden"].append(rid)
+            sizes = [int(x) for x in re.findall(r"\(n=(\d+)\)", posted)]
+            enrolled = (r.get("tested_on") or {}).get("sample_size")
+            if sizes and enrolled and sum(sizes) > enrolled * 1.05:
+                hits["groups_overlap"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
         if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
@@ -131,7 +159,8 @@ def scan(records):
 
 NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
          "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut",
-         "measure_cut_silent", "title_altered", "procedure_as_base")
+         "measure_cut_silent", "title_altered", "procedure_as_base", "reason_dangling", "no_condition", "groups_hidden",
+         "groups_overlap")
 
 
 def main():
