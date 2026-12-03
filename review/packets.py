@@ -1,0 +1,175 @@
+"""Build reader-audit packets from each source's own files (loop run 1, round 2; L-audit-5, L-audit-6; round 3 adds the
+registry's dates).
+
+  python -I review/packets.py --records picks.json --out-prefix DIR/packets_d --batch 25 \
+      --studies <ctgov-source or run>/studies.jsonl.gz --forrt-source <run>/forrt/source --nullreg-repo <run>/nullreg/source/repo.tar.gz
+
+picks.json is a list of DeepFind records (or of {"record": ..., "calibration": true} to plant a known-bad record, unnamed,
+in a batch). Every packet is {"record": <record>, "source": <the source's own entry>}, read from the file the mapper read:
+  ClinicalTrials.gov  the registry entry, trimmed to what a record can draw on: titles, IDs, brief summary, conditions,
+                      keywords, MeSH terms, status, stop reason, dates (first submitted, start, completion, results posted),
+                      phases, design, enrollment, arms, interventions, primary outcomes, and the first primary outcome's
+                      posted results in full (not eligibility: the fetch does not keep it)
+  FReD                every row the record stands for, all fields
+  FLoRA               the row, all fields
+  Null Registry       the signed record file, all fields (problem.statement included)
+A record whose source entry cannot be found gets "source": {"missing": "<why>"}, so the auditor says what it could not check.
+Calibration items are listed in the --key file (keep it outside the auditors' folder), never marked in the packets.
+Each batch also gets <prefix><n>_summaries.json, the first lines alone in the packets' order, for reading 1 (round 3).
+"""
+import argparse
+import csv
+import gzip
+import json
+import os
+import random
+import re
+import tarfile
+
+
+def _get(d, *path):
+    for p in path:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(p)
+    return d
+
+
+def ctgov_entry(st: dict) -> dict:
+    ps = st.get("protocolSection", {})
+    idm, stm, dm = ps.get("identificationModule", {}), ps.get("statusModule", {}), ps.get("descriptionModule", {})
+    des, arms = ps.get("designModule", {}), ps.get("armsInterventionsModule", {})
+    out = {
+        "nctId": idm.get("nctId"),
+        "briefTitle": idm.get("briefTitle"),
+        "officialTitle": idm.get("officialTitle"),
+        "acronym": idm.get("acronym"),
+        "ids": [x.get("id") for x in idm.get("secondaryIdInfos", []) or []] + ([_get(idm, "orgStudyIdInfo", "id")] if _get(idm, "orgStudyIdInfo", "id") else []),
+        "briefSummary": dm.get("briefSummary"),
+        "conditions": _get(ps, "conditionsModule", "conditions"),
+        "keywords": _get(ps, "conditionsModule", "keywords"),
+        "registryMeshIndexing": [m.get("term") for m in _get(st, "derivedSection", "conditionBrowseModule", "meshes") or []],
+        "overallStatus": stm.get("overallStatus"),
+        "whyStopped": stm.get("whyStopped"),
+        "phases": des.get("phases"),
+        "studyType": des.get("studyType"),
+        "designInfo": des.get("designInfo"),
+        "enrollment": des.get("enrollmentInfo"),
+        # round-2 audit (process finding): the fetch keeps 7 modules, no eligibility, so whether healthy volunteers took part is
+        # not in the packet and the brief no longer promises it; the dates are (statusModule), for `preregistered` and `dates`
+        "dates": {k: v for k, v in (("firstSubmitted", stm.get("studyFirstSubmitDate")),
+                                    ("start", _get(stm, "startDateStruct", "date")),
+                                    ("primaryCompletion", _get(stm, "primaryCompletionDateStruct", "date")),
+                                    ("completion", _get(stm, "completionDateStruct", "date")),
+                                    ("resultsFirstPosted", _get(stm, "resultsFirstPostDateStruct", "date")),
+                                    ("lastUpdatePosted", _get(stm, "lastUpdatePostDateStruct", "date"))) if v},
+        "arms": [{"label": a.get("label"), "type": a.get("type"), "description": a.get("description"),
+                  "interventionNames": a.get("interventionNames")} for a in arms.get("armGroups", []) or []],
+        "interventions": [{"type": i.get("type"), "name": i.get("name"), "description": i.get("description"),
+                           "armGroupLabels": i.get("armGroupLabels"), "otherNames": i.get("otherNames")}
+                          for i in arms.get("interventions", []) or []],
+        "primaryOutcomes": _get(ps, "outcomesModule", "primaryOutcomes"),
+        "hasResults": st.get("hasResults", False),
+    }
+    oms = _get(st, "resultsSection", "outcomeMeasuresModule", "outcomeMeasures") or []
+    first = next((o for o in oms if o.get("type") == "PRIMARY"), None)
+    if first:
+        out["firstPrimaryResult"] = first           # in full: groups, denominators, classes, analyses
+    return {k: v for k, v in out.items() if v not in (None, [], "")}
+
+
+def load_ctgov(path: str, wanted: set) -> dict:
+    op = gzip.open if path.endswith(".gz") else open
+    got = {}
+    for line in op(path, "rt"):
+        m = re.search(r'"nctId"\s*:\s*"(NCT\d{8})"', line)
+        if m and m.group(1) in wanted:
+            st = json.loads(line)
+            got[m.group(1)] = ctgov_entry(st)
+    return got
+
+
+def read_csv(path: str) -> list:
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def load_nullreg(tar_path: str) -> dict:
+    got = {}
+    with tarfile.open(tar_path) as t:
+        for m in t.getmembers():
+            if m.isfile() and "/registry/records/" in m.name and m.name.endswith(".json"):
+                body = json.load(t.extractfile(m))
+                got[os.path.basename(m.name)[:-5]] = body
+    return got
+
+
+def source_of(rec: dict, ctgov: dict, fred: dict, flora: dict, nullreg: dict):
+    src = rec.get("source", {})
+    name, rid = src.get("name", ""), src.get("record_id", "")
+    if name.startswith("ClinicalTrials.gov"):
+        return ctgov.get(rid) or {"missing": f"{rid} is not in the fetched registry entries given to the packet builder"}
+    if "FReD" in name:
+        uids = [u.strip() for u in rid.split(",")]
+        rows = [fred[u] for u in uids if u in fred]
+        if len(rows) != len(uids):
+            return {"missing": f"FReD rows not found: {[u for u in uids if u not in fred]}"}
+        return rows
+    if "FLoRA" in name:
+        return [flora[rid]] if rid in flora else {"missing": f"FLoRA row {rid} not found"}
+    if name == "Null Registry":
+        h = rid.split(":")[-1]
+        return nullreg.get(h) or {"missing": f"Null Registry record {h} not found in the pinned repository"}
+    return {"missing": f"no packet builder for source {name!r}"}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--records", required=True)
+    ap.add_argument("--out-prefix", required=True)
+    ap.add_argument("--batch", type=int, default=25)
+    ap.add_argument("--studies")
+    ap.add_argument("--forrt-source")
+    ap.add_argument("--nullreg-repo")
+    ap.add_argument("--seed", type=int, default=0, help="where in each batch a calibration item goes")
+    ap.add_argument("--key", help="where to list the calibration items: keep it outside the folder the auditors read")
+    a = ap.parse_args()
+    picks = json.load(open(a.records))
+    items = [(p["record"], True, p.get("batch")) if "calibration" in p else (p, False, None) for p in picks]
+    wanted = {r["source"]["record_id"] for r, _, _ in items if r["source"]["name"].startswith("ClinicalTrials.gov")}
+    ctgov = load_ctgov(a.studies, wanted) if a.studies and wanted else {}
+    fred = flora = {}
+    if a.forrt_source:
+        fred = {r["effect_uid"]: r for r in read_csv(os.path.join(a.forrt_source, "fred", "fred.csv"))}
+        fp = os.path.join(a.forrt_source, "flora", "flora.csv")
+        flora = {r["id"]: r for r in read_csv(fp)} if os.path.exists(fp) else {}
+    nullreg = load_nullreg(a.nullreg_repo) if a.nullreg_repo else {}
+    plain = [(r, False) for r, c, _ in items if not c]
+    calib = [(r, b) for r, c, b in items if c]
+    batches = [plain[i:i + a.batch] for i in range(0, len(plain), a.batch)]
+    rnd = random.Random(a.seed)
+    key = {}
+    for rec, b in calib:
+        bi = b if b is not None else rnd.randrange(len(batches))
+        pos = rnd.randrange(len(batches[bi]) + 1)
+        batches[bi].insert(pos, (rec, True))
+        key.setdefault(f"{a.out_prefix}{bi + 1}", []).append(rec["id"])
+    missing = 0
+    for i, bt in enumerate(batches, 1):
+        packets = []
+        for rec, _ in bt:
+            src = source_of(rec, ctgov, fred, flora, nullreg)
+            missing += isinstance(src, dict) and "missing" in src
+            packets.append({"record": rec, "source": src})
+        json.dump(packets, open(f"{a.out_prefix}{i}.json", "w"), indent=1, ensure_ascii=False)
+        # round 3 (round-2 process finding): reading 1 is of the first line alone, so the first lines come in a file of their
+        # own, read before the packets (two round-2 auditors could not keep reading 1 blind)
+        json.dump([{"id": p["record"]["id"], "summary": p["record"]["summary"]} for p in packets],
+                  open(f"{a.out_prefix}{i}_summaries.json", "w"), indent=1, ensure_ascii=False)
+        print(f"{a.out_prefix}{i}.json", len(packets))
+    json.dump(key, open(a.key or f"{a.out_prefix}_key.json", "w"), indent=1)
+    print("packets without a source entry:", missing)
+
+
+if __name__ == "__main__":
+    main()

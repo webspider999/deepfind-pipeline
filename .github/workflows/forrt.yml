@@ -35,6 +35,8 @@ jobs:
       - name: Map and validate
         run: |
           if [ -f forrt/run.py ]; then python -m forrt.run --source data/forrt/source --out data/forrt; else echo "no mapper yet: source only"; fi
+      - name: Gate (Web, 3 Dec 2026, no issue any check has caught may ship again)
+        run: python -I review/scans.py data/forrt/records.jsonl.gz --zero shared_sentence,double_stop,part_tag,backticks,internal_words,trailing_tag,numbers_as_words,false_tail
       - name: Encrypt the output and commit only the encrypted files to run-output
         env:
           TOKEN: ${{ github.token }}

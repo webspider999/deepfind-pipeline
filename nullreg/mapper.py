@@ -18,7 +18,8 @@ How each field maps (the format's source table):
   counts_against_claim   yes
   transferability        scope renamed (universal -> broad, environment_bound -> setup_bound, data_bound ->
                          sample_bound); transferability.notes, the author's own view of where it does not apply,
-                         goes to does_not_apply_when
+                         goes to does_not_apply_when (0.4: notes that say where it applies go with tested_on instead)
+  summary                "Trying to <goal>: \"<failure.point, first sentence>\" (one entry in the Null Registry ...)" (0.4)
   confidence_tier        deposited; reproduced only when a signed verification record by another identity confirms it.
                          The author's own confidence.level is kept in original_labels and never used: in the
                          registry's own rules an author cannot raise it, and its seed records set it themselves.
@@ -39,7 +40,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.3"
+MAPPER = "nullregistry-mapper 0.4"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -133,21 +134,44 @@ def claim_of(statement: str, approach: str) -> str:
     toks = lambda t: [w.strip(",.;:").lower() for w in t.split()]
     g, h = " ".join(toks(goal)), toks(how)
     if any(" ".join(h[i:i + 3]) in g for i in range(len(h) - 2)):   # "for f in $(ls)" in both
-        return f"It is possible to {goal} (the approach the deposit tried)."
+        return f"It is possible to {goal} (the approach that was tried)."  # 0.4: "the deposit" was DeepFind's word
     return f"It is possible to {goal}, this way: {how}."
 
 
-def summary_of(statement: str, approach: str, mode: str, confirmed: int) -> str | None:
-    # mapper 0.3 (reader audit): "Null Registry deposit" explained nothing to a newcomer; the short form only when needed
+def first_sentence(v: str) -> str:
+    v = re.sub(r"\s+", " ", v).strip().replace("`", "").replace('"', "'")
+    return re.split(r"(?<=[.;])\s", v, maxsplit=1)[0].rstrip(" .;")
+
+
+def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: str | None = None) -> str | None:
+    # mapper 0.3 (reader audit): "Null Registry deposit" explained nothing to a newcomer; the short form only when needed.
+    # mapper 0.4 (round-2 audit): what happened in the record's own words (failure.point), not DeepFind's wording of its mode
+    # code ("it ran out of resources" for a repository that never shrinks, DF930526715629); the mode's wording only when the
+    # record's words will not fit.
     checked = (f"confirmed by {confirmed} independent check{'s' if confirmed > 1 else ''}" if confirmed
                else "not yet checked by anyone else")
-    for sure in (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
-                 f"one entry in the Null Registry of failed approaches, {checked}"):
-        for goal in (statement, approach):
-            s = f"Trying to {lcfirst(goal.rstrip('.')).replace('`', '')}: {MODE[mode]} ({sure})."
+    said = first_sentence(point) if point else None
+    sures = (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
+             f"one entry in the Null Registry of failed approaches, {checked}")
+    goals = [lcfirst(g.rstrip('.')).replace('`', '') for g in (statement, approach)]
+    for room in ((None, 120, 80, 55) if said else ()):
+        w = said if not room or len(said) <= room else said[:said[:room].rfind(" ")].rstrip(" ,;:") + "\u2026"
+        for sure in sures:
+            for g in goals:
+                s = f"Trying to {g}: \"{w}\" ({sure})."
+                if len(s) <= 300:
+                    return s
+    for sure in sures:
+        for g in goals:
+            s = f"Trying to {g}: {MODE[mode]} ({sure})."
             if len(s) <= 300:
                 return s
     return None
+
+
+# mapper 0.4 (round-2 audit): six records' transferability.notes say where the failure applies ("Applies wherever the column
+# charset is utf8mb3"), not where it does not; under does_not_apply_when a model reads the opposite
+APPLIES = re.compile(r"(?i)^\s*(applies|it applies|holds|property of|specified across|universal|general|any |all |every )")
 
 
 def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
@@ -171,11 +195,18 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
     if author.get("type") not in PERFORMED_BY:
         return None, f"unknown author type ({author.get('type')})"
 
+    notes = text(trans.get("notes"))
+    applies, exceptions = None, notes
+    if notes and APPLIES.match(notes):
+        # the first sentence says where it applies; what follows ("Heap-organized tables ... are unaffected") is the exception
+        parts = re.split(r"(?<=[.;])\s+", notes.strip(), maxsplit=1)
+        # a sentence that ends in ";" ends there ("... (Dropout, BatchNorm, etc.);" became "etc.);.")
+        applies, exceptions = sentence(parts[0].rstrip(" ;:,")), (parts[1].strip() if len(parts) > 1 and parts[1].strip() else None)
     nr_id = rec["id"]
     # A confirmation counts only when someone other than the record's author signed it.
     confirmed = len({v["provenance"]["author"]["identity"] for v in confirmations or []
                      if v["provenance"]["author"]["identity"] != author.get("identity")})
-    summary = summary_of(statement, summary_a, mode, confirmed)
+    summary = summary_of(statement, summary_a, mode, confirmed, point)
     if not summary:
         return None, "summary sentence would not fit 300 characters"
     detail = text(approach.get("detail"))
@@ -190,7 +221,8 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
                "Outcome is failure.point and failure.evidence; method is "
                + ("approach.detail." if detail else "approach.summary (the record has no approach.detail)."),
                "transferability.scope renamed (universal to broad, environment_bound to setup_bound, data_bound to "
-               "sample_bound); transferability.notes kept as where it does not apply.",
+               "sample_bound); transferability.notes kept as where it does not apply, or, when they say where it applies, "
+               "with what it was tested on.",
                "The author's own confidence level is kept below and not used: DeepFind sets the tier from "
                "verification records."]
     if not env:
@@ -222,12 +254,13 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
         "version": 1, "status": "active", "record_licence": "CC-BY-4.0",
         "summary": summary,
         "claim": claim_of(statement, summary_a),
-        "tested_on": {"description": env or "Not stated by the source."},
+        "tested_on": {"description": (env or "Not stated by the source.") + (
+            f" Where it applies, in the author's words: \"{applies}\"" if applies else "")},
         "method": {"description": detail or summary_a},
         "outcome": {"description": f"{sentence(point)} Evidence in the record: {sentence(evidence)}"},
         "failure_type": "method_dead_end",
         "counts_against_claim": "yes",
-        "transferability": {"scope": SCOPE[scope], "does_not_apply_when": text(trans.get("notes"))},
+        "transferability": {"scope": SCOPE[scope], "does_not_apply_when": exceptions},
         "confidence_tier": "reproduced" if confirmed else "deposited",
     }
     if FIELD.get(fp.get("domain")):

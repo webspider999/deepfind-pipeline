@@ -6,7 +6,7 @@ Every record is checked with the format's own validator (`nrr.py`) before it is 
 
 Every fix to a mapper is logged in [`CHANGELOG.md`](CHANGELOG.md): the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
-## Mapper 1: ClinicalTrials.gov stopped trials (`ctgov/`, mapper 0.10)
+## Mapper 1: ClinicalTrials.gov stopped trials (`ctgov/`, mapper 0.12)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -37,7 +37,7 @@ What is left out, on purpose:
 
 When a record may count against its claim (mapper 0.3, widened in 0.7): two independent readers must agree. The classifier gives Negative or Safety at a score of at least 0.7, **and** fixed rules on the registry's own text (`ctgov/signals.py`) find a stated failure or harm, no stated success, evidence from this trial, harm not in the control arm or its drug and not doubted by the sponsor ("later found to be negligible"), no treatment other than the claimed one named as the subject (mapper 0.8: "Serious adverse events with prednisolone", the comparator), a trial that could assess the effect, and no sign the failure came from too few events or participants. Otherwise the trial is held for a person, never published as counting against its claim. Any stop reason that states success holds the trial, whatever the classifier says: the classifier never gives Success or Endpoint Met.
 
-Where the registry's text shows the classifier misread a stop, DeepFind's rules replace its reading and are named as the judge (`stop_reasons_by: rules:deepfind-ctgov@0.10`), and the outcome says what the rules read and what the model had said (mapper 0.7, Day 7 review):
+Where the registry's text shows the classifier misread a stop, DeepFind's rules replace its reading and are named as the judge (`stop_reasons_by: rules:deepfind-ctgov@0.12`), and the outcome says what the rules read and what the model had said (mapper 0.7, Day 7 review):
 - **Another study's result** (a study it names that is not this trial's own, by its acronym, sponsor or secondary ID, drug or title; a parent study an extension trial follows on from; "another … study", "a study was published", "bibliographic evidence", "after the episodic cluster study was terminated", "new emerging evidence"): Another Study, which is `unclear`. Evidence from outside a trial never counts against its claim.
 - **Futility in recruiting or running the trial** ("operational futility", "futility with regards to recruitment", "futility, unable to meet accrual goals"): Insufficient Enrolment or Logistics or Resources, which do not count.
 
@@ -45,6 +45,8 @@ How a record is built:
 - **The claim follows the stop reason** (mapper 0.7). Lack of efficacy or futility: "In <condition>, <treatment> meets this trial's primary outcome: <the first primary outcome that is not a safety or pharmacokinetic measure>." (or, with none, "… shows a benefit (this trial's primary outcomes measure only safety).", "only drug levels in the body" or "only safety and drug levels in the body": a failure to work is not a failure of drug levels, mapper 0.8). An area under the curve of the body's own response (C-peptide, antibody titres) is about whether it works. Safety: "In <condition>, <treatment> can be used safely as tested in this trial." Both: the two joined. Any other reason: the first primary outcome about whether it works, else the safety claim.
 - The treatment is taken from the registry's arm types and labels: interventions in experimental or other arms, not in placebo, sham, active-comparator or no-intervention arms, nor in an arm labelled as placebo or as standard care. A control-sounding name (placebo or placebos, sham, vehicle, dummy, a diluent, a positive or negative control, standard or usual care, no intervention, a control group, none, observation, a waiting list, best supportive care) is never named as the treatment, whatever arm it is filed under. When every arm is filed as a comparator, what only a placebo arm gets (saline) is left out. A study procedure (biomarker analysis, a pharmacological study, a questionnaire, survey or inventory, a quality-of-life assessment, a measurement, examination or walk test, sample collection, a biopsy, a scan or imaging, echocardiography, leukapheresis, sequencing, a laboratory technique such as PCR) is not a treatment when anything else is named (unless an arm gives it on its own: it is then what that arm tests, mapper 0.9.1, but not when the treatment is given in an arm filed as experimental and the procedure's own arm is not: blood draws in a reference group, a donor's leukapheresis, mapper 0.9.2), nor what an arm gives that only measures before and after another arm's treatment (mapper 0.9.2), nor is a name that is only a group or design ("Cohort 1", "Open-Label"). What a placebo arm or an arm labelled as a control also gets is the background (mapper 0.8: NCT00430677's "Placebo+Corticosteroids+MMF" arm, filed as experimental). A treatment every arm under test gives is the background, and the claim names what the arms differ by, when an arm filed as a comparator gives it alone (AIM-HIGH claims niacin). When the arm that gives it alone is filed as experimental or other, the registry cannot say which treatment is new, so the claim says what the arms gave, as these trials' titles do: "<shared> with or without <added>" ("rhuMAB-VEGF with or without docetaxel"; "INCB057643 with or without Gemcitabine or Paclitaxel"), never in a crossover or for the same drug in another form (mapper 0.9; 0.7 had named the backbone for a new drug, durvalumab for mRNA-2416, and 0.8 the new drug behind the backbone, gemcitabine and cisplatin for fianlimab). A drug the title names only as inducing what is studied ("Scopolamine-Induced Cognitive Impairment") is the challenge, not the treatment. The names leave out the part or arm a registry tags them with ("Part A", "Part 1 Blinded - "; from mapper 0.9.2 also with no colon after it, "Part 1 OMS302", "Arm B-Ipilimumab", "Part B, Cohort 1-", "Phase 2;" (0.9.3), but not "Group B Streptococcus"), a role prefix ("Comparator:"), and names that are only a cohort or phase ("Cohort 1 Not Previously Treated", "Phase 1b"); a group label whose brackets name the treatment gives the brackets ("Group A (Exparel plus supraclavicular block)"). A name with a comma is quoted in the claim and the sentence, so it shows where it ends. `source.changes` says which way was used.
 - **Mapper 0.10 (loop run 1, 1 Dec 2026).** The sentence says what the trial measured (", measuring <the first outcome about whether it works>,") and whose reading the stop reason is, in plain words ("an automatic classifier read its stop reason as …"). What every arm gets beside a comparison arm is named as what the treatment was added to ("Buparlisib added to Docetaxel"; "TAK-559 added to metformin"). A factorial trial names every factor, "(each tested on its own)". A supportive-care or prevention trial is "In people with <condition>". Condition entities are the registry's own MeSH indexing, kept only where a term shares a word with a listed condition or keyword. The registry's brief summary and official title are kept in `original_labels`, and a posted result of the first primary outcome in the outcome. Held for a person besides: a factorial trial that counts against its claim; a comparison of doses, routes or schedules of one treatment; a treatment the title names that the interventions do not list; harm on a drug added to the trial's own subject when the stop names no drug; a benefit stop; a pilot's stop/go criteria; the trial's own protocol code read as another study; a comparator named in the arm's own text.
+- **Mapper 0.11 (loop run 1, round 3, Web's decision of 3 Dec 2026).** The first line rests on the registry's own words: the trial's title and its stop reason, quoted, and whose reading of the reason it is ("read by a classifier as …", "which DeepFind reads as …"). The claim names the trial by its title. A quote cut to fit keeps the words its reading rests on (it starts at the sentence or clause that holds them, never inside a bracket); a cut keeps the word it ends on.
+- **Mapper 0.12 (round 4, 3 Dec 2026, from the checker test).** An `unclear` record no longer adds ", not showing whether it worked", nor a stop read as another study's result ", not on this trial's": both were false where the other study tested the same treatment. A quote keeps what a study found ("did not meet the primary endpoint", "the primary endpoint will not be reached") and the part, cohort or arm a stop covered; the title is cut before the quote is cut below those words. A posted result in several rows shows every row (up to six, by group). The count of other primary outcomes counts every one, two with one title included. Held besides: harm or failure in the placebo arm, or in "one of the treatment groups". The trial itself ("this Phase 1 study", "Study put on full clinical hold") and a study not yet run ("not to proceed with the larger study") are not another study; a lead study of the same programme is.
 - **Held for a person** (mapper 0.7, widened in 0.8) when no claim can state the trial rightly: it compares treatments with each other (head to head, no placebo or control arm; continuing a drug against stopping it included); the arm under test gives one of several treatments chosen for each participant ("one of the following" drugs, or a physician's choice between alternatives; not cohorts or randomised groups, mapper 0.9); the stop reason names only one arm, cohort or dose of several under test; the stop reason names a treatment the claim does not (a comparator, a background drug or another factor); or every treatment named is also given in a control arm that is not a placebo-then-drug arm ("followed by" in a dose description does not make it one).
 - The sentence says whose reading the stop reason is: "terminated for what a model reads as lack of efficacy or futility" (or "what DeepFind's rules read as …").
 - No two records share a sentence: a trial whose sentence would be another's carries its registry number in it.
@@ -55,7 +57,7 @@ How a record is built:
 
 The `ctgov` workflow runs all three steps on GitHub's runners (this needs internet access to ClinicalTrials.gov and Hugging Face), by hand (`limit`, and `raw_ncts` to keep chosen raw registry entries) or when a branch named `run/ctgov-<N>` or `run/ctgov-all` is pushed. **Unreviewed records are never committed in the clear to this public repo**: the output is encrypted (AES-256, with the key wrapped by the reviewer's RSA public key in `.github/run-output-key.pub.pem`) and only the encrypted files are committed, to the branch `run-output`.
 
-## Mapper 2: FORRT replication data (`forrt/`, mapper 0.6)
+## Mapper 2: FORRT replication data (`forrt/`, mapper 0.7)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -89,7 +91,7 @@ FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), p
 
 The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
-## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.2)
+## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.4)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -107,6 +109,22 @@ The Null Registry (records CC0) keeps one signed JSON file per agent or software
 
 The `nullregistry` workflow runs both steps on GitHub's runners (this workspace cannot reach nullregistry.org), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`.
 
+## The gate (round 4, 3 Dec 2026)
+
+Web, 3 Dec: a model checks every record that counts against its claim or is unclear before any ID is issued, and no issue any
+check has caught may ship again.
+
+- **In every run workflow,** before anything is written: the gold set (ClinicalTrials.gov) and the class scans held at zero
+  (`review/scans.py --zero`) must pass, or the run stops and commits nothing. The log names trials and expectations only.
+- **The checker** (`review/checker.py --batch`, workflow `checker`): Claude Opus 5.5 reads each record as a newcomer (its first
+  line alone), as an AI model (the whole record) and as a specialist (with the source entry), by the brief in
+  `review/checker-brief.md`, through the Message Batches API at half price. Before sending, the worst case of every request
+  must fit under the run's cap (at most $100, the Console workspace's monthly limit); the rest are "not checked".
+  Packets are built in the review workspace (`review/packets.py`) and reach the workflow encrypted; results come back
+  encrypted to `run-output`.
+- **The ledger** (`review/gate.py`): a record is checked once, and again only when the record, its source entry, the model or
+  the brief's version changes. `ok` passes; `misleading` and `wrong` are held; `unclear` is a wording finding.
+
 ## Tests
 
 ```
@@ -115,7 +133,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-348 tests, at least one per logged fix (278 for ClinicalTrials.gov, 62 for FORRT, 8 for the Null Registry), and a gold set (`review/gold-ctgov.json`, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, which every change must keep right. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+410 tests, at least one per logged fix (323 for ClinicalTrials.gov, 68 for FORRT, 10 for the Null Registry, 9 for the gate), and a gold set (`review/gold-ctgov.json`, 71 items, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, each saying what the record must and must not say and who found it, which every change must keep right. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

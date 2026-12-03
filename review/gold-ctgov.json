@@ -1,25 +1,529 @@
-{"about": "Gold set for the ClinicalTrials.gov mapper: real trials whose right reading is known, each from a finding (lesson ID). review/gold.py re-maps them and fails on any expectation broken. Add an item for every escape.",
+{
+ "about": "Gold set for the ClinicalTrials.gov mapper: real trials whose right reading is known, each from a finding (lesson ID). review/gold.py re-maps them and fails on any expectation broken. Add an item for every escape.",
  "items": [
-  {"nct": "NCT00366301", "lesson": "L-ctgov-5", "expect": {"held": "a factorial trial"}},
-  {"nct": "NCT00762957", "lesson": "L-ctgov-6", "expect": {"claim_has": "TAK-559 added to metformin"}},
-  {"nct": "NCT00080119", "lesson": "L-ctgov-6", "expect": {"claim_has": "Isoniazid (INH) added to Trimethoprim/Sulfamethoxazole"}},
-  {"nct": "NCT01911325", "lesson": "L-ctgov-12", "expect": {"claim_has": "Buparlisib added to Docetaxel"}},
-  {"nct": "NCT05930951", "lesson": "L-ctgov-12", "expect": {"held": "every arm gets the trial's main treatment"}},
-  {"nct": "NCT03791398", "lesson": "L-ctgov-13", "expect": {"claim_has": "ONC201 + Nivolumab"}},
-  {"nct": "NCT00558922", "lesson": "L-ctgov-13", "expect": {"held": "the title names a treatment"}},
-  {"nct": "NCT00343096", "lesson": "L-ctgov-14", "expect": {"held": ""}},
-  {"nct": "NCT00136591", "lesson": "L-ctgov-14", "expect": {"held": "every arm gets the treatment named"}},
-  {"nct": "NCT00994214", "lesson": "L-ctgov-14", "expect": {"counts": "yes"}},
-  {"nct": "NCT03100409", "lesson": "L-ctgov-15", "expect": {"held": "the stop reason reads like success"}},
-  {"nct": "NCT04610879", "lesson": "L-ctgov-15", "expect": {"held": "a pilot's stop/go"}},
-  {"nct": "NCT04052204", "lesson": "L-ctgov-15", "expect": {"held": "the study it names is this trial's own"}},
-  {"nct": "NCT00597649", "lesson": "L-ctgov-15", "expect": {"not_counts": "yes"}},
-  {"nct": "NCT00721110", "lesson": "L-ctgov-16", "expect": {"held": ""}},
-  {"nct": "NCT01386008", "lesson": "L-ctgov-6", "expect": {"held": ""}},
-  {"nct": "NCT00983437", "lesson": "L-sent-1", "expect": {"summary_has": "measuring mainly safety"}},
-  {"nct": "NCT04551066", "lesson": "L-sent-1", "expect": {"summary_has": "measuring Percentage of Participants"}},
-  {"nct": "NCT03323398", "lesson": "L-ctgov-3", "expect": {"claim_has": "with or without"}},
-  {"nct": "NCT00430677", "lesson": "L-ctgov-5", "expect": {"claim_has": "Abatacept"}},
-  {"nct": "NCT00755599", "lesson": "L-ctgov-4", "expect": {"held": "compares treatments"}},
-  {"nct": "NCT03938337", "lesson": "L-ctgov-11", "expect": {"skipped": ""}}
- ]}
+  {
+   "nct": "NCT00366301",
+   "lesson": "L-ctgov-5",
+   "expect": {
+    "held": "a factorial trial"
+   }
+  },
+  {
+   "nct": "NCT00762957",
+   "lesson": "L-ctgov-6",
+   "expect": {
+    "claim_has": "TAK-559 added to metformin"
+   }
+  },
+  {
+   "nct": "NCT00080119",
+   "lesson": "L-ctgov-6",
+   "expect": {
+    "claim_has": "Isoniazid (INH) added to Trimethoprim/Sulfamethoxazole"
+   }
+  },
+  {
+   "nct": "NCT01911325",
+   "lesson": "L-ctgov-12",
+   "expect": {
+    "claim_has": "Buparlisib added to Docetaxel"
+   }
+  },
+  {
+   "nct": "NCT05930951",
+   "lesson": "L-ctgov-12",
+   "expect": {
+    "held": "every arm gets the trial's main treatment"
+   }
+  },
+  {
+   "nct": "NCT03791398",
+   "lesson": "L-ctgov-13",
+   "expect": {
+    "claim_has": "ONC201 + Nivolumab"
+   }
+  },
+  {
+   "nct": "NCT00558922",
+   "lesson": "L-ctgov-13",
+   "expect": {
+    "held": "the title names a treatment"
+   }
+  },
+  {
+   "nct": "NCT00343096",
+   "lesson": "L-ctgov-14",
+   "expect": {
+    "held": ""
+   }
+  },
+  {
+   "nct": "NCT00136591",
+   "lesson": "L-ctgov-14",
+   "expect": {
+    "held": "every arm gets the treatment named"
+   }
+  },
+  {
+   "nct": "NCT00994214",
+   "lesson": "L-ctgov-14",
+   "expect": {
+    "counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT03100409",
+   "lesson": "L-ctgov-15",
+   "expect": {
+    "held": "the stop reason reads like success"
+   }
+  },
+  {
+   "nct": "NCT04610879",
+   "lesson": "L-ctgov-15",
+   "expect": {
+    "held": "a pilot's stop/go"
+   }
+  },
+  {
+   "nct": "NCT04052204",
+   "lesson": "L-ctgov-15",
+   "expect": {
+    "held": "the study it names is this trial's own"
+   }
+  },
+  {
+   "nct": "NCT00597649",
+   "lesson": "L-ctgov-15",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT00721110",
+   "lesson": "L-ctgov-16",
+   "expect": {
+    "held": ""
+   }
+  },
+  {
+   "nct": "NCT01386008",
+   "lesson": "L-ctgov-6",
+   "expect": {
+    "held": ""
+   }
+  },
+  {
+   "nct": "NCT00983437",
+   "lesson": "L-sent-1",
+   "expect": {
+    "claim_has": "meets this trial's primary outcome: Change From Baseline in the Total Score"
+   }
+  },
+  {
+   "nct": "NCT04551066",
+   "lesson": "L-sent-1",
+   "expect": {
+    "claim_has": "parsaclisib added to ruxolitinib meets this trial's primary outcome: Percentage of Participants",
+    "summary_has": "Participants With Myelofibrosis (LIMBER-313)"
+   }
+  },
+  {
+   "nct": "NCT03323398",
+   "lesson": "L-ctgov-3",
+   "expect": {
+    "claim_has": "with or without"
+   }
+  },
+  {
+   "nct": "NCT00430677",
+   "lesson": "L-ctgov-5",
+   "expect": {
+    "claim_has": "Abatacept"
+   }
+  },
+  {
+   "nct": "NCT00755599",
+   "lesson": "L-ctgov-4",
+   "expect": {
+    "held": "compares treatments"
+   }
+  },
+  {
+   "nct": "NCT03938337",
+   "lesson": "L-ctgov-11",
+   "expect": {
+    "skipped": ""
+   }
+  },
+  {
+   "nct": "NCT00848107",
+   "lesson": "L-ctgov-32",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT03642132",
+   "lesson": "L-ctgov-32",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT05327803",
+   "lesson": "L-ctgov-32",
+   "expect": {
+    "counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT01077518",
+   "lesson": "L-ctgov-34",
+   "expect": {
+    "held": "the comparator arm is named"
+   }
+  },
+  {
+   "nct": "NCT00450333",
+   "lesson": "L-ctgov-34",
+   "expect": {
+    "claim_lacks": "added to Dynepo"
+   }
+  },
+  {
+   "nct": "NCT00571714",
+   "lesson": "L-ctgov-34",
+   "expect": {
+    "claim_has": "betaine added to"
+   }
+  },
+  {
+   "nct": "NCT05708586",
+   "lesson": "L-ctgov-35",
+   "expect": {
+    "outcome_has": "row \"Post-Intervention\""
+   }
+  },
+  {
+   "nct": "NCT01599754",
+   "lesson": "L-ctgov-17",
+   "expect": {
+    "summary_has": "\"Adjuvant Axitinib Therapy of Renal Cell Cancer in High Risk Patients\""
+   }
+  },
+  {
+   "nct": "NCT02528877",
+   "lesson": "L-ctgov-36",
+   "expect": {
+    "claim_has": "Myelofibrosis\", Ruxolitinib"
+   }
+  },
+  {
+   "nct": "NCT00539838",
+   "lesson": "L-ctgov-36",
+   "expect": {
+    "claim_has": "(BEGIN)\", Ocrelizumab"
+   }
+  },
+  {
+   "nct": "NCT01958580",
+   "lesson": "L-word-11",
+   "expect": {
+    "claim_has": "Gemcitabine Hydrochloride, Docetaxel and Internal Radiation Therapy (and 2 more interventions)"
+   }
+  },
+  {
+   "nct": "NCT05063734",
+   "lesson": "L-ctgov-37",
+   "expect": {
+    "claim_has": "\", THR-687 meets",
+    "claim_lacks": "dose level"
+   }
+  },
+  {
+   "nct": "NCT02041091",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "held": "could not give the finding"
+   }
+  },
+  {
+   "nct": "NCT00260208",
+   "lesson": "L-ctgov-36",
+   "expect": {
+    "held": "compares treatments with each other"
+   }
+  },
+  {
+   "nct": "NCT00147355",
+   "lesson": "L-ctgov-33",
+   "expect": {
+    "held": "compares treatments with each other"
+   }
+  },
+  {
+   "nct": "NCT00580151",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "held": "the stop reason does not say the treatment failed"
+   }
+  },
+  {
+   "nct": "NCT01653418",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "claim_has": "can be used safely as tested",
+    "summary_has": "DeepFind reads as safety or side effects"
+   }
+  },
+  {
+   "nct": "NCT00973024",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT00609180",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "not_counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT01866709",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "summary_has": "measuring Change in Serum Potassium"
+   }
+  },
+  {
+   "nct": "NCT00414869",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "claim_lacks": "only safety"
+   }
+  },
+  {
+   "nct": "NCT00759720",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "claim_lacks": "Glibenclamide"
+   }
+  },
+  {
+   "nct": "NCT03715153",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "claim_lacks": "added to"
+   }
+  },
+  {
+   "nct": "NCT00740181",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "summary_has": "Decitabine",
+    "claim_lacks": ", chemotherapy meets"
+   }
+  },
+  {
+   "nct": "NCT01045928",
+   "lesson": "L-ctgov-38",
+   "expect": {
+    "claim_lacks": "polymorphism"
+   }
+  },
+  {
+   "nct": "NCT00683449",
+   "lesson": "L-ctgov-37",
+   "expect": {
+    "claim_lacks": "Dose (3"
+   }
+  },
+  {
+   "nct": "NCT04469062",
+   "lesson": "L-ctgov-37",
+   "expect": {
+    "claim_lacks": "dose levels"
+   }
+  },
+  {
+   "nct": "NCT05812183",
+   "lesson": "L-ctgov-35",
+   "expect": {
+    "claim_has": "Bariatric surgery and Medical weight loss (each in arms of its own)"
+   }
+  },
+  {
+   "nct": "NCT02963051",
+   "lesson": "L-ctgov-35",
+   "expect": {
+    "claim_has": "Copper, Disulfiram"
+   }
+  },
+  {
+   "nct": "NCT03635073",
+   "lesson": "L-ctgov-36",
+   "expect": {
+    "summary_has": "Adults and Children",
+    "claim_has": "(and 28 more primary outcomes)"
+   }
+  },
+  {
+   "nct": "NCT04936113",
+   "lesson": "L-ctgov-36",
+   "expect": {
+    "summary_has": "\"Continued Safety Evaluation of FB-401 in Children, Adolescents and Adults"
+   }
+  },
+  {
+   "nct": "NCT00603408",
+   "lesson": "L-ctgov-42",
+   "found_by": "checker test (Opus 5.5)",
+   "expect": {
+    "outcome_has": "\"Partial response\" 3"
+   }
+  },
+  {
+   "nct": "NCT01055067",
+   "lesson": "L-ctgov-42",
+   "found_by": "checker gate test (Opus 5.5, brief v5)",
+   "expect": {
+    "outcome_has": "\"Progressive disease\""
+   }
+  },
+  {
+   "nct": "NCT03889704",
+   "lesson": "L-ctgov-43",
+   "found_by": "checker test (Opus 5.5)",
+   "expect": {
+    "claim_has": "(and 2 more primary outcomes)"
+   }
+  },
+  {
+   "nct": "NCT05439941",
+   "lesson": "L-ctgov-44",
+   "found_by": "checker test (Opus 5.5)",
+   "expect": {
+    "summary_has": "did not meet the primary endpoint",
+    "summary_lacks": "not on this trial's"
+   }
+  },
+  {
+   "nct": "NCT01251354",
+   "lesson": "L-ctgov-44",
+   "found_by": "checker test (Opus 5.5)",
+   "expect": {
+    "summary_has": "the primary endpoint will not be reached"
+   }
+  },
+  {
+   "nct": "NCT00979134",
+   "lesson": "L-ctgov-44",
+   "found_by": "checker test (Opus 5.5, Sonnet 5.5)",
+   "expect": {
+    "summary_has": "Termination of study enrolment to Part C, Cohort 3"
+   }
+  },
+  {
+   "nct": "NCT03263091",
+   "lesson": "L-ctgov-44",
+   "found_by": "own checks (scan result_cut)",
+   "expect": {
+    "summary_has": "did not meet its primary efficacy endpoint"
+   }
+  },
+  {
+   "nct": "NCT00387348",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "held": "control arm"
+   }
+  },
+  {
+   "nct": "NCT00589693",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "held": "only part of a trial"
+   }
+  },
+  {
+   "nct": "NCT02372240",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "counts": "yes",
+    "summary_lacks": "another study"
+   }
+  },
+  {
+   "nct": "NCT04594681",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "not_counts": "yes",
+    "summary_lacks": "another study"
+   }
+  },
+  {
+   "nct": "NCT04836117",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "not_counts": "yes",
+    "summary_lacks": "another study"
+   }
+  },
+  {
+   "nct": "NCT01813643",
+   "lesson": "L-ctgov-41",
+   "found_by": "reader audit round 3",
+   "expect": {
+    "claim_lacks": "can be used safely"
+   }
+  },
+  {
+   "nct": "NCT06029439",
+   "lesson": "L-ctgov-39",
+   "found_by": "own checks (move read, 0.11)",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT03909295",
+   "lesson": "L-ctgov-39",
+   "found_by": "own checks (move read, 0.11)",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT04931862",
+   "lesson": "L-ctgov-40",
+   "found_by": "own checks (move read, 0.11)",
+   "expect": {
+    "summary_lacks": "another study"
+   }
+  },
+  {
+   "nct": "NCT02588261",
+   "lesson": "L-ctgov-40",
+   "found_by": "own checks (move read, 0.11)",
+   "expect": {
+    "not_counts": "yes"
+   }
+  },
+  {
+   "nct": "NCT05085366",
+   "lesson": "L-ctgov-40",
+   "found_by": "own checks (move read, 0.11)",
+   "expect": {
+    "summary_lacks": "another study"
+   }
+  }
+ ]
+}

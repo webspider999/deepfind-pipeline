@@ -11,10 +11,20 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   cut_headline       a summary that stops mid-phrase on an ellipsis (design check of v153, item 3)
   backticks          code marks shown as typed (design check of v153, item 5)
   internal_words     words only DeepFind's internals explain, in a summary (reader audit, 1 Dec 2026)
-  measure_missing    a ClinicalTrials.gov summary that does not say what the trial measured (reader audit, 1 Dec 2026)
+  measure_missing    a ClinicalTrials.gov summary that bears on its claim (counts against it, or unclear) and does not say what
+                     the trial measured (reader audit, 1 Dec 2026; from mapper 0.11 only these sentences carry the measure)
+  reason_cut_early   a quoted stop reason cut before the words its reading rests on (mapper 0.11 move review, 3 Dec 2026:
+                     "Independent Data Monitoring Committee recommendation to…", NCT03174522)
   trailing_tag       an arm, group or cohort tag at the end of a treatment name, "(Arm A)" (loop run 1: the part_tag scan
                      looked only at the start of names, L-check-1)
   numbers_as_words   a quote "in their words" that holds no words, only a statistic (reader audit, 1 Dec 2026)
+  false_tail         ", not on this trial's" or ", not showing whether it worked" after a stop reason: false where the other
+                     study tested the same treatment (checker test, 3 Dec 2026, L-ctgov-44; mapper 0.12 writes neither)
+  result_cut         a quoted stop reason cut before what a study found ("did not meet the…" primary endpoint; NCT05439941,
+                     NCT01251354, L-ctgov-44)
+
+  python -I review/scans.py --remap remap.json --zero <scan,scan,...>   the run's gate (Web, 3 Dec 2026: no issue any check
+      has caught may ship again): exits 1 if a named scan finds anything; prints counts and IDs only, never record text
 """
 import collections
 import gzip
@@ -25,6 +35,11 @@ import sys
 TRAIL = re.compile(r"(?i)([\(\[]\s*(arm|group|cohort|part|stage|level)\s*[A-Z0-9]{1,3}[a-z]?(\s*(and|&|,|/)\s*[A-Z0-9]{1,3}[a-z]?)*\s*[\)\]]"
                    r"|\s[-\u2013]\s*(arm|group|cohort|part)\s*[A-Z0-9]{1,3})(?=\s*(?: and | or | with | added to |,|\(and \d| meets| can be| shows|$))")
 TAG = re.compile(r"(?<![\w-])(part|phase|cohort|group|arm|stage|period)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+b?)(?![\w])", re.I)
+REASON_WORDS = re.compile(r"futil\w*|efficac\w*|benefit\w*|safety|toxic\w*|harm\w*|adverse|did not (?:meet|achieve|show|demonstrate)|fail\w*|unlikely|"
+                          r"inferior\w*|not (?:meet|met|achieve)\w*|lack of \w+|tolera\w*|death\w*")
+RESULT = re.compile(r"(?i)\b(?:end ?-?points?|objectives?|outcomes?|goals?)\s+(?:was|were|will|would|could)\s+not\s+(?:be\s+)?"
+                    r"(?:met|reached|achieved)|\b(?:did|does|will|would) not (?:meet|reach|achieve) (?:the |its |their )?"
+                    r"(?:co-?primary |primary |main )?(?:efficacy )?(?:end ?-?points?|objectives?)")
 INTERNAL = re.compile(r"\bwhat a model reads as\b|\bwhat DeepFind's rules read as\b|\bfocal DV\b|\bDV\b")
 
 
@@ -46,7 +61,9 @@ def scan(records):
             hits["shared_sentence"].append(rid)
         for t in (s, c):
             depth = 0
-            for ch in t:
+            # mapper 0.11 quotes the registry's title and stop reason; a bracket the registry itself leaves open is its own
+            # (NCT04980898 "Leg Ulcers Healing (")
+            for ch in re.sub(r'"[^"]*"', "", t):
                 depth += ch in "(["
                 depth -= ch in ")]"
             if depth > 0:
@@ -61,8 +78,22 @@ def scan(records):
                     hits["part_tag"].append(rid)
                     break
             # mapper 0.10 writes ", measuring <what>," into every sentence whose trial names a primary outcome
-            if (_get_outcomes(r) and ", measuring " not in s) or "what a model reads as" in s:
+            bears = r.get("counts_against_claim") in ("yes", "unclear")
+            if bears and ((_get_outcomes(r) and ", measuring " not in s) or "what a model reads as" in s):
                 hits["measure_missing"].append(rid)
+            q = re.search(r'reason given: "([^"]*)"', s)
+            full = re.search(r'Reason given in the registry: "(.*?)"\. ', r.get("outcome", {}).get("description", ""))
+            if bears and q and full and q.group(1).endswith("\u2026"):
+                kept = q.group(1).strip("\u2026").lower()
+                words = set(REASON_WORDS.findall(full.group(1).lower()))
+                if words and not any(w in kept for w in words):
+                    hits["reason_cut_early"].append(rid)
+            if ", not on this trial's" in s or ", not showing whether it worked" in s:
+                hits["false_tail"].append(rid)
+            if bears and q and full and q.group(1).endswith("\u2026"):
+                found = RESULT.search(full.group(1))
+                if found and found.group(0).lower() not in q.group(1).lower():
+                    hits["result_cut"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
         if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
@@ -77,17 +108,32 @@ def scan(records):
     return hits
 
 
+NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
+         "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut")
+
+
 def main():
-    records = []
-    for p in sys.argv[1:]:
-        records += [json.loads(l) for l in gzip.open(p, "rt")]
+    args, records, zero = sys.argv[1:], [], []
+    if "--zero" in args:
+        i = args.index("--zero")
+        zero = [x for x in args[i + 1].split(",") if x]
+        del args[i:i + 2]
+    if args and args[0] == "--remap":
+        records = [r for r, _ in json.load(open(args[1])).values() if r]
+    else:
+        for p in args:
+            records += [json.loads(l) for l in gzip.open(p, "rt")]
     hits = scan(records)
     print(f"{len(records)} records")
-    for name in ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks",
-                 "internal_words", "measure_missing", "trailing_tag", "numbers_as_words"):
+    for name in NAMES:
         ids = hits.get(name, [])
         print(f"  {name:16} {len(ids):6}  {', '.join(ids[:5])}")
+    broken = [n for n in zero if hits.get(n)]
+    if zero:
+        print(("GATE FAILED: " + ", ".join(f"{n} {len(hits[n])}" for n in broken)) if broken else
+              f"gate: {len(zero)} scans at zero")
+    return 1 if broken else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

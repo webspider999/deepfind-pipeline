@@ -77,6 +77,18 @@ jobs:
           # loop run 1, round 2 (L-check-9): the run keeps every registry entry it mapped, so review/remap.py can re-map
           # the whole run, not only trials fetched on the side
           gzip -c work/studies.jsonl > data/ctgov/studies.jsonl.gz
+      - name: Gate (Web, 3 Dec 2026, no issue any check has caught may ship again)
+        # Every gold item (a finding with what the record must and must not say) and every class scan held at zero must
+        # pass, or the run stops here and writes no records. The log names trials and expectations only, never record text.
+        env:
+          LIMIT: ${{ steps.lim.outputs.limit }}
+        run: |
+          set -euo pipefail
+          python -I review/remap.py --repo . --run data --studies work/studies.jsonl --out /tmp/remap.json
+          if [ "$LIMIT" = "0" ]; then MISSING=""; else MISSING="--allow-missing"; fi
+          python -I review/gold.py --gold review/gold-ctgov.json --remap /tmp/remap.json --quiet $MISSING
+          python -I review/scans.py data/ctgov/records.jsonl.gz --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail
+          rm -f /tmp/remap.json
       - name: Encrypt the output and commit only the encrypted files to run-output
         env:
           TOKEN: ${{ github.token }}

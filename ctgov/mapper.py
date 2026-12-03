@@ -10,6 +10,11 @@ the classifier (Negative or Safety, score at least YES_MIN_SCORE) and fixed rule
 registry's own text (signals.py: a failure or harm is stated, no success is stated, the
 evidence is from this trial, and the failure is not put down to too few events). Anything
 else is held for a person, never published as counting against its claim.
+
+Mapper 0.11 (3 Dec 2026, Web's decision after the round-2 reader audit): the summary sentence and the claim are built on the
+registry's own words. The sentence quotes the trial's title and its stop reason and says whose reading the reason is; the claim
+names the trial by its title. 0.7 to 0.10.1 rebuilt each trial from its condition list and intervention names, and every audit
+found what that lost: the population the title gives, a treatment a generic name hid, a comparison read as an add-on.
 """
 from __future__ import annotations
 
@@ -19,11 +24,10 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.10"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.12"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.10"
+RULES = "rules:deepfind-ctgov@0.12"
 STUDY_URL = "https://clinicaltrials.gov/study/"
-PUBMED_URL = "https://pubmed.ncbi.nlm.nih.gov/"
 SUMMARY_MAX = 300
 
 # Suspended trials are left out: they can restart, so "stopped early" could turn out false.
@@ -46,7 +50,7 @@ REASON_PHRASE = {
     "Logistics or Resources": "logistics or resources",
     "Study Staff Moved": "study staff moving",
     "Covid 19": "COVID-19",
-    "Another Study": "reasons to do with another study",
+    "Another Study": "about another study",  # mapper 0.11: shorter, so the registry's words keep their room
     "Regulatory": "regulatory reasons",
     "Study Design": "study design",
     "Interim Analysis": "an interim analysis",
@@ -55,11 +59,153 @@ REASON_PHRASE = {
     "No Context": "a reason given without context",
     "Invalid Reason": "a statement that gives no reason",
 }
-COUNTS_TAIL = {
-    "yes": "",
-    "no": ", which does not bear on whether it works",
-    "unclear": ", which does not show whether it worked",
-}
+# mapper 0.11: what the reading means for the claim, after the registry's own words
+# Round 4 (L-ctgov-44, the checker test): an `unclear` record no longer adds ", not showing whether it worked", nor a
+# stop read as another study's result ", not on this trial's". Both were false where the other study tested the same
+# treatment (NCT05439941 an extension whose parent EDP1815 trial "did not meet the primary endpoint"; NCT01251354 the
+# futility analysis of NCT00910091, BN83495 in the same disease): a reader took them as saying nothing about the treatment.
+COUNTS_TAIL = {"yes": "", "no": ", not about whether it works", "unclear": ""}
+
+
+def _first_reader(labelled_by: str) -> str:
+    return "an automatic classifier" if labelled_by.startswith("model:") else "the first reading"
+
+
+def _reading(cats: list[str]) -> str:
+    said = [c for c in cats if c not in EMPTY_REASONS] or cats
+    return " and ".join(REASON_PHRASE.get(c, c.lower()) for c in said)
+
+
+def _as_quote(text: str | None) -> str:
+    """Source words to quote inside DeepFind's sentence: inner double quotes become single, spaces folded, a closing full stop
+    dropped (the record's outcome keeps the registry's words exactly)."""
+    t = re.sub(r"\s+", " ", (text or "").replace('"', "'").replace("\u201c", "'").replace("\u201d", "'")).strip()
+    return t.rstrip(" .;:,")
+
+
+def _cut_words(text: str, limit: int | None) -> str:
+    """Cut at a word with an ellipsis, brackets closed; the whole text when it fits."""
+    if not limit or len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    # back to the last whole word, unless the cut already falls at a word's end (mapper 0.11: NCT00086684 "... continuation was
+    # futile." lost "futile", NCT01774851 "lack of efficacy." lost "efficacy")
+    if text[limit - 1] not in " ,;:.)]" and " " in cut[limit // 2:]:
+        cut = cut[:cut.rfind(" ")]
+    return balanced(cut.rstrip(" ,;:-(/.")) + "\u2026"
+
+
+# round 4 (L-ctgov-44): a stop reason that names the part, cohort, arm or stage whose enrolment or dosing stopped
+PART_STOP = re.compile(
+    r"(?i)\b(?:(?:termination|closure|closing|stopp?(?:ing|ed)?|halt(?:ing|ed)?|suspension|discontinuation|end)\s+of\s+)?"
+    r"(?:study\s+)?(?:enrol+ment|recruitment|accrual|dosing|randomi[sz]ation)\s+(?:to|in|into|of|for)\s+(?:the\s+)?"
+    r"(?:part|cohort|arm|group|stage)\b[^.;:]{0,30}")
+
+
+# round 4 (L-ctgov-44): what another study found, with what it is about ("the primary endpoint will not be reached")
+FOUND = re.compile(
+    r"(?i)(?:\b(?:the\s+)?(?:co-?primary|primary|secondary|main|key)?\s*(?:efficacy\s+)?(?:end\s?-?points?|objectives?|outcomes?|goals?)\s+)?"
+    r"\b(?:did|does|do|will|would|could|was|were|has|have|had)\s+not\s+(?:be\s+|been\s+)?"
+    r"(?:meet|met|reach|reached|achieve|achieved|show|shown|demonstrate|demonstrated|support|supported)\b[^.;:]{0,45}"
+    r"|\b(?:failed|fails)\s+to\s+\w+[^.;:]{0,40}"
+    r"|\black\s+of\s+(?:efficacy|benefit|effect|response)\b"
+    r"|\bfutil\w*\b")
+
+
+def _found(text: str) -> str | None:
+    """The stop reason's own words for what was found, the most specific first: a result not met or not reached, then a
+    failure, then lack of efficacy or futility."""
+    def trim(h: str) -> str:
+        # up to what was not met ("would not meet its primary efficacy endpoint"), not on into the next clause; a subject
+        # before "not" ("the objectives could not be reached") ends at the verb
+        m = re.search(r"(?i)\bnot\s+(?:be\s+|been\s+)?\w+", h)
+        if not m:
+            return h
+        n = re.search(r"(?i)^.*?\b(end ?-?points?|objectives?|outcomes?|goals?|criteri\w*|thresholds?)\b", h[m.end():])
+        return h[:m.end()] + (n.group(0) if n and len(n.group(0)) <= 45 else "")
+    hits = [trim(m.group(0).strip(" ,")) for m in FOUND.finditer(text)]
+    best = sorted(hits, key=lambda h: (0 if " not " in f" {h.lower()} " else 1 if h.lower().startswith("fail") else 2))
+    return best[0] if best else None
+
+
+def _join_key(text: str, a: str | None, b: str | None, most: int = 120) -> str | None:
+    """The span of the stop reason from one key's start to the other's end, when it is one sentence and short enough;
+    else the second key (what was found) if there is one, else the first."""
+    if not a or not b:
+        return a or b
+    i, j = text.find(a), text.find(b)
+    if i < 0 or j < 0:
+        return a if i >= 0 else b
+    lo, hi = min(i, j), max(i + len(a), j + len(b))
+    span = text[lo:hi]
+    return span if len(span) <= most and not re.search(r"[.;!?]\s", span) else b
+
+
+def _cut_reason(text: str, limit: int | None, key: str | None) -> str:
+    """Mapper 0.11: a stop reason cut to fit keeps the words its reading rests on. Cut from the start, 237 counts-against
+    records quoted no more than "Independent Data Monitoring Committee recommendation to…" (NCT03174522, "futility" further
+    on); the quote then starts at the clause that holds those words, after an ellipsis, never inside a bracket."""
+    if not limit or len(text) <= limit:
+        return text
+    k = -1
+    if key:  # as a whole word first: NCT00856661's "DIAS" is in "DIAS4" (its own) before "DIAS 3"
+        mk = re.search(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])", text)
+        k = mk.start() if mk else text.find(key)
+    if k < 0 or k + len(key) <= limit - 2:
+        return _cut_words(text, limit)
+    kend = k + len(key)
+    o = max(text.rfind("(", 0, k), text.rfind("[", 0, k))
+    if o >= 0 and not re.search(r"[)\]]", text[o:k]):
+        k = o  # NCT03948178 "the REFALS study (3119002; NCT03505021). Study ...": the key's bracket whole
+
+    stray, depth = set(), 0  # closing brackets the registry itself leaves unmatched (NCT02058108 "... for futility.]")
+    for i, ch in enumerate(text):
+        depth += ch in "(["
+        if ch in ")]":
+            if depth:
+                depth -= 1
+            else:
+                stray.add(i)
+
+    def no_stray_close(a: int) -> bool:
+        depth = 0
+        for i in range(a, min(len(text), a + limit)):
+            depth += text[i] in "(["
+            depth -= text[i] in ")]" and i not in stray
+            if depth < 0:
+                return False
+        return True
+    # where the quote starts: the earliest sentence that still keeps the key in the room, else the clause that holds it, else as
+    # many words before it as fit; never inside a bracket
+    fits = lambda a: kend - a <= limit - 4 and no_stray_close(a)
+    sentences = [x.end() for x in re.finditer(r"[.;?!] ", text[:k]) if fits(x.end())]
+    clauses = [x.end() for x in re.finditer(r"[,:] | - ", text[:k]) if fits(x.end())]
+    if sentences:
+        start = min(sentences)
+    elif clauses:
+        start = max(clauses)
+    else:
+        back = min(40, limit // 3)  # a third of the room before the key, the rest after it
+        start = text.find(" ", max(0, k - back) - 1) + 1 if k > back else 0
+        while start < k and not fits(start):
+            nxt = text.find(" ", start, k)
+            start = nxt + 1 if nxt >= 0 else k
+    piece = _cut_words(text[start:], limit - 1)
+    # round 4: a quote does not end on the first word or two of the next sentence ("…endpoint would be met. No…",
+    # NCT02964325); it ends at the full stop, the key kept
+    ends = [m.end() for m in re.finditer(r"[.;!?](?= )", piece)]
+    if piece.endswith("\u2026") and ends and len(piece) - ends[-1] < 25 and (not key or key.lower() in piece[:ends[-1]].lower()):
+        piece = piece[:ends[-1]]
+    return ("\u2026" + piece) if start > 0 else piece
+
+
+def _trial_title(ps: dict) -> str:
+    """Mapper 0.11 (Web's decision after the round-2 audit, 3 Dec 2026): the registry's own title says what was tested, on whom
+    and against what; DeepFind's rebuilt "<treatment> in <conditions>" lost the population in 71 of 212 audited records."""
+    brief = signals.clean(_get(ps, "identificationModule", "briefTitle")) or ""
+    official = signals.clean(_get(ps, "identificationModule", "officialTitle")) or ""
+    t = brief if len(brief) >= 20 or not official else official
+    return _as_quote(t or official)
 PHASES = {
     "EARLY_PHASE1": "early phase 1", "PHASE1": "phase 1", "PHASE2": "phase 2",
     "PHASE3": "phase 3", "PHASE4": "phase 4",
@@ -97,17 +243,23 @@ ARM_CONTROL_LABEL = re.compile(
     r"\b(placebos?|sham|vehicle|dummy)\b|^\s*([\w.]+\s*[:\-]?\s*){0,2}controls?\b|\b(usual|standard|routine|conventional|current)[- ](of[- ])?(oral )?(care|treatment|therapy|practice|management)\b"
     r"|\bno[- ](intervention|treatment)\b|\bwait[- ]?list|\bwaiting list|^\s*observation( only| alone)?\s*$", re.I)
 ARM_ACTIVE_LABEL = re.compile(r"\b(experimental|investigational|active|intervention)\b", re.I)
-ADD_WORDS = re.compile(r"\b(plus|with|and|followed|then|combined|combination)\b|\+", re.I)
 PLACEBO_ARMS = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "NO_INTERVENTION"}
 # Mapper 0.7 (Day 7 review): study procedures are never the treatment when something else is named (43 counts-against
 # trials named "Laboratory Biomarker Analysis", "Pharmacological Study", "Quality-of-Life Assessment" and the like,
 # typed as drugs). When only procedures are named, they are what was tested (a biopsy or imaging trial).
 ANCILLARY = re.compile(
+    # mapper 0.10.1 (re-audit c1): a test a participant goes through is not what is tested (NCT03745235 venipunctures,
+    # NCT05407038 painful test stimuli, NCT04461327 interviews and diaries)
+    r"\b(venipunctures?|venepunctures?|blood draws?|blood drawings?|interviews?|diar(y|ies)|cold pressor( test)?|quantitative sensory test\w*"
+    r"|photo[- ]?documentation|photograph(s|y|ing)?|swabbing|\d+-day swabbing"
+    r"|(experimental |test )?(pain|thermal|heat|cold|pressure|electrical) (stimul\w*|test\w*))\b|"
     r"^\s*(laboratory |correlative )?biomarkers? (analysis|analyses|studies|study|assessment)\s*$"
     r"|^\s*(pharmacological|pharmacokinetic|pharmacogenomic|pharmacodynamic|pharmacogenetic) (study|studies|analysis|sampling|assessment)\s*$"
     r"|\b(quality[- ]of[- ]life|QoL)\b[^.]*\b(assessment|questionnaire|survey|evaluation)\b|\bquestionnaires?\b|^\s*(\w+ )?survey( administration)?\s*$"
     r"|^\s*(bio)?specimen (collection|banking)\b|\bspecimen collection procedure\b"
     r"|^\s*(research |peripheral |optional )?(blood|tissue|tumou?r|serum|plasma) (draws?|samples?|sampling|collection|biopsy|biopsies)\s*$|^\s*research (tumou?r )?biops(y|ies)\s*$"
+    # mapper 0.11 (round-2 audit): NCT01045928 "polymorphism analysis", a correlative lab study, named as part of the regimen
+    r"|^\s*(gene |genetic |DNA |RNA |single nucleotide )?(polymorphism|genotyping|genotype|mutation|gene expression|sequencing|cytogenetic) (analysis|analyses|testing|assessment|study)\s*$"
     r"|^\s*(medical )?chart review\s*$|^\s*correlative stud(y|ies)\s*$|\bimmunohistochemistry staining method\b|^\s*flow cytometry\s*$|^\s*cytology\s*$"
     r"|^\s*(computed tomography|CT|CT scan|PET|PET scan|PET/CT( scan)?|MRI|SPECT( scan| imaging)?|SPECT/CT( scan| imaging)?|bone scan|ECG|EKG|electrocardiogram|echocardiogram|ultrasound|magnetic resonance imaging)\s*$"
     r"|^\s*positron emission tomography\b"
@@ -274,6 +426,8 @@ HOLD_SAME = f"{HOLD}: every arm gets the treatment named; the arms compare doses
 HOLD_TITLE = f"{HOLD}: the title names a treatment the registry's interventions do not list, so the claim cannot name what was given"
 HOLD_PILOT = f"{HOLD}: the stop reason names a pilot's stop/go or progression criteria, not a failure of the treatment"
 HOLD_OWN_STUDY = f"{HOLD}: the stop reason was read as resting on another study, but the study it names is this trial's own"
+HOLD_NO_DATA = f"{HOLD}: the trial could not give the finding its stop reason states (it measured only drug levels, or nobody received the treatment)"
+HOLD_INVERTED = f"{HOLD}: the comparator arm is named for the treatment the registry's arms give as added, so which was added cannot be told"
 HOLD_ADDON_HARM = f"{HOLD}: every arm gets the trial's main treatment, the stop for harm names no treatment, so the harm cannot be put on the one added"
 # Fix 3 (full run): below this score the classifier's Negative or Safety is not trusted. In the full run,
 # 429 of 3,349 "counts against" records rested on 0.5 to 0.7, where the misreads clustered.
@@ -390,7 +544,23 @@ SAFETY_MEASURE = re.compile(
     r"|clinical laboratory|vital signs?|physical exam\w*|\bECGs?\b|electrocardiogra\w*|recommended phase (2|ii) dose|\bRP2D\b"
     # mapper 0.8: NCT03107052 "Potentially Clinically Significant Abnormal Laboratory Results" read as an efficacy measure
     r"|laborator(y|ies) results?|abnormal laborator\w*|clinically significant (abnormal\w*|changes?)|suicid\w*|\bC-SSRS\b"
-    r"|injection[- ]site reactions?|anti-?drug antibod\w*", re.I)
+    r"|injection[- ]site reactions?|anti-?drug antibod\w*"
+    # mapper 0.11: NCT01114503 "Number of Participants With Laboratory Clinical Chemistry Abnormalities"
+    r"|laborator\w* (\w+ ){0,3}abnormalit\w*", re.I)
+# Mapper 0.11 (round-2 audit): an outcome is about safety when its safety words come before anything it measures for whether
+# the treatment works. NCT01866709 "Change in Serum Potassium Levels ..." also names adverse events, and NCT00414869 "The HVPG
+# will be evaluated ... after the Maximal Tolerated Dose", were read as measuring only safety.
+EFFICACY_CUE = re.compile(
+    r"(?i)\b(response|remission|survival|progression|pressure|gradient|HVPG|potassium|glucose|HbA1c|ha?emoglobin|score|scale"
+    r"|viral load|healing|pain|symptoms?|relapse|recurrence|weight|FEV1|efficacy|C-reactive|CRP|tumou?r size|cure|eradication)\b")
+
+
+def _is_safety(m: str) -> bool:
+    hit = SAFETY_MEASURE.search(m or "")
+    if not hit:
+        return False
+    cue = EFFICACY_CUE.search(m)
+    return not (cue and cue.start() < hit.start())
 PK_MEASURE = re.compile(
     r"pharmacokinetic|\bPK\b|\bC ?max\b|\bT ?max\b|\bAUC|area under the (plasma )?(concentration|curve)|half[- ]life|\bt ?1/2\b"
     r"|plasma (concentration|level)s?|serum (concentration|level)s? of (the )?(study )?drug|(drug|plasma|renal|total body|apparent|systemic) clearance"
@@ -412,7 +582,7 @@ def _is_pk(measure: str) -> bool:
     return True
 
 
-def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str], counts: str) -> str:
+def _claim(title: str, intv_text: str, primaries: list[str], cats: list[str], counts: str) -> str:
     """Mapper 0.7 (Day 7 review, format answer): a stopped trial's claim follows its stop reason.
 
     In the 0.6 run 273 trials stopped for lack of efficacy had a claim naming a safety measure (so the record read
@@ -422,16 +592,22 @@ def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str]
     measured, the first primary outcome about whether it works, else its safety."""
     # a measure the registry ends with a full stop must not end the claim with two (2,417 claims in the full run, mapper 0.3)
     measures = [x.rstrip(".:;, ") for x in primaries]
-    efficacy = [m for m in measures if not SAFETY_MEASURE.search(m) and not _is_pk(m)]
-    safety_only = bool(measures) and not efficacy and any(SAFETY_MEASURE.search(m) for m in measures)
+    efficacy = [m for m in measures if not _is_safety(m) and not _is_pk(m)]
+    safety_only = bool(measures) and not efficacy and any(_is_safety(m) for m in measures)
     # mapper 0.8: what the primary outcomes measure when none is about whether it works
-    has_pk = any(_is_pk(m) and not SAFETY_MEASURE.search(m) for m in measures)
+    has_pk = any(_is_pk(m) and not _is_safety(m) for m in measures)
     only = ("safety and drug levels in the body" if safety_only and has_pk else "safety" if safety_only
             else "drug levels in the body")
-    lead = f"In {cond_text}, {intv_text}"
-    safe = "can be used safely as tested in this trial"
+    # mapper 0.11: the trial named by its own title, so the claim says who was tested in the registry's words
+    lead = f"In the trial \"{title}\", {intv_text}"
+    safe = "can be used safely as tested"
     if efficacy:
-        works = f"meets this trial's primary outcome: {_listing(efficacy, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
+        # mapper 0.11 (round-2 audit): the count is of every other primary outcome (NCT03635073 said "and 4 more" of 28)
+        # round 4 (L-ctgov-43): only the one named leaves the count; NCT03889704 lists two "Jaw Opening" outcomes and a
+        # questionnaire, and removing every copy of the name said "and 1 more"
+        rest = list(measures)
+        rest.remove(efficacy[0])
+        works = f"meets this trial's primary outcome: {_listing([efficacy[0]] + rest, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
     elif measures and not safety_only:  # pharmacokinetic measures only: what the trial measured
         works = f"meets this trial's primary outcome: {_listing(measures, 1, 200, 'primary outcomes').rstrip('.:;, ')}"
     elif safety_only:
@@ -454,15 +630,6 @@ def _claim(cond_text: str, intv_text: str, primaries: list[str], cats: list[str]
     if safety_only:
         return f"{lead} {safe}."
     return f"{lead} {works}."
-
-
-def _shown_condition(c: str) -> str:
-    """Fix 5: 'Healthy' as a condition reads 'healthy volunteers' in sentences.
-    Mapper 0.9: a phase or part tag at its start is left out of the sentence (NCT01898156 "Phase 2 Portion : Small Cell
-    Lung Cancer(SCLC)"); the registry's list stays in tested_on."""
-    if HEALTHY.fullmatch(c.strip()):
-        return "healthy volunteers"
-    return re.sub(r"(?i)^\s*(phase|part|cohort|stage)\s*([0-9]+[a-z]?|[A-Z]|[IVX]+)( portion)?\s*:\s*(?=\S)", "", c)
 
 
 def draft_number(nct: str) -> int:
@@ -668,15 +835,28 @@ def _names_text(names: list[str], split, keep: int, limit: int, more: bool = Tru
     return _listing(names, keep, limit, "interventions", more, quote=True)
 
 
-def _subject(names: list[str], split, background: list[str], factorial: bool, keep: int, limit: int, more: bool = True) -> str:
-    """Mapper 0.10: the treatments as the claim and the sentence name them, with what they were added to, and a factorial
-    trial's factors said to be tested each on its own."""
+def _subject(names: list[str], split, background: list[str], factorial: bool, keep: int, limit: int, more: bool = True,
+             separate: bool = False) -> str:
+    """Mapper 0.10: the treatments as the claim names them, with what they were added to, and a factorial trial's factors said
+    to be tested each on its own. Mapper 0.11 (round-2 audit): treatments no arm gives together are said to be given in arms of
+    their own (NCT05812183 "Bariatric surgery and Medical weight loss" read as one combined treatment)."""
     t = _names_text(names, split, keep, limit, more)
     if background:
         t += " added to " + _listing(background, keep, limit, "treatments", more, quote=True)
     if factorial and len(names) > 1:
         t += " (each tested on its own)"
+    elif separate and len(names) > 1 and not split and not background:
+        t += " (each in arms of its own)"
     return t
+
+
+def _separate_arms(ps: dict, active: list[dict]) -> bool:
+    """Every arm gives at most one of the claimed treatments, and at least two arms give one each."""
+    arms = _arms(ps)
+    if len(active) < 2 or len(arms) < 2:
+        return False
+    per_arm = [sum(1 for i in active if lab in (i.get("armGroupLabels") or [])) for lab in arms]
+    return max(per_arm) <= 1 and sum(1 for n in per_arm if n == 1) >= 2
 
 
 def _norm_treatment(name: str) -> str:
@@ -717,6 +897,11 @@ def _claim_names(active: list[dict]) -> list[str]:
                     and re.search(r"(?i)\s(\+|plus|and|with)\s|\+", o) and len(o) <= 80), None) if core else None
         if ext:
             n = ext
+        # mapper 0.11 (round-2 audit): "Dose Group 1", "Treatment A" name nothing; the registry's other name does (MN-221)
+        if re.match(r"(?i)^(dose|group|arm|cohort|treatment|part|level|regimen|study drug|active|experimental|investigational product)\b", n):
+            other = next((o.strip() for o in (i.get("otherNames") or []) if o.strip() and not re.match(r"(?i)^(dose|group|arm|cohort|treatment)\b", o.strip())), None)
+            if other:
+                n = other
         # mapper 0.10: a code the registry also gives a name for reads with it ("DS102 (epeleuton)")
         if CODE_NAME.match(n):
             other = next((o.strip() for o in (i.get("otherNames") or []) if INN.match(o.strip() or "") and o.strip().lower() not in n.lower()), None)
@@ -1093,7 +1278,7 @@ TRAIL_TAG = re.compile(r"\s*([\(\[]\s*(arm|group|cohort|part|stage|level)\s*[A-Z
                        r"|\s[-–]\s*(arm|group|cohort|part)\s*[A-Z0-9]{1,3})\s*$", re.I)
 DOSE_LEVEL = re.compile(r"(?i)^\s*(dose\s+)?level\s*\d+[a-z]?\s*[:\-–]?\s*(?=\S)")
 DOSE_TOKENS = re.compile(r"(?i)\b\d+(\.\d+)?\s?(mg|mcg|µg|ug|g|ml|iu|mg/kg|mg/m2|%|units?|ug/kg|mcg/kg|x ?10\S*|vg)\b|\b(low|high|medium|mid|middle|standard|starting)[- ]dose\b|\bdose\b|\bdoses\b")
-CODE_NAME = re.compile(r"^[A-Z]{1,6}[- ]?\d[\w-]*$")
+CODE_NAME = re.compile(r"^[A-Z]{1,6}[- ]?\d[\w-]*$|^[A-Z]{2,6}$")  # 0.10.1: "OCA" (obeticholic acid) too
 INN = re.compile(r"^[A-Za-z][a-z]{4,}(\s[a-z]{3,})?$")
 COMPARE_TITLE = re.compile(r"(?i)\b(routes?|schedules?|intermittent|regimens? of|two doses|three doses|dosing (strateg|regimen|schedule)\w*"
                            r"|(high|low|standard)[- ]dose\b[^.]{0,30}\b(versus|vs\.?|compared|or)\b|comparing|comparison)\b")
@@ -1101,14 +1286,44 @@ TITLE_RT = {"SBRT", "SABR", "IMRT", "SRS", "WBRT", "TACE", "HIPEC", "ASCT", "HSC
 CANCER_WORDS = re.compile(r"(?i)cancer|carcinoma|tumou?r|neoplas|malignan|oncolog|lymphoma|leuk(a)?emia|sarcoma|melanoma|myeloma|metasta")
 SPLIT_NAME = re.compile(r"\s+(?:and|plus|with|\+)\s+|\s*\+\s*", re.I)
 NAME_GENERIC = {"therapy", "treatment", "standard", "current", "stable", "usual", "dose", "doses", "oral", "tablet", "tablets",
-                "injection", "infusion", "solution", "capsule", "regimen", "combination", "combined", "based", "care", "drug"}
+                "injection", "infusion", "solution", "capsule", "regimen", "combination", "combined", "based", "care", "drug",
+                "only", "alone", "plus", "with"}
 
 
 def _own_ids(ps: dict) -> set[str]:
-    """The trial's own names and IDs, upper case: acronym, sponsor ID, secondary IDs, NCT number."""
+    """The trial's own names and IDs, upper case: acronym, sponsor ID, secondary IDs, NCT number, and (mapper 0.11, round-2
+    audit) a name its title gives in brackets, letters only: NCT05263999 "... Graft Versus Host Disease (EQUATOR)", stopped
+    "based on the EQUATOR study data". Not a bracketed abbreviation of the words before it ("(COPD)"), a condition or a
+    treatment, and nothing with digits: titles bracket drug classes and other trials' numbers, "(PDE3-I)", "(NCT00152464)"."""
     idm = _get(ps, "identificationModule") or {}
     ids = [idm.get("nctId"), idm.get("acronym"), (idm.get("orgStudyIdInfo") or {}).get("id")] + [x.get("id") for x in (idm.get("secondaryIdInfos") or [])]
+    ids += _title_acronyms(ps)
     return {re.sub(r"[^A-Z0-9]", "", x.upper()) for x in ids if x and len(re.sub(r"[^A-Z0-9]", "", x.upper())) >= 4}
+
+
+SMALL_WORDS = {"of", "the", "and", "with", "in", "for", "a", "an", "to", "on", "or", "at", "by"}
+
+
+def _title_acronyms(ps: dict) -> list[str]:
+    """Names a title gives in brackets that are the trial's own (see _own_ids)."""
+    idm = _get(ps, "identificationModule") or {}
+    listed = " ".join((_get(ps, "conditionsModule", "conditions") or []) + (_get(ps, "conditionsModule", "keywords") or [])
+                      + [(i.get("name") or "") + " " + " ".join(i.get("otherNames") or [])
+                         for i in (_get(ps, "armsInterventionsModule", "interventions") or [])]).upper()
+    out = []
+    for t in (idm.get("briefTitle"), idm.get("officialTitle")):
+        for m in re.finditer(r"\(([A-Z]{4,12})\)", t or ""):
+            tok = m.group(1)
+            words = [w for w in re.findall(r"[A-Za-z]+", t[:m.start()]) if w.lower() not in SMALL_WORDS]
+            if "".join(w[0] for w in words).upper().endswith(tok):
+                continue  # an abbreviation of the words before it
+            if re.search(r"(?i)\b(study|trial|protocol)\s+[A-Z0-9][\w-]*\s*$|\b(extension|follow-?up|continuation|roll-?over)"
+                         r"\s+(of|from|to)\b[^()]{0,60}$|\bcompleted\b[^()]{0,40}$", t[:m.start()]):
+                continue  # NCT00853762 "Extension of Study 28063 (ATAMS)": the study it follows on from
+            if re.search(r"(?<![A-Z0-9])" + tok + r"(?![A-Z0-9])", listed):
+                continue
+            out.append(tok)
+    return out
 
 
 def _names_own(ps: dict, text: str) -> str | None:
@@ -1118,7 +1333,184 @@ def _names_own(ps: dict, text: str) -> str | None:
     for own in _own_ids(ps):
         if own in words:
             return own
+    # mapper 0.11 (round-2 audit): NCT00973024 "lack of efficacy in PAI2003", its own secondary ID being 42160443PAI2003. The end
+    # of an ID only: its start is often the drug's code ("NMRA-335140" in NMRA-335140-501, "AKST4290" in AKST4290-231), which
+    # other trials of the drug share
+    for w in words:
+        if len(w) >= 6 and re.search(r"[A-Z]", w) and re.search(r"\d", w):
+            for own in _own_ids(ps):
+                if len(own) > len(w) and own.endswith(w):
+                    return own
     return None
+
+
+THIS_TRIAL = re.compile(r"(?i)\b(this|the present|the current) (study|trial)\b")
+OTHER_NAMED = re.compile(r"\b[A-Z][A-Z0-9]{2,}(?:-[A-Z0-9]+)+\b|\b[A-Z]{4,}\b")  # PARAGON-HF, SKYLINE, B9991010-like names
+
+
+# What participants are undergoing, in the title's words (mapper 0.10.1): "Undergoing Radiation Therapy", "During ... Donor Stem
+# Cell Transplant", "cisplatin-induced". Reaches the title's last word.
+SETTING_DROP = re.compile(r"(?i)\b(undergoing|receiving|during|after|following|treated with|caused by)\s+(an?\s+|the\s+)?(([\w-]+(\s+|$)){1,6})"
+                          r"|\b[\w-]+[- ]induced\b")
+
+
+def _drop_setting(ps: dict, active: list[dict]) -> list[dict]:
+    """Mapper 0.10.1: in a supportive-care or prevention trial, a treatment the title names only as what participants are
+    undergoing is the setting, not what is tested (NCT02528877 ruxolitinib "in Preventing Acute Graft-versus-Host Disease
+    During ... Donor Stem Cell Transplant" claimed the transplant first; NCT00031798 methylphenidate "in Patients Undergoing
+    Radiation Therapy" claimed "methylphenidate hydrochloride and radiation therapy")."""
+    if _get(ps, "designModule", "designInfo", "primaryPurpose") not in ("SUPPORTIVE_CARE", "PREVENTION"):
+        return active
+    title = " ".join(x for x in (_get(ps, "identificationModule", "briefTitle"), _get(ps, "identificationModule", "officialTitle")) if x)
+    spans = " ".join(m.group(0) for m in SETTING_DROP.finditer(title)).lower()
+    if not spans:
+        return active
+    outside = SETTING_DROP.sub(" ", title).lower()
+    stems = {w[:7] for w in re.findall(r"[a-z][a-z-]{3,}", spans) if w not in {"undergoing", "receiving", "during", "after", "following", "treated", "caused", "induced"}}
+    if re.search(r"surgery|resection|ectomy|operation", spans):  # NCT00014651 "conventional surgery" in "Undergoing ... Resection"
+        stems |= {"surgery", "surgica", "convent", "resecti", "operati"}
+    arms = _arms(ps)
+    rest = []
+    for i in active:
+        words = [w for w in re.findall(r"[a-z][a-z-]{3,}", (signals.clean(i["name"]) or "").lower()) if w not in NAME_GENERIC]
+        setting_words = words and all(w[:7] in stems or w in {"allogeneic", "autologous", "donor", "reduced", "intensity", "external", "beam"}
+                                      for w in words) and any(w[:7] in stems for w in words)
+        # what everybody undergoes: given in every arm (NCT00260208 "Receiving Either Cyclosporine ... or Tacrolimus" compares
+        # them), and not named in the title in its own right (NCT00014651 "Vapreotide in Treating Patients Undergoing ...")
+        everyone = not arms or set(arms) <= set(i.get("armGroupLabels") or [])
+        own_right = any(re.search(r"(?<![a-z])" + re.escape(w[:7]), outside) for w in words if w[:7] in stems)
+        if setting_words and everyone and not own_right:
+            continue
+        rest.append(i)
+    return rest if rest and len(rest) < len(active) else active
+
+
+# Words a treatment's name can share with a title without the title naming that treatment (round-2 audit: NCT05812183 "Gastric
+# Sleeve-Induced Weight Loss" put "Medical weight loss", the comparison, first).
+TITLE_GENERIC = NAME_GENERIC | {"weight", "loss", "medical", "surgical", "surgery", "stem", "cell", "cells", "infusion", "transplant",
+                                "transplantation", "management", "program", "programme", "intervention", "control", "usual",
+                                "group", "arm", "cohort", "level", "levels", "phase", "part", "study", "trial", "healthy", "patients"}
+
+
+def _title_order(ps: dict, names: list[str]) -> list[str]:
+    """Mapper 0.10.1: the treatments the title names come first, in its order (re-audit c1: NCT00539838 claimed "Prednisone,
+    Methylprednisolone and Ocrelizumab" for "A Study to Evaluate Two Doses of Ocrelizumab"). Mapper 0.11 (round-2 audit): a
+    treatment counts as named only by a word that is its own (not "weight loss", "stem cell"), and a second form of a treatment
+    already placed goes after the other treatments the title names (NCT02963051 "Copper Loading With Oral Disulfiram" hid
+    disulfiram behind "Copper and Copper gluconate")."""
+    title = " ".join(x for x in (_get(ps, "identificationModule", "briefTitle"), _get(ps, "identificationModule", "officialTitle")) if x).lower()
+
+    def own(n):
+        return [w for w in _toks(n) if w not in TITLE_GENERIC]
+
+    def pos(n):
+        ws = [m.start() for w in own(n) for m in [re.search(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", title)] if m]
+        return min(ws) if ws else 10 ** 6
+    order = sorted(names, key=pos)
+    first, later, seen = [], [], set()
+    for n in order:
+        words = set(own(n))
+        (later if words & seen and pos(n) < 10 ** 6 else first).append(n)
+        seen |= words
+    return [n for n in first if pos(n) < 10 ** 6] + later + [n for n in first if pos(n) >= 10 ** 6]
+
+
+VARIANT_WORDS = re.compile(r"(?i)^(\s|dose|doses|dosing|level|levels|selected|low|high|medium|mid|middle|standard|starting|cohort|arm|group|"
+                           r"\d+(\.\d+)?|mg|mcg|µg|ug|g|ml|iu|mg/kg|mg/m2|%|units?|x|qd|bid|tid|once|twice|daily|weekly|[a-d]|[ivx]+|"
+                           r"auto-?injectors?|pre-?filled|syringes?|pens?|vials?|capsules?|tablets?|solution|suspension|formulation|"
+                           r"oral|iv|sc|subcutaneous|intravenous|intramuscular|im|[(),;:+/-])+$")
+GENERIC_HEAD = re.compile(r"(?i)^(dose|doses|dosing|group|arm|cohort|treatment|part|level|regimen|drug|study|active|experimental|"
+                          r"investigational|product|therapy|intervention|period|stage|phase|schedule)$")
+
+
+def _variants(names: list[str]) -> list[str]:
+    """Mapper 0.10.1: dose levels or forms of one treatment are one treatment (re-audit c1: NCT05063734 "THR-687 dose level 1,
+    THR-687 dose level 2 and THR-687 selected dose level" and NCT02041091 "Tabalumab Auto-Injector and Tabalumab Prefilled
+    Syringe" read as given together). Mapper 0.11 (round-2 audit): the treatment is named alone, without a count of dose levels
+    (counts were wrong four times: an induction and its maintenance, cohorts never dosed), and a generic word is never the
+    treatment (NCT00683449 "Dose Group 1 to 3" became "Dose (3 dose levels)"; the drug is MN-221)."""
+    if len(names) < 2:
+        return names
+    heads = [re.match(r"\s*([A-Za-z0-9][\w.-]*)", n) for n in names]
+    if not all(heads) or len({h.group(1).lower() for h in heads}) != 1:
+        return names
+    head = heads[0].group(1)
+    if GENERIC_HEAD.match(head):
+        return names
+    rests = [n[h.end():].strip(" ,-") for n, h in zip(names, heads)]
+    if not all(VARIANT_WORDS.match(r or " ") for r in rests):
+        return names
+    return [head]
+
+
+def _outside_phrase(ps: dict, why: str, every: bool = False):
+    """Mapper 0.10.1: the first phrase in the stop reason that rests it on evidence from outside this trial, read over every
+    phrase the rules find, with the trial's own IDs set aside. 0.10 read only the first and, when it named the trial's own ID,
+    cleared the stop: NCT00848107 "The TDE-DU-202 extension study was discontinued after the ... TDE-DU-201 study did not
+    meet its primary efficacy objective" (its own is TDE-DU-202) and NCT03642132 (its own is B9991030, the stop rests on
+    B9991010) were counted against their claims."""
+    why = why or ""
+    drugs = {re.sub(r"[^A-Z0-9]", "", x.upper()) for i in (_get(ps, "armsInterventionsModule", "interventions") or [])
+             for x in [i.get("name") or ""] + (i.get("otherNames") or [])}
+
+    def own_drug_only(phrase: str) -> bool:
+        # mapper 0.11: NCT04931862 "stop development of WVE-004", NCT07100938 "benefit from treatment with BGB-45035": the
+        # trial's own drug, no other study
+        if re.search(r"(?i)\b(stud|trial|program|cohort)", phrase):
+            return False
+        codes = re.findall(r"[A-Z][A-Z0-9-]*\d[A-Z0-9-]*", phrase)
+        return bool(codes) and all(re.sub(r"[^A-Z0-9]", "", c) in drugs for c in codes)
+
+    def stop_scope(p: int) -> bool:
+        # mapper 0.11 (round-2 audit): NCT02588261 "Following recommendation by SOLAR Study IDMC, Astellas closed enrollment in
+        # ASP8273 studies": what the stop covered, not what it rests on
+        return bool(re.search(r"(?i)\b(clos|stop|halt|terminat|discontinu|suspend|end)\w*\s+(the\s+)?(enrol+ment|recruitment|dosing|"
+                              r"screening|development|all)(\s+(in|of|for|across))?\s*$", why[max(0, p - 45):p]))
+
+    def compared(p: int) -> bool:
+        # mapper 0.11: NCT05085366 "did not meet the primary efficacy endpoint at final analysis. The safety profile was
+        # consistent with prior studies": a comparison, not what the stop rests on
+        return bool(re.search(r"(?i)\b(consistent|similar|comparable|in line|in keeping|as (seen|observed|reported)|compared)"
+                              r"\s+(with|to|in)\s+(the\s+)?$", why[max(0, p - 40):p]))
+
+    def own_or_future(p: int) -> bool:
+        # round 4 (L-ctgov-41): the trial itself or a study not yet run. NCT04594681 "the objectives of this Phase 1 study were
+        # satisfied"; NCT02372240 "Dose limiting tox is observed. Study put on full clinical hold"; NCT04836117 "not to
+        # proceed with the larger study"
+        before = why[max(0, p - 45):p]
+        return bool(re.search(r"(?i)\b(this|the present|the current|our)\s+$", before)
+                    or re.search(r"(?i)\b(study|trial)\s+(was\s+|has been\s+|is\s+)?(put|placed)\s+on\s+(a\s+)?(full\s+|partial\s+)?$", before)
+                    or re.search(r"(?i)\b(proceed|move|moving|go|going|continue|progress|advance)\w*\s+(on\s+)?(with|to|into|forward with)\s+(the\s+|a\s+)?$", before))
+
+    found = [(m.start(), m.group(0)) for m in signals._OUTSIDE.finditer(why)
+             if not _names_own(ps, m.group(0)) and not own_drug_only(m.group(0)) and not stop_scope(m.start())
+             and not compared(m.start()) and not own_or_future(m.start())]
+    named = _outside_named(ps, why)
+    if named and not _names_own(ps, named) and not stop_scope(max(why.find(named), 0)):
+        found.append((max(why.find(named), 0), named))
+    if not found:
+        return [] if every else None
+    found.sort()
+    # the trial's own ID as the subject of the failure, another study only beside it: the stop is this trial's (NCT05327803
+    # "EBO-301 truncated Phase 3 study (n=97) misses primary endpoint; results unable to confirm clinical efficacy observed in
+    # Phase 2 study", its own is EBO-301; NCT05978063 "In Part A of CR845-310601, oral difelikefalin did not demonstrate ...
+    # a safety profile similar to prior trials")
+    f = signals.failure_statement(why)
+    k = why.find(f) if f else -1
+    if k >= 0 and (_names_own(ps, why) or THIS_TRIAL.search(why)):
+        start = max(why.rfind(".", 0, k), why.rfind(";", 0, k)) + 1
+        ends = [e for e in (why.find(".", k), why.find(";", k)) if e >= 0]
+        end = min(ends) if ends else len(why)
+        # no other study anywhere in that sentence: "following the negative results from <another study>" (NCT04150029) is not
+        # mapper 0.11 (round-2 audit): NCT00609180 "The Omega arm of this study was stopped for futility. The EDEN arm continues
+        # ... as a separate independent study" is this trial's futility
+        seg = why[start:end]
+        others = [x for x in OTHER_NAMED.findall(seg) if re.sub(r"[^A-Z0-9]", "", x) not in _own_ids(ps)
+                  and not re.fullmatch(r"(?i)phase|study|trial|IDMC|DSMB|DMC|FDA|EMA|SAE|AE|IRB|MTD|DLT|NCT", x)]
+        own_ref = _names_own(ps, why[start:k]) or (THIS_TRIAL.search(why[start:k]) and not others)
+        if own_ref and not any(start <= p < end for p, _ in found):
+            return [] if every else None
+    return [x for _, x in found] if every else found[0][1]
 
 
 def _stems(text: str) -> set[str]:
@@ -1187,7 +1579,7 @@ def _added_to(ps: dict, active: list[dict], split) -> tuple[list[dict], list[str
             every = [x for x in parts if all(_toks(x) & t for t in texts)]
             new = [x for x in parts if not any(_toks(x) & t for t in texts)]
             if every and new and len(every) + len(new) == len(parts):
-                out.append(dict(i, name=" and ".join(new)))
+                out.append(dict(i, name=" and ".join(new), otherNames=[]))  # 0.11: NCT00759720 "TAK-559 (Glibenclamide)"
                 bg += [x for x in every if x.lower() not in {b.lower() for b in bg}]
                 continue
         out.append(i)
@@ -1204,9 +1596,32 @@ def _added_to(ps: dict, active: list[dict], split) -> tuple[list[dict], list[str
         out = keep
     names = []
     for b in bg:
-        b = _strip_tags(ROLE_PREFIX.sub("", b)).strip()
+        b = TRAIL_TAG.sub("", _strip_tags(ROLE_PREFIX.sub("", b))).strip()  # 0.10.1: "Erector spinae plane block (Group E)"
         if b and b.lower() not in [x.lower() for x in names] and b.lower() not in {signals.clean(i["name"]).lower() for i in out}:
             names.append(b)
+    # mapper 0.10.1 (read of the 0.10 run: 63 claims added a treatment to itself). A joined name that holds the background is
+    # what is added to it: "Peginterferon alpha-2a , ribavirin and betaine" added to "Peginterferon alpha-2a and ribavirin" is
+    # betaine (NCT00571714); "Carbidopa/Levodopa/Entacapone" added to "carbidopa/levodopa" is entacapone (NCT00601978).
+    bg_toks = set().union(*[_toks(b) for b in names]) if names else set()
+    fixed = []
+    for i in out:
+        n = signals.clean(i["name"]).strip()
+        if bg_toks and any(_toks(b) <= _toks(n) for b in names if _toks(b)):
+            parts = [x for x in re.split(r"\s*,\s*(?:and\s+)?|\s*/\s*|\s+(?:and|plus|with|\+)\s+|\s*\+\s*", n, flags=re.I) if _toks(x)]
+            new = [x for x in parts if not _toks(x) <= bg_toks]
+            if new and len(new) < len(parts):
+                i = dict(i, name=" and ".join(new), otherNames=[])
+        fixed.append(i)
+    out = fixed
+    # ... and another form, dose or model of the treatment named is not what it was added to: it is what it is compared with
+    # (NCT00450333 "Dynepo (Epoetin delta) added to Dynepo", NCT05551117 vobramitamab duocarmazine added to its own doses,
+    # NCT00594321 one SPACE device added to another)
+    act_norm = {_norm_treatment(signals.clean(i["name"])) for i in out}
+    names = [b for b in names if _norm_treatment(b) not in act_norm]
+    # mapper 0.11 (round-2 audit): an open-label period of the same drug every arm moves on to is not what it was added to
+    # (NCT03715153 "bumetanide added to Open-Label BUMETANIDE weeks 26-52")
+    act_words = {w for i in out for w in _toks(signals.clean(i["name"])) if len(w) >= 5 and w not in TITLE_GENERIC}
+    names = [b for b in names if not ({w for w in _toks(b) if len(w) >= 5 and w not in TITLE_GENERIC} & act_words)]
     return out, names
 
 
@@ -1321,25 +1736,76 @@ def _measure_head(m: str, limit: int = 90) -> str | None:
     return None
 
 
-def _posted_result(study: dict) -> str | None:
-    """Mapper 0.10: the first primary outcome's posted values, in the registry's words and numbers (8,851 records said
-    results were posted and showed none)."""
+PARAM = {"MEAN": "mean", "MEDIAN": "median", "COUNT_OF_PARTICIPANTS": "number of participants", "NUMBER": "number",
+         "LEAST_SQUARES_MEAN": "least-squares mean", "GEOMETRIC_MEAN": "geometric mean", "COUNT_OF_UNITS": "number of units",
+         "GEOMETRIC_LEAST_SQUARES_MEAN": "geometric least-squares mean", "LOG_MEAN": "log mean"}
+BASELINE_ROW = re.compile(r"(?i)\b(baseline|pre[- ]?(treatment|intervention|procedure|dose|dosing|op\w*|test)?|day 0|week 0|month 0|screening|before)\b")
+
+
+def _first_primary(study: dict) -> dict | None:
     oms = _get(study, "resultsSection", "outcomeMeasuresModule", "outcomeMeasures") or []
-    om = next((o for o in oms if o.get("type") == "PRIMARY"), None)
+    return next((o for o in oms if o.get("type") == "PRIMARY"), None)
+
+
+def _none_analysed(study: dict) -> bool:
+    """Mapper 0.10.1 (re-audit c1): results are on the registry but nobody was analysed for the first primary outcome."""
+    om = _first_primary(study)
     if not om:
+        return False
+    counts = [c.get("value") for d in (om.get("denoms") or [])[:1] for c in (d.get("counts") or [])]
+    return bool(counts) and all(str(c).strip() in ("0", "") for c in counts)
+
+
+def _posted_result(study: dict) -> str | None:
+    """Mapper 0.10 posted the first primary outcome's first row; 0.10.1 skips a baseline or pre-treatment row and says what the
+    numbers are (re-audit c1: NCT05708586 showed the before-treatment pain scores, which read the other way; NCT01599754
+    showed "NA" for a median not reached; NCT00818389 gave numbers without saying what they count)."""
+    om = _first_primary(study)
+    if not om or _none_analysed(study):
         return None
     groups = {g.get("id"): signals.clean(g.get("title") or "") for g in om.get("groups") or []}
-    try:
-        meas = om["classes"][0]["categories"][0]["measurements"]
-    except (KeyError, IndexError, TypeError):
+    n = {c.get("groupId"): c.get("value") for d in (om.get("denoms") or [])[:1] for c in (d.get("counts") or [])}
+    rows = [(c, cat) for c in om.get("classes") or [] if not BASELINE_ROW.search(c.get("title") or "")
+            for cat in c.get("categories") or [] if not BASELINE_ROW.search(cat.get("title") or "")]
+    if not rows:
         return None
-    vals = [f"{_short(groups.get(x.get('groupId'), x.get('groupId') or ''), 60)}: {x.get('value')}" for x in meas[:4] if x.get("value") not in (None, "")]
-    if not vals:
+
+    def val(x):
+        v = str(x.get("value") or "").strip()
+        return "not estimable (NA in the registry)" if v.upper() in ("NA", "N/A") else v
+
+    def label(g):
+        return (f"{_short(groups.get(g, g or ''), 60)}" + (f" (n={n[g]})" if n.get(g) not in (None, "") else ""))
+    what = "; ".join(x for x in (PARAM.get(om.get("paramType") or ""), signals.clean(om.get("unitOfMeasure") or "")) if x)
+    head = (f"Posted result for the first primary outcome (\"{_short(signals.clean(om.get('title') or ''), 120)}\""
+            + (f"; {what}" if what else ""))
+    rowname = lambda c, cat: " / ".join(signals.clean(x) for x in (c.get("title"), cat.get("title")) if x)
+    if len(rows) == 1:
+        c, cat = rows[0]
+        meas = cat.get("measurements") or []
+        vals = [f"{label(x.get('groupId'))}: {val(x)}" for x in meas[:4] if str(x.get("value") or "").strip()]
+        if not vals:
+            return None
+        more = f" (and {len(meas) - 4} more groups)" if len(meas) > 4 else ""
+        name = rowname(c, cat)
+        return head + (f"; row \"{_short(name, 60)}\"" if name else "") + "): " + "; ".join(vals) + more + "."
+    # Round 4 (L-ctgov-42, the checker test): a result in several rows is shown with every row, by group. NCT00603408
+    # showed only "Complete response: 2" of 5; its rows are 2, 3, 0, 0, so all 5 responded.
+    gids = list(dict.fromkeys(x.get("groupId") for _, cat in rows for x in cat.get("measurements") or []))
+    shown = rows[:6]
+    parts = []
+    for g in gids[:4]:
+        cells = []
+        for c, cat in shown:
+            v = next((val(x) for x in cat.get("measurements") or [] if x.get("groupId") == g and str(x.get("value") or "").strip()), None)
+            if v is not None:
+                cells.append(f"\"{_short(rowname(c, cat) or 'row', 40)}\" {v}")
+        if cells:
+            parts.append(f"{label(g)}: " + ", ".join(cells))
+    if not parts:
         return None
-    unit = signals.clean(om.get("unitOfMeasure") or "")
-    more = f" (and {len(meas) - 4} more groups)" if len(meas) > 4 else ""
-    return (f"Posted result for the first primary outcome (\"{_short(signals.clean(om.get('title') or ''), 120)}\""
-            + (f", {unit}" if unit else "") + f"): " + "; ".join(vals) + more + ".")
+    more = [f"{len(rows) - 6} more rows" for _ in (1,) if len(rows) > 6] + [f"{len(gids) - 4} more groups" for _ in (1,) if len(gids) > 4]
+    return (head + f"; {len(rows)} rows): " + "; ".join(parts) + (f" (and {' and '.join(more)})" if more else "") + ".")
 
 
 def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrieved: str,
@@ -1364,6 +1830,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     active = _drop_background(ps, active)
     active = _drop_shared(ps, active, picked_by)
     active = _drop_challenge(ps, active)
+    active = _drop_setting(ps, active)  # mapper 0.10.1
     factorial = _factorial(ps)
     if factorial:  # mapper 0.10
         active = _factors(ps) or active
@@ -1395,28 +1862,39 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             return None, Reason(HOLD_WITHDRAWN)
         if enrol.get("type") == "ACTUAL" and enrol.get("count") == 0:  # fix 5 (full run)
             return None, Reason(HOLD_NOBODY)
-        outside = signals.outside_evidence(why) or _outside_named(ps, why)
-        if outside and _names_own(ps, outside):  # mapper 0.10: NCT03285646 "dosing in R475-PN-1612 was stopped", its own ID
-            outside = None
+        outside = _outside_phrase(ps, why)  # mapper 0.10.1: every phrase read, the trial's own IDs set aside
         running = None if outside else signals.running_futility(why)
         if outside:
             # Day 7 (format answer 4): evidence from outside a trial never counts against its claim. The trial is
             # recorded as stopped for another study, which is unclear: it bears on the claim but did not test it here.
-            rules_note = (f"DeepFind's rules read the stop reason as resting on evidence from outside this trial "
-                          f"(\"{outside}\"); {'a model' if labelled_by.startswith('model:') else 'the first reading'} had classed it as "
-                          f"{' and '.join(cats)}.")
+            rules_note = (f"DeepFind read the registry's reason as resting on evidence from outside this trial "
+                          f"(\"{outside}\"); {_first_reader(labelled_by)} had read it as {_reading(cats)}.")
             cats, stop_by, read_as = ["Another Study"], RULES, OUTSIDE_READ
             counts = nrr.counts_from_stop_reasons(cats)
         elif running:
             # NCT04892680 "operational futility", NCT02547142 "futility with regards to recruitment": not the treatment.
             recruiting = re.search(r"(?i)recruit|enrol|accrual", running)
-            rules_note = (f"DeepFind's rules read the futility as being about {'recruiting' if recruiting else 'running'} the trial, "
-                          f"not the treatment (\"{running}\"); {'a model' if labelled_by.startswith('model:') else 'the first reading'} had classed it as "
-                          f"{' and '.join(cats)}.")
+            rules_note = (f"DeepFind read the futility as being about {'recruiting' if recruiting else 'running'} the trial, "
+                          f"not the treatment (\"{running}\"); {_first_reader(labelled_by)} had read it as {_reading(cats)}.")
             cats = ["Insufficient Enrolment"] if recruiting else ["Logistics or Resources"]
             stop_by = RULES
             read_as = "futility in recruiting the trial, not the treatment" if recruiting else "futility in running the trial, not the treatment"
             counts = nrr.counts_from_stop_reasons(cats)
+    model_cats = cats
+    if counts == "yes" and stop_by == labelled_by:
+        # mapper 0.11 (round-2 audit): the record now shows the registry's own words beside the reading, so the reading must agree
+        # with them. NCT01653418 "high rate of morbidity and mortality" was read as lack of efficacy (6 of 8 complete responses);
+        # "lack of activity and G3-4 toxicity" read as safety alone loses the efficacy failure.
+        eff, harm = signals.efficacy_failure(why), signals.harm_statement(why)
+        yes_cats = YES_CATEGORIES & set(cats)
+        if yes_cats == {"Negative"} and harm and not eff:
+            rules_note = (f"DeepFind read the registry's reason as about harm (\"{harm}\"), not about whether it works; "
+                          f"{_first_reader(labelled_by)} had read it as {_reading(cats)}.")
+            cats, stop_by = ["Safety and Side Effects"] + [c for c in cats if c != "Negative"], RULES
+        elif yes_cats == {"Safety and Side Effects"} and eff and harm and not signals.harm_denied(why):
+            rules_note = (f"DeepFind read the registry's reason as also saying the treatment did not work (\"{eff}\"); "
+                          f"{_first_reader(labelled_by)} had read it as {_reading(cats)} only.")
+            cats, stop_by = ["Negative"] + cats, RULES
     if counts == "yes":
         in_control = signals.control_arm(why) or _named_control_group(ps, why)
         if in_control:  # fix 2 (full run): NCT04402580 "high rate of relapse in the active comparator arm"
@@ -1445,24 +1923,43 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         pilot = signals.pilot_criteria(why)
         if pilot:  # mapper 0.10: NCT04610879
             return None, Reason(HOLD_PILOT, pilot)
+        # mapper 0.10.1 (re-audit c1): a stop reason the trial itself could not have given. Nobody received the treatment;
+        # or the trial measured only drug levels (or ran in healthy volunteers) and was stopped for lack of efficacy, which must
+        # then rest on other evidence (NCT02041091, tabalumab by auto-injector or syringe, a drug-level study)
+        nobody = signals.no_one_treated(why)
+        if nobody:
+            return None, Reason(HOLD_NO_DATA, nobody)
+        prim = [signals.clean(o["measure"]).strip() for o in (_get(ps, "outcomesModule", "primaryOutcomes") or []) if o.get("measure")]
+        if YES_CATEGORIES & set(cats) == {"Negative"}:
+            # ... unless the stop is about the drug levels themselves (NCT01640249 "unacceptable pharmacokinetic (PK) profile")
+            healthy = bool(conditions) and all(HEALTHY.fullmatch(c.strip()) for c in conditions)
+            if (prim and not [m for m in prim if not _is_safety(m) and not _is_pk(m)]
+                    and (all(_is_pk(m) and not _is_safety(m) for m in prim) or healthy)
+                    and not re.search(r"(?i)\bPK\b|pharmaco\w*|exposure|levels?\b|concentration|bioavailab|absorption|clearance|DBS", why)):
+                return None, Reason(HOLD_NO_DATA, "primary outcomes: " + "; ".join(prim)[:160])
         if factorial:  # mapper 0.10: NCT00721110 lidocaine and ketamine, each on its own
             return None, Reason(HOLD_FACTORIAL, "; ".join(i["name"] for i in active)[:200])
         if labelled_by.startswith("model:"):  # fix 3 (full run)
-            score = _yes_score(cats, scores)
+            score = _yes_score(model_cats, scores)
             if score is None or score < YES_MIN_SCORE:
                 return None, Reason(HOLD_LOW_SCORE, f"score {score:.2f}" if score is not None else "no score kept")
         if not failure:  # fix 2 (full run)
             return None, Reason(HOLD_NO_FAILURE)
+        some = re.search(r"(?i)\bin (one|some|two|several|certain) of the (treatment |study |dose |dosing )?(groups|arms|cohorts)\b", why)
+        if some:  # round 4 (L-ctgov-41): NCT00589693 "lower cure rates and higher mortality rates in one of the treatment groups"
+            return None, Reason(HOLD_PART, some.group(0))
         part = _part_of_trial(ps, active, why)
         if part:  # mapper 0.7: NCT03838848 "Cohort D and E were considered to have no significant clinical benefit"
             return None, Reason(HOLD_PART, part)
     if "Another Study" in cats and stop_by == labelled_by:
         own = _names_own(ps, why)
-        others = [m.group(0) for m in signals._OUTSIDE.finditer(why) if not _names_own(ps, m.group(0))]
-        named = _outside_named(ps, why)
-        if own and not others and not (named and not _names_own(ps, named)):  # mapper 0.10: NCT04052204 "evaluated in study B9991040", its own
+        if own and not _outside_phrase(ps, why):  # mapper 0.10: NCT04052204 "evaluated in study B9991040", its own
             return None, Reason(HOLD_OWN_STUDY, own)
-    problem = None if factorial else _design_problem(ps, active, picked_by)
+    problem = _design_problem(ps, active, picked_by)
+    if factorial and problem and problem[0] == HOLD_BACKGROUND:
+        # mapper 0.10.1: only the background rule misreads a factorial trial (a placebo of the other factor in each arm,
+        # NCT00366301); 0.10 skipped every design hold and published 53 held trials, regimens compared head to head among them
+        problem = None
     if problem:  # mapper 0.7: whatever the stop reason, a claim that misstates what was tested is not published
         return None, Reason(*problem)
 
@@ -1480,6 +1977,20 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         if counts in ("yes", "unclear"):  # mapper 0.10: the harm cannot be put on one of two products the same people used
             return None, Reason(HOLD_HEAD_TO_HEAD, " / ".join(i["name"] for i in active)[:200])
         active = [i for i in active if i not in compared]
+    if counts in ("yes", "unclear") and background:
+        # an active comparator (not a placebo arm, whose label names the drug it stands in for: "MMF Placebo") named for the
+        # treatment claimed as added, and for none of what it was added to
+        def names(label, n):
+            return re.search(r"(?<![a-z])" + re.escape(_norm_treatment(n)) + r"(?![a-z])", label)
+        # (beside a placebo arm, sponsors file the treatment arms as active comparators: NCT00318474 MMF, NCT00849667 farletuzumab)
+        arms_ = list(_arms(ps).values())
+        no_placebo = not any(_arm_is_placebo(a) for a in arms_)
+        comp_labels = [(a.get("label") or "").lower() for a in arms_
+                       if no_placebo and a.get("type") == "ACTIVE_COMPARATOR" and not PLACEBO.search(a.get("label") or "")
+                       and not re.search(r"(?i)\bmatching\b", a.get("label") or "")]
+        inverted = [i["name"] for i in active for lab in comp_labels if names(lab, i["name"]) and not any(names(lab, b) for b in background)]
+        if inverted:  # mapper 0.10.1: NCT01077518 "Ofatumumab Bendamustine Combination Compared With Bendamustine Monotherapy"
+            return None, Reason(HOLD_INVERTED, inverted[0])
     titled = _title_only(ps, active, background, study) if counts in ("yes", "unclear") else None
     if titled:  # mapper 0.10
         return None, Reason(HOLD_TITLE, titled)
@@ -1494,20 +2005,21 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             # mapper 0.10: NCT05930951, "toxicity" in a trial of OBT076 with or without balstilimab after it
             return None, Reason(HOLD_ADDON_HARM, main[0])
     names = _claim_names(active)
+    if names and all(re.fullmatch(r"(?i)(standard |conventional |combination |induction |salvage )?(chemotherapy|treatment|therapy|"
+                                  r"intervention|drug|medication|study drug|investigational product|study treatment)", n) for n in names):
+        # mapper 0.11 (round-2 audit): NCT00740181 names its regimen only "chemotherapy"; the title names decitabine, cytarabine
+        # and G-CSF, so the claim points to the title's treatment rather than restate a word that names none
+        names = [f"the treatment the title names (\"{names[0]}\" in the registry)"] if len(names) == 1 else names
+    if not split:
+        names = _variants(_title_order(ps, names))  # mapper 0.10.1
     primaries = [signals.clean(o["measure"]).strip() for o in (_get(ps, "outcomesModule", "primaryOutcomes") or [])
                  if o.get("measure")]
-    shown_conds = []
-    for c in conditions:
-        if _shown_condition(c) not in shown_conds:
-            shown_conds.append(_shown_condition(c))
-    cond_text = _listing(shown_conds, 2, 120, "conditions", quote=True)
     design = _get(ps, "designModule", "designInfo") or {}
-    purpose = design.get("primaryPurpose") or ""
-    if purpose in ("SUPPORTIVE_CARE", "PREVENTION") and cond_text != "healthy volunteers":
-        cond_text = "people with " + cond_text  # mapper 0.10: a drug for a therapy's side effects is not tried on the cancer
-    keep = 3 if len(_subject(names, split, background, factorial, 3, 100)) <= 140 else 2
-    intv_text = _subject(names, split, background, factorial, keep, 100)
-    claim = _claim(cond_text, intv_text, primaries, cats, counts)
+    title = _trial_title(ps)
+    separate = _separate_arms(ps, active)
+    keep = 3 if len(_subject(names, split, background, factorial, 3, 100, True, separate)) <= 140 else 2
+    intv_text = _subject(names, split, background, factorial, keep, 100, True, separate)
+    claim = _claim(title, intv_text, primaries, cats, counts)
 
     tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions + not_conditions)}
     if enrol.get("type") == "ACTUAL" and isinstance(enrol.get("count"), int):
@@ -1538,7 +2050,8 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     has_results = bool(study.get("hasResults"))
     outcome = {"description": (
         f"Overall status in the registry: {status}. Reason given in the registry: \"{why}\". "
-        f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}."
+        f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}"
+        + (", with no participants analysed for the first primary outcome" if has_results and _none_analysed(study) else "") + "."
         + (f" {_posted_result(study)}" if has_results and _posted_result(study) else "")
         + (f" {rules_note}" if rules_note else ""))}
 
@@ -1554,63 +2067,123 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     status_phrase = TAKEN_STATUSES[status]
     # Fix 6 (full run): an empty reason beside a real one adds nothing to the sentence (it stays in stop_reasons).
     said_cats = [c for c in cats if c not in EMPTY_REASONS] or cats
-    reason_variants = [read_as] if read_as else [" and ".join(REASON_PHRASE[c] for c in said_cats)]
+    readings = [read_as] if read_as else [" and ".join(REASON_PHRASE[c] for c in said_cats)]
     if len(said_cats) > 1 and not read_as:  # the full list stays in stop_reasons
-        reason_variants.append(f"{REASON_PHRASE[said_cats[0]]} and {len(said_cats) - 1} other "
-                               f"reason{'s' if len(said_cats) > 2 else ''}")
+        readings.append(f"{REASON_PHRASE[said_cats[0]]} and {len(said_cats) - 1} other reason{'s' if len(said_cats) > 2 else ''}")
     # name_entry: the registry's own number in the sentence, for trials whose sentence would otherwise be another's
     # (mapper 0.5: 124 records in the 0.3 run shared their sentence, e.g. two taranabant trials of 1,000 stopped for futility).
     how_sure = f"registry entry {nct}" if name_entry else "registry entry"
-    # Mapper 0.7 (Day 7 review): the sentence says whose reading the reason is, in the sentence itself. A model misread
-    # 3 of 25 sampled "does not count" reasons (NCT00550849 "Enrollment discontinued after second cohort completed"
-    # read as too few participants enrolling), and the sentence had stated its reading as fact.
-    # Mapper 0.10 (Web's question on NCT00366301; baseline reader audit, 1 Dec 2026): the sentence says what the trial measured
-    # ("A phase 4 trial of metformin in Type 2 Diabetes ... was terminated for what a model reads as lack of efficacy" read as
-    # "metformin does not work in diabetes"; it measured C-reactive protein), and whose reading the reason is in plain words.
+    # Mapper 0.7: the sentence says whose reading the reason is (NCT00550849 "Enrollment discontinued after second cohort
+    # completed" misread as too few enrolling, and stated as fact). Mapper 0.11 (Web's decision after the round-2 audit, 3 Dec
+    # 2026): the sentence is built on the registry's own words, the trial's title and its stop reason in quotation marks, with
+    # whose reading that is; 0.7 to 0.10.1 rebuilt the trial from its condition list and intervention names, and the round-2
+    # reader audit found 50 of 102 counts-against records misleading or wrong, mostly from what that rebuilding lost (the
+    # population in the title, the treatment a generic name hid, a comparison read as an add-on).
     if stop_by.startswith("model:"):
-        clause = "; an automatic classifier read its stop reason as "
+        judges = ("which an automatic classifier reads as ", "read by a classifier as ")
     elif stop_by.startswith("rules:"):
-        clause = "; DeepFind's fixed rules read its stop reason as "
+        judges = ("which DeepFind reads as ", "read by DeepFind as ")
     else:
-        clause = " for "
+        judges = ("read as ", "read as ")
     tail = COUNTS_TAIL[counts]
     if read_as == OUTSIDE_READ:
-        tail = ", a finding of that study, not of this one"
+        tail = ""
+    elif read_as and " not " in read_as:
+        tail = ""
     measures = [x.rstrip(".:;, ") for x in primaries]
-    efficacy = [m for m in measures if not SAFETY_MEASURE.search(m) and not _is_pk(m)]
-    if efficacy and sum(bool(SAFETY_MEASURE.search(m)) for m in measures) > len(measures) / 2:
+    efficacy = [m for m in measures if not _is_safety(m) and not _is_pk(m)]
+    if efficacy and sum(_is_safety(m) for m in measures) > len(measures) / 2:
         mtext = "mainly safety"  # mapper 0.10: NCT00983437, ten of its eleven primary outcomes measure safety
     elif efficacy:
         mtext = efficacy[0]
-    elif measures and all(SAFETY_MEASURE.search(m) for m in measures):
+    elif measures and all(_is_safety(m) for m in measures):
         mtext = "only safety"
     elif measures:
         mtext = measures[0]
     else:
         mtext = None
-    m_full = _measure_head(mtext, 110) if mtext else None
-    m_head = _measure_head(mtext, 70) if mtext else None
-    m_short = _measure_head(mtext, 50) if mtext else None
-    enrolled = f" ({tested_on['sample_size']:,} enrolled)" if status == "TERMINATED" and "sample_size" in tested_on else ""
-    kind = {"SUPPORTIVE_CARE": "supportive-care trial", "PREVENTION": "prevention trial", "DIAGNOSTIC": "diagnostic trial",
-            "SCREENING": "screening trial"}.get(purpose, "trial")
-    summary = None
-    # what a reader can do without goes first: the enrolment count, a second name, the measure's qualifiers; the measure last
-    steps = [(r, k, lim, e, mm, more) for r in reason_variants
-             for k, lim, e, mm, more in ((2, 60, True, m_full, True), (2, 60, False, m_full, True), (1, 60, False, m_full, True),
-                                         (1, 60, False, m_head, True), (1, 40, False, m_head, True), (1, 25, False, m_head, True),
-                                         (1, 25, False, m_head, False), (1, 25, False, m_short, False), (1, 18, False, m_short, False),
-                                         (1, 40, False, None, True), (1, 25, False, None, False),
-                                         (1, 18, False, None, False))]
-    for reasons_text, keep, limit, with_enrolled, mm, more in steps:
-        lead = f"{phase} {kind}" if phase else kind
+    # what was measured goes into the sentence where the record bears on the claim (L-sent-1: NCT00366301 measured C-reactive
+    # protein, and a first line without it read as metformin failing in diabetes)
+    want_m = counts in ("yes", "unclear") and mtext
+    m_levels = [x for x in ((_measure_head(mtext, 90), _measure_head(mtext, 60), _measure_head(mtext, 40)) if want_m else ()) if x]
+    if want_m:  # shorter still, cut at a word, rather than no measure at all (L-word-12: 1,227 first lines lost theirs in 0.10.1)
+        base = m_levels[-1] if m_levels else _as_quote(mtext)
+        m_levels += [_cut_words(base, n) for n in (60, 45) if len(base) > n]
+    m_levels = sorted(dict.fromkeys(m_levels), key=len, reverse=True)
+    DROP = 99
+    enrolled_n = f"{tested_on['sample_size']:,} enrolled" if status == "TERMINATED" and "sample_size" in tested_on else ""
+    w_full = _as_quote(why)
+    key = None  # the words of the stop reason its reading rests on, kept in the quote however short (_cut_reason)
+    if counts in ("yes", "unclear"):
+        if read_as == OUTSIDE_READ or "Another Study" in cats:
+            # the phrase that names the other study, where there is one: NCT02388152 "New data: The study was terminated based
+            # on new efficacy data from another study"
+            phrases = _outside_phrase(ps, why, every=True)
+            key = next((x for x in phrases if re.search(r"(?i)stud|trial|program|cohort|phase|NCT", x)), phrases[0] if phrases else None)
+            # round 4 (L-ctgov-44): the quote keeps what the other study found as well as its name (NCT05439941 was cut at
+            # "did not meet the…", NCT01251354 before "the primary endpoint will not be reached")
+            key = _join_key(why, key, _found(why))
+        elif read_as and read_as.startswith("futility in"):
+            key = signals.running_futility(why)
+        key = key or signals.failure_statement(why) or signals.efficacy_failure(why) or signals.harm_statement(why)
+        # round 4 (L-ctgov-44): a short failure phrase grows to what was not met (NCT03263091 "Study did not meet its primary
+        # efficacy…" lost "endpoint"; scan result_cut found 12 such counts-against records)
+        found = _found(why)
+        if found and (not key or key.lower() in found.lower()):
+            key = found
+    # round 4 (L-ctgov-44): a stop of one part, cohort or arm keeps those words, so the quote never reads as the whole trial's
+    # (NCT00979134 "Termination of study enrolment to Part C, Cohort 3 ... was based on ... Study D2610C00004" was quoted
+    # from "…analysis of data from Study D2610C00004")
+    part = PART_STOP.search(why[:160])
+    if part and counts in ("yes", "unclear"):
+        key = _join_key(why, key, why[part.start():part.end()])
+    key = re.sub(r"\s+", " ", key.replace('"', "'").replace("\u201c", "'").replace("\u201d", "'")).strip(" .;:,") if key else None
+    # The fit gives up one thing at a time, least needed first: the enrolment, the long wording of whose reading it is, the
+    # second reason's name, the stop reason's later words (the outcome keeps them all), the phase, the measure's detail, the
+    # measure; the title is cut last of all (L-sent-3, L-word-12).
+    # round 4 (L-ctgov-44): the quote is not cut shorter than its key while the title can still give room; only the last
+    # steps (force) let it go, rather than leave the trial without a record
+    wmin = len(key) + 6 if key and len(key) <= 120 else None
+    st = dict(enrolled=True, judge=0, reading=0, w=None, phase=True, m=0, title=None, force=False)
+    steps = [dict(st)]
+    for change in ([("enrolled", False)], [("judge", 1)], [("reading", len(readings) - 1)], [("w", 140)], [("m", 1)],
+                   # the title (who was tested) is cut only after the measure has gone: a fragment of the measure tells less
+                   [("phase", False)], [("w", 90)], [("m", 2)], [("w", 60)], [("m", 3)], [("m", DROP)], [("title", 150)], [("w", 45)],
+                   [("title", 120)], [("w", 35)], [("title", 100)], [("title", 80)], [("title", 60)], [("title", 50)],
+                   [("force", True), ("title", 80)], [("title", 60)]):
+        for k, v in change:
+            st[k] = v
+        steps.append(dict(st))
+    def wcut(x):
+        w = x["w"]
+        return max(w, wmin) if (w is not None and wmin and not x["force"]) else w
+
+    def sentence(x):
+        lead = f"{phase} trial" if (phase and x["phase"]) else "trial"
         article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
-        measuring = f", measuring {mm}," if mm else ""
-        s_ = (f"{article} {lead} of {_subject(names, split, background, factorial, keep, limit, more)} in "
-              f"{_listing(shown_conds, keep, limit, 'conditions', more, quote=True)}{enrolled if with_enrolled else ''}{measuring} was "
-              f"{status_phrase}{clause}{reasons_text}{tail} ({how_sure}).")
-        if len(s_) <= SUMMARY_MAX:
-            summary = s_
+        bits = [b for b in (enrolled_n if x["enrolled"] else "",) if b]
+        m = m_levels[min(x["m"], len(m_levels) - 1)] if m_levels and x["m"] < DROP else None
+        return (f"{article} {lead}, \"{_cut_words(title, x['title'])}\""
+                + (f" ({'; '.join(bits)})" if bits else "")
+                + (f", measuring {m}," if m else ",")
+                + f" was {status_phrase}; reason given: \"{_cut_reason(w_full, wcut(x), key)}\", {judges[x['judge']]}{readings[x['reading']]}{tail}"
+                + f" ({how_sure}).")
+    summary = None
+    for x in steps:
+        if len(sentence(x)) <= SUMMARY_MAX:
+            # give back, most needed first, what an earlier step gave up and still fits (a later cut may have made room)
+            def richer(k, v):
+                if k in ("w", "title"):
+                    return (v or 10 ** 6) > (x[k] or 10 ** 6)
+                if k in ("m", "reading", "judge"):
+                    return v < x[k]
+                return v and not x[k]
+            for k, v in (("w", 60), *(("m", i) for i in reversed(range(len(m_levels)))), ("title", 120), ("w", 90), ("title", 150), ("title", None),
+                         ("w", 140), ("w", None), ("phase", True), ("reading", 0), ("enrolled", True), ("judge", 0)):
+                y = dict(x, **{k: v})
+                if richer(k, v) and len(sentence(y)) <= SUMMARY_MAX:
+                    x = y
+            summary = sentence(x)
             break
     if summary is None:
         return None, "summary sentence would not fit 300 characters"
@@ -1675,21 +2248,21 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
             "url": STUDY_URL + nct,
             "licence": "ClinicalTrials.gov terms and conditions",
             "retrieved": retrieved,
-            "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind "
-                        f"from the registry fields (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}"
+            "changes": (f"Rewritten into this format by the {MAPPER}: claim and summary sentence written by DeepFind around the "
+                        f"registry's own title and stop reason, quoted (treatment taken from the {'experimental arms' if picked_by == 'arms' else 'intervention names, controls dropped'}"
                         + ("; the arms under test give the same treatments, one alone and the others with something added, and "
                            "the registry does not say which is new, so the claim names them as \"with or without\"" if split else "")
                         + ("; what every arm got is named as what the treatment was added to" if background else "")
                         + ("; a factorial trial, whose treatments are each tested on their own" if factorial else "")
                         + "); "
-                        + (f"stop-reason categories assigned by DeepFind's fixed rules ({RULES}) from the "
+                        + (f"stop-reason categories assigned by DeepFind's rules ({RULES}) from the "
                            f"registry's stop-reason text, in place of those {labelled_by} had assigned (see the outcome); that text "
                            if stop_by == RULES else
                            f"stop-reason categories assigned by {labelled_by} from the registry's stop-reason text, which ")
-                        + f"is kept in original_labels.whyStopped as the registry displays it "
-                        f"(its markdown and HTML escapes removed); the condition entities are ClinicalTrials.gov's own MeSH "
-                        f"indexing, kept where a term shares a word with a listed condition or keyword"
-                        + (f"; left out of the claim as not conditions: {'; '.join(not_conditions)}" if not_conditions else "")
+                        + "is kept in original_labels.whyStopped as the registry displays it "
+                        "(its markdown and HTML escapes removed); the condition entities are ClinicalTrials.gov's own MeSH "
+                        "indexing, kept where a term shares a word with a listed condition or keyword"
+                        + (f"; not taken as conditions (left out of the tags): {'; '.join(not_conditions)}" if not_conditions else "")
                         + "."),
             "original_labels": original,
         },

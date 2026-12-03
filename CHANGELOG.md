@@ -2,6 +2,79 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## Loop run 1, rounds 2 to 4 (2026-12-01 to 2026-12-03): ClinicalTrials.gov mapper 0.10.1, 0.11 and 0.12, FORRT mapper 0.6.2 and 0.7, Null Registry mapper 0.4, the gate
+
+Round 2 read the 0.10 run and fixed it (0.10.1, FORRT 0.6.2); its reader audit of 247 records found 50 of 102 trial records
+counting against their claim misleading or wrong. Web chose to build the trial records on the registry's own words (0.11,
+round 3); its audit of 291 records still failed the gate (42 of 115). For round 4 Web chose a model to check every record that
+counts against its claim or is unclear before any ID, and, after a test of Claude Haiku, Sonnet and Opus 5.5 against the
+session's audit agents on 60 records with known answers, Opus 5.5 to run it. 0.10.1 and 0.11 were re-mapped, not run.
+Lessons: the Deepfind.com project, `claude/loop/` (L-ctgov-32 to 44, L-word-11 to 16, L-forrt-15 to 20, L-nullreg-6 and 7).
+
+### ClinicalTrials.gov mapper 0.10.1 (round 2)
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | The own-ID rule cleared outside evidence on the first phrase it found (9 trials moved `unclear` to `yes`) | NCT00848107 TDE-DU-201; NCT03642132 B9991010 | One function reads every phrase, with the trial's own IDs set aside, on every path | gold NCT00848107, NCT03642132 |
+| 2 | Factorial trials skipped the head-to-head and background holds (53 published) | NCT00147355, NCT00217217 | A factorial design skips only the background rule for the other factor's placebo | |
+| 3 | "added to" a treatment itself (63 claims) | NCT05551117, NCT00450333 | The added part is diffed against the base | |
+| 4 | Fit order cut names first (6,376 cut summaries) | NCT00031798 | Phase, enrolment and wording go before a name is cut | |
+
+### ClinicalTrials.gov mapper 0.11 (round 3, Web: "lets do B")
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | Rebuilding the trial from registry fields lost the title's population, the main treatment and the comparison (round 2: 71 of 212 audited lost the population) | L-ctgov-38 | The first line quotes the registry's title and stop reason and says whose reading it is; the claim names the trial by its title | `test_v011_*` |
+| 2 | The round-2 regressions: title order, settings, variants, the measure dropped, "people with" | L-ctgov-35 to 37, L-word-12, 13 | Gone with the rebuilt line | gold items |
+| 3 | 0.11's own-ID rule took drug codes, other trials' numbers and parent studies for the trial's own (9 of 19 moves wrong, found before commit) | NCT06029439, NCT03909295, NCT00853762 | The end of an ID only; a title's bracketed name only when letters only and not a condition, treatment or parent study | `test_v011_a_drug_code_or_a_parent_study_is_not_the_trials_own_id` |
+| 4 | Outside phrases on the trial's own drug, on what a stop covered and on a comparison | NCT04931862, NCT02588261, NCT05085366 | Not outside evidence | `test_v011_the_trials_own_drug_and_what_a_stop_covered_are_not_another_study` |
+| 5 | Quotes cut before the words their reading rests on (237 counts-against records) | NCT03174522 "recommendation to…" | The quote starts at the sentence or clause that holds them | `test_v011_a_cut_stop_reason_keeps_the_words_its_reading_rests_on` |
+| 6 | A cut dropped the word it ended on | NCT00086684 "continuation was" | The word is kept | `test_v011_a_cut_keeps_the_word_it_ends_on` |
+
+Effect on all 46,259 classified trials (re-map): 30,300 records, 1,764 count against their claim, 1,074 `unclear`, 4,131 held.
+Round 3's reader audit: misleading or wrong in a random 30 counting against fell from 18 to 7; not clean.
+
+### ClinicalTrials.gov mapper 0.12 (round 4)
+
+Found by the checker test (Claude Opus 5.5 found four records the main session had verified as clean) and round 3's audit
+of 0.11's own rules. The rules' judge is `rules:deepfind-ctgov@0.12`.
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A result in several rows showed only the first, as if it were the whole result | NCT00603408 "Complete response: 2" of 5 (rows 2, 3, 0, 0); NCT01055067, NCT01931462 | Every row, by group (up to six rows and four groups, the rest counted) | `test_v012_a_result_in_several_rows_shows_every_row` |
+| 2 | Two primary outcomes with one title counted as one | NCT03889704 "(and 1 more)" of three | Every outcome but the one named is counted | `test_v012_two_outcomes_with_one_title_are_both_counted` |
+| 3 | ", not on this trial's" and ", not showing whether it worked" were false where the other study tested the same treatment (1,074 records) | NCT05439941 parent EDP1815 trial; NCT01251354 NCT00910091, BN83495 in the same disease | Both tails dropped | `test_v012_another_study_of_the_same_drug_keeps_what_it_found_and_no_false_tail` |
+| 4 | Quotes cut before what a study found (38) | NCT05439941 "did not meet the…"; NCT03263091 | The key grows to what was not met; the title is cut before the quote goes below its key; a quote ends at a full stop rather than on a next sentence's first word | same |
+| 5 | A cohort's stop read as the trial's | NCT00979134 "Termination of study enrolment to Part C, Cohort 3" | The quote keeps the part, cohort or arm a stop covered | `test_v012_a_stop_of_one_cohort_keeps_those_words` |
+| 6 | The trial itself or a study not yet run read as another study | NCT04594681 "this Phase 1 study", NCT02372240 "Study put on full clinical hold", NCT04836117 "the larger study" | Not outside evidence; a "lead study" is | `test_v012_the_trial_itself_or_a_study_not_yet_run_is_not_another_study` |
+| 7 | Harm in the placebo arm or in one group counted against the treatment; an efficacy failure read as harm alone | NCT00387348, NCT00589693, NCT01813643 | Held; "lower cure rates" and "effects ... not obvious" are efficacy failures | `test_v012_harm_in_one_group_or_the_placebo_arm_is_not_counted_against_the_treatment` |
+
+Effect on all 46,259 classified trials (re-map against 0.11): 7 trials move, each read beside its registry entry and right
+(3 more held, NCT02372240 counts against its safety claim, NCT04476797 becomes `unclear`); 30,295 records, 1,762 count against
+their claim, 1,071 `unclear`, 4,136 held; scans: false_tail 1,074 to 0, result_cut 38 to 4, reason_cut_early 183 to 109,
+measure_missing 1,250 to 1,033. Gold: 71 of 71 (18 new items, 5 of them must-not items for 0.11's widened rules, L-check-12).
+
+### FORRT mapper 0.6.2 and 0.7, Null Registry mapper 0.4
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| F1 | A hold applied per row split one attempt into a held and a published part (0.6.2) | 3 records | The whole attempt is held | `test_v062_when_one_effect_of_an_attempt_is_held_the_whole_attempt_is` |
+| F2 | FLoRA quotes cut before what the replication found (101) (0.7) | DF920000047194, DF921000029991 | The cut keeps the result words (`fit_words`, `cut_at_word`) | `test_v07_a_cut_quote_keeps_what_the_replication_found` |
+| N1 | An applies-sentence ending in ";" quoted with ";." (0.4) | DF933315429157 | The sentence ends there | `test_v04_a_sentence_ending_in_a_semicolon_ends_there` |
+
+Open from round 3: FReD findings cut mid-phrase (scan cut_headline 76), FLoRA's "robustness challenges", FReD's own description naming the wrong manipulation; the gate holds them meanwhile.
+
+### The gate (round 4)
+
+| # | What | Change | Test |
+|---|---|---|---|
+| G1 | A model checks every record that counts or is unclear (Web: Opus 5.5) | `review/checker.py --batch`: the Message Batches API at half price; both batches' worst case must fit under the cap, at most $100; cache reads and writes priced as billed; write-ups up to 4,000 tokens (2 of 60 at 2,500 came back cut) | `test_the_gate_*`, `test_a_run_may_not_ask_for_more_than_the_workspace_limit` |
+| G2 | A record is checked once | `review/gate.py`: fingerprint of the record, its source entry, the model and the brief's version | `test_checked_records_are_not_sent_again_until_the_record_source_model_or_brief_changes` |
+| G3 | Brief v5 | Four checks the agents missed: another study of the same treatment, what a stop covered, posted results with several rows, counts; short write-ups for `ok` | |
+| G4 | No issue any check has caught may ship again (Web, 3 Dec) | The run workflows stop before writing records if a gold item or a zero-held scan fails (`review/gold.py --quiet --allow-missing`, `review/scans.py --zero`); gold items say what a record must and must not say | |
+
+The gate's test on the 60 records (workflow `checker`, run 47187230305, brief v5): every bad record held (34 flagged, 2 write-ups cut at the token limit and held as unparsed), $1.46 at batch price, about $0.024 a record, 4 minutes.
+
 ## Loop run 1 (2026-12-01): ClinicalTrials.gov mapper 0.10, FORRT mapper 0.6, Null Registry mapper 0.3
 
 Found by Web's question on NCT00366301 ("Is it saying that metformin doesn't work in type 2 diabetes?"), the design track's check of prototype v153, and the first reader audit: three agents read 112 records blind as a newcomer, an AI model and a specialist would (12 wrong, 33 misleading, 16 unclear on checking). Every class was counted on the whole run before fixing; the lessons are in the project's `claude/loop/` banks. The rules' judge is `rules:deepfind-ctgov@0.10`. New gate: `review/gold.py` with `review/gold-ctgov.json` (22 trials whose right reading is known); every escape adds an item.

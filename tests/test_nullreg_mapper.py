@@ -95,7 +95,7 @@ def test_fields_map_as_the_format_table_says():
     assert out["source"]["original_labels"]["confidence.level"] == "reproduced_once"
     assert "result" not in out["dates"]
     assert out["summary"] == ("Trying to use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup: "
-                              "it fell short on performance (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
+                              "\"Only one thread runs Python bytecode at a time\" (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
 
 
 def test_scope_and_author_type_are_renamed_not_judged():
@@ -185,5 +185,27 @@ def test_the_claim_is_one_statement_not_a_form():
     # mapper 0.3 (check of v153, item 4): the goal already names the approach, so it is said once, without code marks
     assert claim_of("Iterate safely over files by writing `for f in $(ls)` in a shell script.",
                     "Loop with for f in $(ls) and process each $f.") == (
-        "It is possible to iterate safely over files by writing for f in $(ls) in a shell script (the approach the deposit tried).")
+        "It is possible to iterate safely over files by writing for f in $(ls) in a shell script (the approach that was tried).")
     assert claim_of("Use threads.", "PyTorch DataLoader workers as threads.").endswith("this way: PyTorch DataLoader workers as threads.")  # a name keeps its capitals
+
+
+def test_v04_notes_that_say_where_it_applies_are_not_an_exception():
+    # round-2 audit: "Applies wherever the column charset is utf8mb3" sat in does_not_apply_when (DF937737101213 and 5 more)
+    d = copy.deepcopy(DRAFT)
+    d["transferability"]["notes"] = "Applies wherever the column charset is utf8mb3."
+    out, why = mapped(sign(d, KEY))
+    assert why is None and out["transferability"]["does_not_apply_when"] is None
+    d["transferability"]["notes"] = "Applies wherever the column charset is utf8mb3. Columns declared utf8mb4 are unaffected."
+    out2, _ = mapped(sign(d, KEY))
+    assert out2["transferability"]["does_not_apply_when"] == "Columns declared utf8mb4 are unaffected."
+    assert 'Where it applies, in the author\'s words: "Applies wherever the column charset is utf8mb3."' in out["tested_on"]["description"]
+
+
+def test_v04_a_sentence_ending_in_a_semicolon_ends_there():
+    # DF933315429157: "Applies only to models with mode-dependent layers (Dropout, BatchNorm, etc.); models without them ..."
+    # was quoted "... etc.);."
+    d = copy.deepcopy(DRAFT)
+    d["transferability"]["notes"] = "Applies only to test models with test layers (A, B, etc.); test models without them are unaffected."
+    out, why = mapped(sign(d, KEY))
+    assert why is None and '"Applies only to test models with test layers (A, B, etc.)."' in out["tested_on"]["description"]
+    assert out["transferability"]["does_not_apply_when"] == "test models without them are unaffected."

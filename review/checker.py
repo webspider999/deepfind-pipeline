@@ -43,7 +43,7 @@ CACHE_WRITE, CACHE_READ, BATCH = 1.25, 0.10, 0.50  # multipliers on the input pr
 # half; the cap counts list price so it can only overestimate.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
 VERDICTS = {"ok", "misleading", "wrong", "unclear"}
-R1_TOKENS, R2_TOKENS = 400, 2500
+R1_TOKENS, R2_TOKENS = 400, 4000  # round 4: 2 of 60 Opus write-ups hit 2,500 and came back cut
 
 
 class CapReached(Exception):

@@ -11,11 +11,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gold", required=True)
     ap.add_argument("--remap", required=True)
+    ap.add_argument("--quiet", action="store_true", help="name the trial and the expectation only, never record text (public logs)")
+    ap.add_argument("--allow-missing", action="store_true", help="a run with --limit maps only some trials")
     a = ap.parse_args()
     gold = json.load(open(a.gold))["items"]
     d = json.load(open(a.remap))
-    bad = 0
+    bad = missing = 0
     for g in gold:
+        if a.allow_missing and g["nct"] not in d:
+            missing += 1
+            continue
         rec, why = d.get(g["nct"], (None, "not fetched"))
         ok = True
         for k, v in g["expect"].items():
@@ -27,14 +32,23 @@ def main():
                 ok &= bool(rec) and v in rec["claim"]
             elif k == "summary_has":
                 ok &= bool(rec) and v in rec["summary"]
+            elif k == "claim_lacks":
+                ok &= rec is None or v not in rec["claim"]
+            elif k == "summary_lacks":  # round 4: what a record must never say again (Web, 3 Dec 2026)
+                ok &= rec is None or v not in rec["summary"]
+            elif k == "outcome_lacks":
+                ok &= rec is None or v not in rec["outcome"]["description"]
+            elif k == "outcome_has":
+                ok &= bool(rec) and v in rec["outcome"]["description"]
             elif k == "counts":
                 ok &= bool(rec) and rec["counts_against_claim"] == v
             elif k == "not_counts":
                 ok &= rec is None or rec["counts_against_claim"] != v
         if not ok:
             bad += 1
-            print("BROKEN", g["nct"], g["lesson"], g["expect"], "|", (rec["claim"][:120] if rec else why[:120]))
-    print(f"{len(gold) - bad} of {len(gold)} gold expectations hold")
+            print("BROKEN", g["nct"], g["lesson"], g["expect"], *(() if a.quiet else ("|", (rec["claim"][:120] if rec else why[:120]))))
+    print(f"{len(gold) - bad - missing} of {len(gold) - missing} gold expectations hold"
+          + (f" ({missing} trials not in this run)" if missing else ""))
     sys.exit(1 if bad else 0)
 
 

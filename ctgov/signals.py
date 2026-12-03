@@ -192,7 +192,10 @@ _FAILURE = re.compile(
     r"|\b(high|higher|increased|rapid|early|excess\w*|unexpected\w*) (rate of |rates of |incidence of )?(disease |tumou?r )?progression\b"
     r"|(?<!until )\b(disease|tumou?r) progression\b|\bprogressive disease\b|\bprogressed on\b"
     r"|\b(halting|stopping) (rules?|criteri\w*) \((safety|toxicity)\)|\b(safety|toxicity|tolerability) (halting |stopping )(rules?|criteri\w*)"
-    r"|too (small|low|few responses)|did not respond|non-?respon\w*|\bno (objective |partial |complete )?respon",
+    # mapper 0.11 (round-2 audit, NCT00580151 "Closed due to no response from PI to IRB"): a person not answering is no failure
+    r"|too (small|low|few responses)|did not respond(?! to (the )?(sponsor|IRB|investigator|PI|site|request|queries|e-?mails?|letters?|calls?))"
+    r"|non-?respon\w*(?! (from|by) (the )?(PI|investigators?|sponsors?|sites?|IRB|ethics|staff|centers?|centres?))"
+    r"|\bno (objective |partial |complete )?respon(?!\w*\s+(from|by|to|of) (the )?(PI|principal investigator|investigators?|sponsors?|sites?|IRB|ethics|committee|FDA|agency|staff|centers?|centres?|request|queries|e-?mails?|letters?|calls?)\b)",
     re.I,
 )
 
@@ -212,9 +215,14 @@ def harm_denied(text: str) -> str | None:
     return m.group(0) if m and re.search(_HARM_WORD, m.group(0), re.I) else None
 
 
+# mapper 0.11: a person or office not answering ("no response from PI to IRB", NCT00580151) is not a treatment response
+_NO_REPLY = re.compile(r"\b(no|lack of|without|absence of) (\w+ )?(responses?|reply|replies|answers?)\s+(from|by|of|to) (the )?(PI|principal investigators?|"
+                       r"investigators?|sponsors?|sites?|IRB|ethics|committees?|FDA|agency|staff|centers?|centres?|requests?|queries|e-?mails?|letters?|calls?)\b", re.I)
+
+
 def failure_statement(text: str) -> str | None:
     """The first phrase saying the treatment failed or caused harm, or None."""
-    t = _NOT_A_FINDING.sub(" ", _RULED_OUT.sub(" ", text or ""))
+    t = _NOT_A_FINDING.sub(" ", _RULED_OUT.sub(" ", _NO_REPLY.sub(" ", text or "")))
     m = _FAILURE.search(t)
     return m.group(0) if m else None
 
@@ -223,7 +231,9 @@ def failure_statement(text: str) -> str | None:
 _CONTROL_ARM = re.compile(
     r"(?<!than )(?<!versus )(?<!vs\. )(?<!vs )\bin (the )?(active |placebo |standard |usual[- ]care |sham |reference )?(comparator|control|placebo|standard[- ]of[- ]care|SOC|reference|usual[- ]care) (arm|group|cohort)s?\b"
     # mapper 0.8: NCT01342016 "Due to safety concern of active control drug" counted against tacrolimus
-    r"|\b(of|with|from|about|on) (the )?(active[- ])?(control|comparator|reference) (drug|medication|medicine|product|treatment|therapy)\b",
+    r"|\b(of|with|from|about|on) (the )?(active[- ])?(control|comparator|reference) (drug|medication|medicine|product|treatment|therapy)\b"
+    # round 4 (L-ctgov-41): NCT00387348 "DSMB stopped study because placebo arm had more adverse events"
+    r"|\b(the )?(placebo|control|comparator|sham) (arm|group)s? (had|showed|experienced|reported)\b",
     re.I,
 )
 
@@ -240,11 +250,11 @@ _OUTSIDE = re.compile(
     r"dogs?|rodents?|in vitro|toxicology (study|studies|findings?|data))\b"
     r"|\b(another|other|separate|parallel|sister|companion|related|parent|similar|larger|earlier|previous|prior|pivotal|ongoing|confirmatory|different|independent|associated) "
     r"(phase \w+ )?(studies|study|trials?|programs?|programmes?|cohorts?)\b"
-    r"|\bphase (i{1,3}|iv|[1-4][ab]?)(/(i{1,3}|[1-4]))? (study|trial)\b(?!\s*(was |has been |is )?(halted|terminated|stopped|closed|discontinued|ended))"
+    r"|\bphase (i{1,3}|iv|[1-4][ab]?)(/(i{1,3}|[1-4]))? (studies|study|trials|trial)\b(?!\s*(was |has been |is )?(halted|terminated|stopped|closed|discontinued|ended))"
     r"|\b(results?|data|findings?) (from|of|in) (the |a |an )?(?-i:[A-Z0-9][A-Z0-9-]{2,})\b[^.;]{0,20}(study|studies|trial|trials|program|programme)\b"
     r"|\bin (the |a )?(?-i:[A-Z][A-Z0-9-]{2,}) (study|trial|program|programme)\b"
     r"|(?-i:\b[A-Z][A-Za-z]*\d*-[A-Z0-9-]*\d[A-Z0-9-]*\b)[^.;]{0,25}\b(study|trial)\b"
-    r"|\bNCT ?\d{8}\b|\b(core|main|extension|feeder|lead-?in|base) (study|trial)\b"
+    r"|\bNCT ?\d{8}\b|\b(core|main|extension|feeder|lead(-?in)?|base) (study|trial)\b"
     r"|\b(in|from|of|with) (?-i:[A-Z][A-Z0-9]*-[A-Z0-9-]*\d[A-Z0-9-]*)\b"
     r"|\b(results?|outcomes?|data|findings?|failure) (of|from) (the )?(?-i:[A-Z][A-Z0-9-]*\d[A-Z0-9-]*)\b"
     r"|(?-i:\b[A-Z][A-Z0-9-]{3,}\b) (trial|study)('s)? (results?|data|findings?|outcomes?)\b"
@@ -278,7 +288,10 @@ _OUTSIDE = re.compile(
     r"|\b(in|from) (a |an |the )?(separate |another |earlier |previous |prior )?dose[- ](ranging|finding) (study|trial)\b"
     # mapper 0.10 (reader audit, 1 Dec 2026): NCT00597649 "The 001 trial did not show benefit versus placebo", another trial
     # named only by its number
-    r"|\bthe (?-i:\d{3}) (study|trial)\b",
+    r"|\bthe (?-i:\d{3}) (study|trial)\b"
+    # mapper 0.10.1 (read of the 0.10 run): a study code with no hyphen before "study" or "trial" (NCT03642132 "Phase 3 B9991010
+    # study was stopped due to futility"); the trial's own code is told apart by the mapper (_outside_phrase)
+    r"|(?-i:\b[A-Z]{1,6}\d{4,}[A-Z0-9]*\b)\s+(study|trial)\b(?!\s+(drug|medication|product|treatment|intervention|arm|group))",
     re.I,
 )
 
@@ -406,3 +419,57 @@ def pilot_criteria(text: str) -> str | None:
     """The phrase naming a pilot's stop/go or progression criteria, or None."""
     m = _PILOT.search(text or "")
     return m.group(0) if m else None
+
+
+# ----- mapper 0.10.1 (re-audit c1: a stop counted although nobody received the treatment) -----
+_NO_ONE_TREATED = re.compile(
+    r"\b(no|none of the|not a single) (patients?|participants?|subjects?|volunteers?) (were |was |had been |has been )?(ever )?"
+    r"(dosed|treated|randomi[sz]ed|enrolled and treated|exposed|received (the )?(study )?(drug|treatment|intervention|vaccine))\b"
+    r"|\bnobody (was |were |had been )?(dosed|treated|randomi[sz]ed)\b|\bbefore any (patients?|participants?|subjects?) (was |were )?(dosed|treated|randomi[sz]ed)\b"
+    r"|\bno (dosing|treatment) (took place|occurred|was given)\b", re.I)
+
+
+# ----- mapper 0.11 (round-2 audit): which kind of failure the registry's words state -----
+# The classifier's label is shown beside the registry's own words, so it must agree with them: "high rate of morbidity and
+# mortality" labelled lack of efficacy (NCT01653418, 6 of 8 complete responses); "lack of activity and G3-4 toxicity" labelled
+# safety alone, which loses the efficacy failure.
+_EFFICACY_FAIL = re.compile(
+    r"futil\w*|\black(ed|ing|s)? (of|in) " + _W + _EFFECT + r"|\b(no|without|absence of) " + _W + r"(efficacy|benefit|effect|effectiveness|activity|improvement|superiority|response)"
+    r"|\bnot (sufficiently |significantly |adequately |clinically |more )?(effective|efficacious|superior|beneficial|active|better)\b"
+    r"|\b(did|does|do|would|could|will|was|were|is|has|have|had) not (\w+ )?(meet|reach|show|demonstrate|achieve|improve|confirm|prove|separate|differ|work|be met|been met|met|reached|shown|demonstrated|achieved)\b"
+    r"|\b(failed|fail|fails|failure|unable) to (meet|reach|show|demonstrate|achieve|improve|confirm|prove|separate)"
+    r"|\bmiss(ed|es|ing)? (\w+ )?(its |the |their |a )?(primary |main )?(efficacy )?(end ?points?|objectives?)"
+    r"|unlikely to (meet|reach|show|demonstrate|achieve|succeed|be (successful|positive|effective))"
+    r"|\b(ineffective|inefficac\w*|ineffectiveness)\b|\bnegative (study|trial|results?|outcomes?|findings?|data|efficacy)"
+    r"|(?<!non-)(?<!non)(?<!non )\b(inferior|inferiority)\b|\b(insufficient|inadequate|minimal|poor|low|limited|modest|marginal|disappointing) "
+    r"(clinical |therapeutic |treatment |anti-?tumou?r |preliminary |interim )?(efficacy|benefit|activity|response|responses|effect)\b"
+    r"|\bno (clinical(ly)? |statistical(ly)? |significant |meaningful |apparent |sufficient |therapeutic |treatment |objective )*(benefit|efficacy|improvement|response|responses|activity|superiority)\b"
+    # round 4 (L-ctgov-41): NCT00589693 "Observed lower cure rates and higher mortality rates", NCT01813643 "Effects of
+    # aripiprazole was not obvious and showed adverse reaction obviously" were read as harm alone
+    r"|\b(lower|reduced|worse|poorer|decreased) (cure|response|remission|survival|success|healing) rates?\b"
+    r"|\beffects? (of [\w-]+ )?(was|were|is|are) not (obvious|evident|apparent|significant|clear|observed)\b",
+    re.I)
+_HARM = re.compile(
+    r"\b(toxicit\w*|toxic|hepatotox\w*|cardiotox\w*|nephrotox\w*|neurotox\w*)\b|\b(adverse|serious) (events?|reactions?|effects?)\b|\b(SAEs?|SUSARs?)\b"
+    r"|\bsafety (concerns?|issues?|signals?|reasons?|findings?|problems?|risks?|events?)\b|\b(deaths?|died|fatal\w*|mortality|morbidity|life-threatening)\b"
+    r"|\bside[- ]effects?\b|\b(intoleran\w*|poorly tolerated|not tolerated)\b|\bdose[- ]limiting\b|\b(harm|harmful|unsafe)\b"
+    r"|\b(complications?|bleeding|haemorrhage|hemorrhage|thrombo\w*|embolism|hepatic injury|liver injury)\b", re.I)
+
+
+def efficacy_failure(text: str) -> str | None:
+    """The phrase stating the treatment did not work, or None."""
+    m = _EFFICACY_FAIL.search(_RULED_OUT.sub(" ", _NO_REPLY.sub(" ", text or "")))
+    return m.group(0) if m else None
+
+
+def harm_statement(text: str) -> str | None:
+    """The phrase stating harm, or None."""
+    m = _HARM.search(_RULED_OUT.sub(" ", text or ""))
+    return m.group(0) if m else None
+
+
+def no_one_treated(text: str) -> str | None:
+    """The phrase saying nobody received the treatment, or None."""
+    m = _NO_ONE_TREATED.search(text or "")
+    return m.group(0) if m else None
+

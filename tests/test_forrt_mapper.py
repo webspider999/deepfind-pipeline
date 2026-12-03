@@ -49,9 +49,9 @@ def test_failed_replication_counts_against_the_claim_and_is_valid():
     assert rec["claim"] == "Goal primed participants learned more than participants in the control group."
     assert rec["summary"].startswith("Goal primed participants learned more than participants in the control group (Eitam et al. 2008): "
                                      "this finding did not hold in a replication by Replicator et al. 2019")
-    assert "as the replication's authors report (158 in the critical test; published replication)" in rec["summary"]
+    assert "as the FReD replication database codes it (158 participants; published replication)" in rec["summary"]
     assert rec["tested_on"] == {"description": "The replication's sample (Replicator et al. 2019)", "sample_size": 158,
-                                "sample_unit": "in the replication's critical test"}
+                                "sample_unit": "participants in the replication's test of this effect"}
     assert rec["outcome"]["effect"] == {"measure": "d", "value": -0.05}
     assert rec["outcome"]["original_effect"] == {"measure": "d", "value": 0.67}
     assert rec["outcome"]["p_value"] == 0.61
@@ -69,7 +69,7 @@ def test_mixed_is_partial_judged_by_the_source():
     # FORRT 0.6 (reader audit): held in part is not "did not hold" (FLORA-000018 replicated four of five findings)
     assert rec["counts_against_claim"] == "unclear"
     assert rec["failure_degree"] == "partial" and rec["failure_degree_by"] == "source"
-    assert "held only in part (a mixed result)" in rec["summary"]
+    assert "had a mixed result in a replication" in rec["summary"] and "held only in part" not in rec["summary"]
     assert nrr.validate(rec) == ([], [])
 
 
@@ -85,7 +85,7 @@ def test_a_preprint_or_a_report_is_registry_not_published():
     assert run(journal_r="University of Helsinki", doi_r="")[0]["confidence_tier"] == "registry"
     rec, _ = run(journal_r="", doi_r="", url_r="https://example.org/report.pdf")
     assert rec["confidence_tier"] == "registry" and rec["links"]["report"] == "https://example.org/report.pdf"
-    assert "replication report listed in FReD" in rec["summary"]
+    assert "report not peer reviewed" in rec["summary"]
 
 
 def test_no_description_no_guess():
@@ -116,9 +116,13 @@ def test_numbers_only_when_they_are_plain_numbers():
 
 
 def test_long_author_quotes_are_not_copied():
-    assert 'In their words (abstract): "The present study failed to replicate the original result."' in run()[0]["outcome"]["description"]
+    assert 'The replication\'s authors write (abstract): "The present study failed to replicate the original result."' in run()[0]["outcome"]["description"]
     rec, _ = run(reported_success_quote="x" * 400)
-    assert "In their words" not in rec["outcome"]["description"]
+    assert "x" * 300 not in rec["outcome"]["description"]
+    # FORRT mapper 0.7: a long quote is cut at a word to at most 300 characters, never copied whole
+    rec, _ = run(reported_success_quote="We did not replicate the effect. " * 20)
+    d = rec["outcome"]["description"]
+    assert "We did not replicate the effect." in d and "\u2026" in d and len(d.split('write (abstract): "', 1)[1]) <= 302
 
 
 @pytest.mark.parametrize("quote, source", [
@@ -129,7 +133,7 @@ def test_long_author_quotes_are_not_copied():
 ])
 def test_a_coders_note_is_never_shown_as_the_authors_words(quote, source):
     rec, _ = run(reported_success_quote=quote, reported_success_quote_source=source)
-    assert "In their words" not in rec["outcome"]["description"]
+    assert "authors write" not in rec["outcome"]["description"]
 
 
 def test_quoted_descriptions_lose_their_quote_marks():
@@ -168,8 +172,12 @@ def test_flora_replication_is_mapped_with_the_title_as_the_claim():
     rec, why = flora()
     assert why is None and nrr.validate(rec) == ([], [])
     assert rec["claim"] == "The central finding of the original study holds (\"Mental contrasting instigates goal pursuit\", Kappes and Oettingen 2012)."
-    assert rec["summary"].startswith("\"Mental contrasting instigates goal pursuit\" (Kappes and Oettingen 2012): its central finding did not hold "
-                                     "in a replication by Milyavskaya et al. 2019")
+    # FORRT mapper 0.7: the replication's own words say what it found; FLoRA's code is named as FLoRA's
+    assert rec["summary"] == ("\"Mental contrasting instigates goal pursuit\" (Kappes and Oettingen 2012): a replication by Milyavskaya "
+                              "et al. 2019 reports \"We did not find the effect\", which the FLoRA replication database codes as failed "
+                              "(published replication).")
+    rec, why = flora(outcome_quote="NA")
+    assert rec["summary"].startswith("\"Mental contrasting instigates goal pursuit\" (Kappes and Oettingen 2012): its central finding did not hold ")
     assert rec["counts_against_claim"] == "yes" and rec["failure_type"] == "failed_replication"
     assert rec["confidence_tier"] == "published" and rec["source"]["record_id"] == "FLORA-000123"
 
@@ -220,8 +228,8 @@ def test_the_effects_of_one_finding_in_one_study_are_one_record():
     assert rec["source"]["record_id"] == "fe03851, fe03852, fe03853"
     assert rec["id"] == nrr.id_make(draft_number("fe03851"))
     assert "(3 effects tested)" in rec["summary"]
-    assert rec["outcome"]["description"].startswith("FReD codes 3 effects of this finding in this study; "
-                                                    "the replication's authors report the outcome of each as failed.")
+    assert rec["outcome"]["description"].startswith("The FReD replication database codes 3 effects of this finding in this study, "
+                                                    "each as failed.")
     assert "Cohen's f 0.019, 0.079 and 0.025" in rec["outcome"]["description"]
     assert "effect" not in rec["outcome"] and "p_value" not in rec["outcome"]      # one number would stand for three
     assert rec["source"]["original_labels"]["effect_uid"] == ["fe03851", "fe03852", "fe03853"]
@@ -320,8 +328,8 @@ def test_different_samples_give_a_range_not_one_number():
     rows = fred_rows({"effect_uid": "fe00001", "n_r": "133"}, {"effect_uid": "fe00002", "n_r": "140"})
     rec = map_fred(rows, retrieved="2026-11-30", added="2026-11-30", release=REL)[0][0]
     assert "sample_size" not in rec["tested_on"]
-    assert rec["tested_on"]["description"].endswith("FReD gives 133 to 140 in the critical tests of its 2 effects")
-    assert "133 to 140 in the critical tests" in rec["summary"]
+    assert rec["tested_on"]["description"].endswith("FReD gives 133 to 140 participants in the tests of its 2 effects")
+    assert "133 to 140 participants" in rec["summary"]
 
 
 def test_no_two_records_share_a_sentence():
@@ -515,10 +523,86 @@ def test_v06_a_null_finding_whose_replication_also_found_none_is_held():
 
 def test_v06_a_statistic_is_not_quoted_as_words():
     rec, _ = run(reported_success_quote="P value: .667", reported_success_quote_source="p. 2")
-    assert 'In their words' not in rec["outcome"]["description"]
+    assert 'authors write' not in rec["outcome"]["description"]
     assert "The statistic the replication's authors report (p. 2): P value: .667" in rec["outcome"]["description"]
 
 
 def test_v06_dv_is_spelled_out():
     rec, _ = run(description="Study 2 focal DV was higher after test priming")
     assert "dependent variable" in rec["summary"] and " DV " not in rec["summary"]
+
+
+def test_v061_a_mixed_code_whose_own_figures_replicate_the_effect_is_held():
+    # FORRT 0.6.1 (re-audit c2, DF910000447368): beta -0.21, p < .05, against the original's -0.11, coded mixed for the paper
+    row = {"effect_uid": "fe09991", "reported_success": "mixed", "es_type_r": "b", "es_value_r": "-0.21", "es_type_o": "b",
+           "es_value_o": "-0.11", "pval_value_r": "0.05", "pval_type_r": "l (<)"}
+    recs, left = map_fred(fred_rows(row), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert not recs and left[0][1] == mapper.HELD_MIXED_HELD
+    row["es_value_r"] = "-0.05"                      # smaller than the original's: the mixed code stands
+    recs, left = map_fred(fred_rows(row), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert len(recs) == 1 and "had a mixed result" in recs[0]["summary"]
+    assert "as the FReD replication database codes it" in recs[0]["summary"]
+
+
+
+def test_v062_when_one_effect_of_an_attempt_is_held_the_whole_attempt_is():
+    # FORRT 0.6.2 (loop run 1, round 2): FReD's fe05449 and fe05450 are one finding in one replication ("Scarcity leads to
+    # over-borrowing"); fe05449's own figures replicate it (1.578 against 1.575, p < .001), so 0.6.1 held it, and fe05450 alone
+    # stayed a record reading "had a mixed result". One record stands for the attempt, so the attempt is held whole.
+    held = {"effect_uid": "fe09981", "reported_success": "mixed", "es_type_r": "d", "es_value_r": "1.58", "es_type_o": "d",
+            "es_value_o": "1.57", "pval_value_r": "0.001", "pval_type_r": "e (=)"}
+    other = {"effect_uid": "fe09982", "reported_success": "mixed", "es_type_r": "d", "es_value_r": "0.04", "es_type_o": "d",
+             "es_value_o": "0.12", "pval_value_r": "0.001", "pval_type_r": "e (=)"}
+    recs, left = map_fred(fred_rows(held, other), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert recs == []
+    assert [why for _, why in left] == [mapper.HELD_MIXED_HELD, mapper.HELD_WITH_ATTEMPT]
+    recs, left = map_fred(fred_rows(other), retrieved="2026-12-01", added="2026-12-01", release=REL)
+    assert len(recs) == 1 and left == []             # on its own, the smaller effect's mixed code stands
+
+
+def test_v07_whose_code_it_is_and_codes_their_own_figures_or_words_contradict():
+    # round-2 audit: "the replication's authors report the outcome as failed" where FReD's basis is a rating in its issue tracker
+    rec, _ = run(reported_success_quote="subjective replication success rating 0", reported_success_quote_source="https://github.com/forrtproject/FReD-data/issues/19")
+    d = rec["outcome"]["description"]
+    assert d.startswith("The FReD replication database codes the outcome as failed.") and "authors write" not in d
+    assert "rests on a coder's note" in d
+    # fe04349: d = 0.26, p < .001, coded failed, the original given as a test statistic: held for a person
+    recs, left = map_fred(fred_rows(dict(es_type_r="d", es_value_r="0.26", es_type_o="test statistic", es_value_o="Z = 4.12, N = 279",
+                                         pval_value_r="0.001", pval_type_r="l (<)")), retrieved="2026-12-03", added="2026-12-03", release=REL)
+    assert recs == [] and left[0][1] == mapper.HELD_FAILED_SIGNIFICANT
+    # fe01519: coded mixed; the authors' first sentence says this finding was confirmed
+    q = "My replication confirmed their finding that merit goods and private consumption are complements. On the other hand, I did not find support for their conclusion."
+    recs, left = map_fred(fred_rows(dict(reported_success="mixed", reported_success_quote=q)), retrieved="2026-12-03", added="2026-12-03", release=REL)
+    assert recs == [] and left[0][1] == mapper.HELD_MIXED_CONFIRMED
+    # a p-value FReD gives as "less than" is said
+    rec, _ = run(pval_value_r="0.01", pval_type_r="l (<)")
+    assert "In the replication, p < 0.01 (FReD's figures)." in rec["outcome"]["description"]
+
+
+def test_v07_flora_keeps_the_subtitle_and_the_first_of_several_quotes():
+    # REPL-001692 "With a Clean Conscience" lost "Cleanliness Reduces the Severity of Moral Judgments"; FLORA-000356 joined two quotes
+    rec, _ = flora(title_o="With a Clean Testscience",
+                   bibtex_ref_o="@article{x,\n title = {With a Clean Testscience: Cleanliness Reduces the Severity of Test Judgments},\n year = {2008},\n}",
+                   outcome_quote="we did not observe changes in tumor growth; however, unexpectedly expression was lost in vivo. || \u201cWe found the test\u201d")
+    assert "Cleanliness Reduces the Severity of Test Judgments" in rec["claim"]
+    assert 'unexpectedly expression was lost in vivo' in rec["outcome"]["description"] and "We found the test" not in rec["outcome"]["description"]
+
+
+def test_v07_a_label_claim_carries_the_original_papers_words():
+    # fe03198 "Stroop Task" read as the Stroop effect failing; the original found the ERN's poor reliability in that task
+    rec, _ = run(description="Test Task", claim_text_o="These results indicate that the test task provides poor reliability for the signal.")
+    assert rec["claim"] == ('The original finding FReD labels "Test Task" holds; in the original paper\'s words: '
+                            '"These results indicate that the test task provides poor reliability for the signal".')
+
+
+def test_v07_a_cut_quote_keeps_what_the_replication_found():
+    # FLoRA: "we could successfully replicate the original results of DKEZ in study 1, study 2 revealed only a weak negative
+    # effect ..." (coded mixed) was cut to its success; "We conducted two studies to test the effect of ..." to its set-up
+    t = ("we could successfully replicate the original results of the test study in study 1, study 2 revealed only a weak "
+         "negative effect of the test factor on test input and no effect on test output.")
+    q = mapper.fit_words(t, 70)
+    assert q.startswith("\u2026") and "weak" in q and len(q) <= 70, q
+    t = "We conducted two studies to test the test effect on test motivation. The results were inconsistent with the original study."
+    assert "inconsistent" in mapper.fit_words(t, 70)
+    assert mapper.fit_words("We could not replicate the test effect in a large sample of test participants from three test sites.", 60).startswith("We could not")
+    assert mapper.fit_words("short", 60) == "short"
