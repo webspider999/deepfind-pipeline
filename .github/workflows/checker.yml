@@ -42,7 +42,7 @@ jobs:
           git show "FETCH_HEAD:$INPUT" > /tmp/in.enc
           mkdir -p /tmp/in
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass env:PACKETS_KEY | tar -xz -C /tmp/in
-          find /tmp/in -name 'packets_*.json' ! -name '*_summaries.json' | sort > /tmp/packets.txt
+          find /tmp/in -name 'packets_*.json' ! -name '*_summaries.json' ! -name '*_key.json' | sort > /tmp/packets.txt
           wc -l < /tmp/packets.txt
       - name: Check through the Message Batches API, under the cap
         env:
