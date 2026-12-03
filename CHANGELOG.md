@@ -54,13 +54,18 @@ Effect on all 46,259 classified trials (re-map against 0.11): 7 trials move, eac
 their claim, 1,071 `unclear`, 4,136 held; scans: false_tail 1,074 to 0, result_cut 38 to 4, reason_cut_early 183 to 109,
 measure_missing 1,250 to 1,033. Gold: 71 of 71 (18 new items, 5 of them must-not items for 0.11's widened rules, L-check-12).
 
-### FORRT mapper 0.6.2 and 0.7, Null Registry mapper 0.4
+### FORRT mapper 0.6.2 and 0.7, Null Registry mapper 0.4 and 0.5
 
 | # | Issue | Evidence | Change | Test |
 |---|---|---|---|---|
 | F1 | A hold applied per row split one attempt into a held and a published part (0.6.2) | 3 records | The whole attempt is held | `test_v062_when_one_effect_of_an_attempt_is_held_the_whole_attempt_is` |
 | F2 | FLoRA quotes cut before what the replication found (101) (0.7) | DF920000047194, DF921000029991 | The cut keeps the result words (`fit_words`, `cut_at_word`) | `test_v07_a_cut_quote_keeps_what_the_replication_found` |
 | N1 | An applies-sentence ending in ";" quoted with ";." (0.4) | DF933315429157 | The sentence ends there | `test_v04_a_sentence_ending_in_a_semicolon_ends_there` |
+
+| N2 | The gate's first run (Opus 5.5, `unclear`) and its blind audit found four first lines a reader could not use (0.5) | DF933120796038 "(e.g" cut as a sentence; DF936120528992 "Trying to on error, retry"; DF931630859645 "blocked by an outside constraint" and no reason; DF937129493795 cut inside an aside | An abbreviation ends no sentence; "Trying to" only before a verb; the record's own words in a shorter quote before the mode's wording, with a shorter source label; an aside in brackets goes first, marked "…" | `test_v05_*` (3) |
+| N3 | A sentence saying where it applies stayed under does_not_apply_when when it was not first (0.5) | DF931013926162 "Fully applies to standard CPython pure-Python workloads." | Every applies-sentence goes with what it was tested on; the whole note is kept in `original_labels` | same |
+
+Effect of Null Registry 0.5 on the 31 records: 5 summaries and 1 does_not_apply_when change; no claim changes.
 
 Open from round 3: FReD findings cut mid-phrase (scan cut_headline 76), FLoRA's "robustness challenges", FReD's own description naming the wrong manipulation; the gate holds them meanwhile.
 

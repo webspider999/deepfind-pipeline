@@ -91,7 +91,7 @@ FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), p
 
 The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
-## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.4)
+## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.5)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -133,7 +133,7 @@ git clone https://github.com/webspider999/negative-result-record   # the validat
 pytest -q
 ```
 
-410 tests, at least one per logged fix (323 for ClinicalTrials.gov, 68 for FORRT, 10 for the Null Registry, 9 for the gate), and a gold set (`review/gold-ctgov.json`, 71 items, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, each saying what the record must and must not say and who found it, which every change must keep right. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+413 tests, at least one per logged fix (323 for ClinicalTrials.gov, 68 for FORRT, 13 for the Null Registry, 9 for the gate), and a gold set (`review/gold-ctgov.json`, 71 items, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, each saying what the record must and must not say and who found it, which every change must keep right. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

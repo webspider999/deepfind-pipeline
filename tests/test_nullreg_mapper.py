@@ -209,3 +209,48 @@ def test_v04_a_sentence_ending_in_a_semicolon_ends_there():
     out, why = mapped(sign(d, KEY))
     assert why is None and '"Applies only to test models with test layers (A, B, etc.)."' in out["tested_on"]["description"]
     assert out["transferability"]["does_not_apply_when"] == "test models without them are unaffected."
+
+
+# ---- mapper 0.5: the gate's first run and its blind audit (3 Dec 2026) ----
+
+def test_v05_an_abbreviation_ends_no_sentence_and_an_aside_goes_before_the_point():
+    # DF933120796038 was quoted "Trisecting a general angle (e.g"; DF937129493795 stopped at "(means, variances, feature
+    # rankings)…", before what goes wrong
+    d = copy.deepcopy(DRAFT)
+    d["failure"]["point"] = ("Trisecting a test angle (e.g. 60 degrees) requires solving a test cubic that no finite test "
+                             "construction can reach, so the test search cannot end.")
+    out, _ = mapped(sign(d, KEY))
+    assert "(e.g\"" not in out["summary"] and "requires solving" in out["summary"]
+    d["problem"]["statement"] = "Preprocess a test dataset by fitting a test scaler on every row before splitting it into two parts."
+    d["failure"]["point"] = ("Statistics learned during test preprocessing (means, variances, test feature rankings, test codes) "
+                             "incorporate test-set information, leaking it into training and biasing every later test.")
+    out, _ = mapped(sign(d, KEY))
+    assert "incorporate test-set information" in out["summary"]
+
+
+def test_v05_trying_to_needs_a_verb_and_the_records_words_come_before_the_mode():
+    # DF936120528992 "Trying to on error, retry right away ..."; DF931630859645 gave "it was blocked by an outside
+    # constraint" and no reason
+    d = copy.deepcopy(DRAFT)
+    d["approach"]["summary"] = "On error, retry right away with no delay."
+    d["problem"]["statement"] = ("Recover from short test failures of a shared test service by having every test client "
+                                 "retry failed test requests at once, in a tight loop, with no backoff and no jitter at all.")
+    out, _ = mapped(sign(d, KEY))
+    assert "Trying to on error" not in out["summary"] and out["summary"].startswith("Trying to recover")
+    d = copy.deepcopy(DRAFT)
+    d["failure"]["mode"] = "external_constraint"
+    d["problem"]["statement"] = "Mint a least-privilege test token for a test bot account that is an outside collaborator on another test user's repository."
+    d["approach"]["summary"] = ("Create a test token on the test bot account with the owner set to the bot, expecting the "
+                                "collaborator repository to appear under repository access in the test selector.")
+    d["failure"]["point"] = "The collaborator repository never appears in the test token's repository selector; tokens reach only the owner's repositories."
+    out, _ = mapped(sign(d, KEY))
+    assert "outside constraint" not in out["summary"] and '"The collaborator repository never appears' in out["summary"]
+
+
+def test_v05_a_sentence_saying_where_it_applies_leaves_does_not_apply_when_wherever_it_stands():
+    # DF931013926162 "... Fully applies to standard CPython pure-Python workloads." was the note's last sentence
+    d = copy.deepcopy(DRAFT)
+    d["transferability"]["notes"] = "Does not transfer to multiprocessing. Fully applies to pure-Python test workloads."
+    out, _ = mapped(sign(d, KEY))
+    assert out["transferability"]["does_not_apply_when"] == "Does not transfer to multiprocessing."
+    assert "Fully applies to pure-Python test workloads." in out["tested_on"]["description"]

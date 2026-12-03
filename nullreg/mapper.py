@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.4"
+MAPPER = "nullregistry-mapper 0.5"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -138,9 +138,36 @@ def claim_of(statement: str, approach: str) -> str:
     return f"It is possible to {goal}, this way: {how}."
 
 
+ABBREV = re.compile(r"(?i)(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|fig|no|al)\.)$")
+
+
 def first_sentence(v: str) -> str:
+    """mapper 0.5 (gate, 3 Dec 2026): an abbreviation's full stop ends no sentence; DF933120796038 was quoted as
+    "Trisecting a general angle (e.g", cut at "e.g. 60°"."""
     v = re.sub(r"\s+", " ", v).strip().replace("`", "").replace('"', "'")
-    return re.split(r"(?<=[.;])\s", v, maxsplit=1)[0].rstrip(" .;")
+    for m in re.finditer(r"(?<=[.;])\s", v):
+        if not ABBREV.search(v[:m.start()]):
+            return v[:m.start()].rstrip(" .;")
+    return v.rstrip(" .;")
+
+
+# mapper 0.5 (gate): "Trying to" needs a verb; DF936120528992's approach "On error, retry right away ..." read
+# "Trying to on error, retry ..."
+NOT_A_VERB = {"on", "if", "when", "for", "with", "by", "after", "before", "in", "at", "from", "during", "using", "via",
+              "the", "a", "an", "each", "every", "all", "no", "while", "once", "upon", "as", "to"}
+
+
+def quote_cut(said: str, room: int | None) -> str:
+    """The quote to fit `room`; a bracketed aside goes first, marked by an ellipsis, so the cut keeps the point
+    (mapper 0.5, gate: DF937129493795 stopped at "(means, variances, feature rankings)…", before what goes wrong)."""
+    if not room or len(said) <= room:
+        return said
+    lean = re.sub(r"\s*\([^()]{3,}\)", " \u2026", said)
+    for t in (lean, said):
+        if len(t) <= room:
+            return t
+    t = lean if lean != said else said
+    return t[:t[:room].rfind(" ")].rstrip(" ,;:") + "\u2026"
 
 
 def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: str | None = None) -> str | None:
@@ -152,10 +179,14 @@ def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: 
                else "not yet checked by anyone else")
     said = first_sentence(point) if point else None
     sures = (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
-             f"one entry in the Null Registry of failed approaches, {checked}")
+             f"one entry in the Null Registry of failed approaches, {checked}",
+             f"one failed approach in the Null Registry, {checked}")  # mapper 0.5: room for the record's own words
     goals = [lcfirst(g.rstrip('.')).replace('`', '') for g in (statement, approach)]
-    for room in ((None, 120, 80, 55) if said else ()):
-        w = said if not room or len(said) <= room else said[:said[:room].rfind(" ")].rstrip(" ,;:") + "\u2026"
+    goals = [g for g in goals if g.split(" ", 1)[0].lower().strip(",") not in NOT_A_VERB] or goals[:1]
+    # mapper 0.5 (gate: DF931630859645 gave "it was blocked by an outside constraint" and no reason): the record's own
+    # words in a shorter quote before the mode's wording
+    for room in ((None, 120, 80, 55, 45) if said else ()):
+        w = quote_cut(said, room)
         for sure in sures:
             for g in goals:
                 s = f"Trying to {g}: \"{w}\" ({sure})."
@@ -172,6 +203,7 @@ def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: 
 # mapper 0.4 (round-2 audit): six records' transferability.notes say where the failure applies ("Applies wherever the column
 # charset is utf8mb3"), not where it does not; under does_not_apply_when a model reads the opposite
 APPLIES = re.compile(r"(?i)^\s*(applies|it applies|holds|property of|specified across|universal|general|any |all |every )")
+APPLIES_ANY = re.compile(r"(?i)\b((fully |only )?applies|it applies|holds for)\b")
 
 
 def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
@@ -197,11 +229,18 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
 
     notes = text(trans.get("notes"))
     applies, exceptions = None, notes
-    if notes and APPLIES.match(notes):
-        # the first sentence says where it applies; what follows ("Heap-organized tables ... are unaffected") is the exception
-        parts = re.split(r"(?<=[.;])\s+", notes.strip(), maxsplit=1)
+    sents = [x for x in re.split(r"(?<=[.;])\s+", notes.strip()) if x.strip()] if notes else []
+    if notes and (APPLIES.match(notes) or any(APPLIES_ANY.search(x) for x in sents)):
+        # mapper 0.5 (gate's blind audit, 3 Dec 2026): sentence by sentence. A sentence saying where it applies goes with
+        # what it was tested on wherever it stands in the note (DF931013926162 "Fully applies to standard CPython
+        # pure-Python workloads." was the last sentence, so 0.4 left it under does_not_apply_when); the rest stays there in
+        # the author's words, and the whole note is in original_labels.
+        app = [x for x in sents if APPLIES.match(x) or APPLIES_ANY.search(x)]
+        neg = [x for x in sents if x not in app]
         # a sentence that ends in ";" ends there ("... (Dropout, BatchNorm, etc.);" became "etc.);.")
-        applies, exceptions = sentence(parts[0].rstrip(" ;:,")), (parts[1].strip() if len(parts) > 1 and parts[1].strip() else None)
+        applies = sentence(" ".join(x.rstrip(" ;:,") for x in app))
+        exceptions = " ".join(neg).rstrip(" ;:,") or None
+        exceptions = sentence(exceptions) if exceptions else None
     nr_id = rec["id"]
     # A confirmation counts only when someone other than the record's author signed it.
     confirmed = len({v["provenance"]["author"]["identity"] for v in confirmations or []
@@ -231,6 +270,7 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
         "problem.fingerprint.domain": fp.get("domain"),
         "failure.mode": mode,
         "transferability.scope": scope,
+        "transferability.notes": notes,  # mapper 0.5: the whole note, whatever part the record shows
         "confidence.level": conf.get("level"),
         "confidence.notes": text(conf.get("notes")),
         "provenance.author.type": author.get("type"),
