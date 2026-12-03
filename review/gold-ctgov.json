@@ -659,6 +659,96 @@
    "expect": {
     "summary_lacks": "at planned interim…"
    }
+  },
+  {
+   "nct": "NCT00991887",
+   "lesson": "L-ctgov-53",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "in the…"
+   }
+  },
+  {
+   "nct": "NCT01032915",
+   "lesson": "L-ctgov-53",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_lacks": "did not show…"
+   }
+  },
+  {
+   "nct": "NCT03030131",
+   "lesson": "L-ctgov-53",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "Definitive discontinuation"
+   }
+  },
+  {
+   "nct": "NCT00890097",
+   "lesson": "L-ctgov-54",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "AL-8309B"
+   }
+  },
+  {
+   "nct": "NCT00102791",
+   "lesson": "L-ctgov-54",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "ICA-17043"
+   }
+  },
+  {
+   "nct": "NCT00082212",
+   "lesson": "L-ctgov-54",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "etuximab"
+   }
+  },
+  {
+   "nct": "NCT00550498",
+   "lesson": "L-ctgov-55",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "safety"
+   }
+  },
+  {
+   "nct": "NCT00930020",
+   "lesson": "L-ctgov-56",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "schemic"
+   }
+  },
+  {
+   "nct": "NCT00900549",
+   "lesson": "L-ctgov-56",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "summary_has": "QRS"
+   }
+  },
+  {
+   "nct": "NCT01319539",
+   "lesson": "L-ctgov-57",
+   "found_by": "full blind read of the issuable records (A-71 to A-81)",
+   "status": "open",
+   "expect": {
+    "outcome_has": "biopsy"
+   }
   }
  ]
 }

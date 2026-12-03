@@ -49,8 +49,12 @@ def test_measure_cut_without_an_ellipsis_is_found():
     assert "measure_cut_silent" not in hits(r)
 
 
-def test_a_qualifier_left_off_the_measure_is_not_a_silent_cut():
-    r = rec(claim="In the trial \"Drug X for Heart Disease\", Drug X meets this trial's primary outcome: Death at 12 Months.")
+def test_a_measure_cut_at_a_qualifier_without_an_ellipsis_is_a_silent_cut_too():
+    # full read of the issuable records: NCT00890097, NCT00900549, "Determine the efficacy of SU011248 alone" (cut at "by")
+    t = "Drug X for Heart Disease (DF1)"
+    r = rec(claim=f"In the trial \"{t}\", Drug X meets this trial's primary outcome: Death at 12 Months.")
+    assert "measure_cut_silent" in hits(r)
+    r["summary"] = r["summary"].replace("measuring Death,", "measuring Death\u2026,")
     assert "measure_cut_silent" not in hits(r)
 
 
@@ -138,3 +142,43 @@ def test_a_scan_is_allowed_only_with_who_agreed_when_and_why(tmp_path):
     p, _ = run(tmp_path, {"pass": ["DF2"]}, remap, allow={"allowed": {"no_such_scan": {"agreed_by": "Web", "date": "d",
                                                                                          "reason": "r"}}})
     assert p.returncode == 1 and "do not exist" in p.stderr
+
+
+def test_a_reason_cut_on_a_word_that_needs_the_next_is_found():
+    # NCT00991887 "unacceptably high adverse event rate in the…" (the treatment group); NCT01032915 "did not show…"
+    for q in ("adverse event rate in the\u2026", "an interim analysis did not show\u2026"):
+        r = rec(summary=f'A trial, "Drug X for Heart Disease (DF1)", measuring Death, was terminated; reason given: "{q}", '
+                        'read by a classifier as safety.')
+        assert "reason_dangling" in hits(r)
+
+
+def test_a_reason_cut_at_its_front_that_drops_its_reason_words_is_found():
+    # NCT03030131: "…monitoring of death from the 46th patient onwards", without "Definitive discontinuation according to safety"
+    full = "Definitive discontinuation according to safety monitoring of death from the 46th patient onwards"
+    r = rec(summary='A trial, "Drug X for Heart Disease (DF1)", measuring Death, was terminated; reason given: "\u2026monitoring '
+                    'of death from the 46th patient onwards", read by a classifier as safety.',
+            outcome=f'Reason given in the registry: "{full}". ')
+    assert "reason_cut_front" in hits(r)
+    r["summary"] = r["summary"].replace("\u2026monitoring", "\u2026according to safety monitoring")
+    assert "reason_cut_front" not in hits(r)
+
+
+def test_a_first_line_naming_no_treatment_is_found():
+    # NCT00890097 "Geographic Atrophy Treatment Evaluation" for AL-8309B; NCT00102791 "ASSERT" for ICA-17043
+    r = rec(summary='A trial, "Geographic Atrophy Treatment Evaluation", measuring Lesion Growth, was terminated.')
+    r["entities"].append({"type": "drug", "name": "AL-8309B Ophthalmic Solution"})
+    assert "no_treatment" in hits(r)
+    r["summary"] = r["summary"].replace("Treatment Evaluation", "Treatment Evaluation of AL-8309B")
+    assert "no_treatment" not in hits(r)
+
+
+def test_harm_in_the_stop_reason_left_out_of_the_reading_is_found():
+    # NCT00550498: "No improvement obtained in 3 cases. Retinal detachment observed in 2 cases", read only as lack of efficacy
+    r = rec(outcome='Reason given in the registry: "No improvement obtained in 3 cases. Retinal detachment observed in 2 cases". ')
+    r["stop_reasons"] = ["Negative"]
+    assert "harm_unread" in hits(r)
+    r["stop_reasons"] = ["Negative", "Safety_Sideeffects"]
+    assert "harm_unread" not in hits(r)
+    r["stop_reasons"] = ["Negative"]
+    r["outcome"]["description"] = 'Reason given in the registry: "No safety concerns; futility". '
+    assert "harm_unread" not in hits(r)
