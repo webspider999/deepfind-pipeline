@@ -2,6 +2,21 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## Day 8 (2026-12-03): the first permanent IDs
+
+`review/issue.py` is the only step that turns a draft into an issued record. It checks everything again, whatever earlier
+steps said: `review/issuable.py` cleared the draft; the gate's ledger holds `ok` for exactly what a reader sees in it now;
+a separate agent read it blind as `ok`; its source record has no ID yet; the issued record validates against format 0.1
+with the same content hash as the draft and no draft ID left in its text. Numbers run in order from the store's ledger,
+in source order within a batch; 1 and 2 stay reserved for the format's two worked examples (`DF000000000195`,
+`DF000000000292`) and go only to exactly those records. Tests `tests/test_issue.py` (5).
+
+First issue, from run 47190096579 (mapper 0.12) at pipeline 6b85ce0: 240 trial records, numbers 3 to 242,
+`DF000000000389` to `DF000000024251`, written to the record store `webspider999/deepfind-records` (c4709b9) with one
+ledger line each (draft ID, run, checks, the blind reader). The store's own check (`tools/check_store.py`) runs on every
+push: every record validates and sits at `records/<number // 1000>/<ID>.json`, matches its last ledger line, and no
+number or source record is used twice.
+
 ## Loop run 1, rounds 2 to 4 (2026-12-01 to 2026-12-03): ClinicalTrials.gov mapper 0.10.1, 0.11 and 0.12, FORRT mapper 0.6.2 and 0.7, Null Registry mapper 0.4, the gate
 
 Round 2 read the 0.10 run and fixed it (0.10.1, FORRT 0.6.2); its reader audit of 247 records found 50 of 102 trial records
