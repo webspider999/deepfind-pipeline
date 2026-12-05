@@ -32,3 +32,29 @@ def test_an_open_finding_that_holds_is_named_for_marking_fixed_and_a_fixed_break
     out = run(tmp_path, items, {"NCT1": rec(), "NCT2": rec(summary="A trial, measuring X, was terminated.")})
     assert out.returncode == 1 and "BROKEN NCT1" in out.stdout and "mark them fixed: NCT2" in out.stdout
     assert "can be used" not in out.stdout          # --quiet: no record text in a public log
+
+
+def test_an_expectation_gold_py_does_not_check_fails_the_run(tmp_path):
+    # L-audit-13 class: a gold item whose expectation no code reads guards nothing and used to pass silently
+    items = [{"nct": "NCT1", "lesson": "L", "expect": {"counts_againt": "unclear"}}]
+    out = run(tmp_path, items, {"NCT1": rec()})
+    assert out.returncode != 0 and "NCT1: counts_againt" in out.stderr
+
+
+def test_the_gold_set_and_the_gate_brief_keep_the_formats_outside_evidence_rule():
+    """L-audit-13 (5 Dec 2026): lesson L-ctgov-44 said a parent, sibling or same-programme study 'carries the
+    drug's own result', and gate brief v5 taught it, against the frozen format. The format's sentence is read from
+    SPEC.md itself, so the brief cannot drift from it, and fixed gold items hold the mapper to it on real trials
+    (NCT05439941 parent EDP1815 trial, NCT03909295 PARAGON-HF, NCT01251354, NCT06029439)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from ctgov.nrr_import import nrr
+    spec = (Path(nrr.__file__).parent / "SPEC.md").read_text()
+    rule = "Evidence from outside an attempt never counts against its claim."
+    assert rule in spec
+    following = spec[spec.index(rule) + len(rule):].split("\n")[0].lstrip("* ").strip()  # past the bold marks
+    brief = (Path(__file__).resolve().parents[1] / "review" / "checker-brief.md").read_text()
+    assert rule in brief and following in brief
+    assert "carries the treatment's own result" not in brief
+    gold = json.load(open(Path(__file__).resolve().parents[1] / "review" / "gold-ctgov.json"))["items"]
+    held = [g for g in gold if "outside an attempt" in g.get("spec", "") and g["expect"] == {"counts": "unclear"}]
+    assert len([g for g in held if g.get("status") != "open"]) >= 4

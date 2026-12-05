@@ -12,6 +12,10 @@ import json
 import sys
 
 
+KNOWN = {"held", "skipped", "claim_has", "summary_has", "claim_lacks", "summary_lacks", "outcome_lacks", "outcome_has",
+         "counts", "not_counts"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gold", required=True)
@@ -20,6 +24,9 @@ def main():
     ap.add_argument("--allow-missing", action="store_true", help="a run with --limit maps only some trials")
     a = ap.parse_args()
     gold = json.load(open(a.gold))["items"]
+    unknown = sorted({f"{g['nct']}: {k}" for g in gold for k in g["expect"] if k not in KNOWN})
+    if unknown:  # L-audit-13 class: a check that reads nothing passes everything
+        sys.exit("gold items with expectations gold.py does not check: " + ", ".join(unknown))
     d = json.load(open(a.remap))
     bad = missing = 0
     still_open, now_holds = [], []

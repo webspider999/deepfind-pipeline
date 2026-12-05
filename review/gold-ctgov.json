@@ -749,6 +749,79 @@
    "expect": {
     "outcome_has": "biopsy"
    }
+  },
+  {
+   "nct": "NCT05439941",
+   "lesson": "L-audit-13",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "Web, 5 Dec 2026 (L-ctgov-44's second half reversed)",
+   "note": "extension stopped because its parent EDP1815 trial did not meet its primary endpoint: the parent's result, not this trial's",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT03909295",
+   "lesson": "L-audit-13",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "Web, 5 Dec 2026",
+   "note": "Japanese extension stopped because PARAGON-HF missed its primary endpoint",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT01251354",
+   "lesson": "L-audit-13",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "Web, 5 Dec 2026",
+   "note": "stopped on the futility analysis of NCT00910091, the same drug in the same disease",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT06029439",
+   "lesson": "L-audit-13",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "Web, 5 Dec 2026",
+   "note": "safety extension stopped because the drug missed its endpoint in three other trials",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT00762957",
+   "lesson": "L-ctgov-62",
+   "status": "open",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "A-86, A-88; Web, 5 Dec 2026",
+   "note": "TAK-559 programme stop: 15 enrolled, started 2004-11, stopped 2004-12 on the programme's hepatic signal; issued as DF000000007761",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT00762684",
+   "lesson": "L-ctgov-62",
+   "status": "open",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "A-86, A-88; Web, 5 Dec 2026",
+   "note": "TAK-559 programme stop: 8 enrolled, started 2004-11, stopped 2004-12; issued",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "NCT00277316",
+   "lesson": "L-ctgov-62",
+   "status": "open",
+   "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
+   "found_by": "A-86, A-88; Web, 5 Dec 2026",
+   "note": "'Development of XL999 was stopped': the programme's decision, one of six XL999 trials with the same stop; issued",
+   "expect": {
+    "counts": "unclear"
+   }
   }
  ]
 }

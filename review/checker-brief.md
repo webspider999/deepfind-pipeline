@@ -1,4 +1,4 @@
-# Reader audit: procedure (v5)
+# Reader audit: procedure (v5.1)
 
 You are auditing records from DeepFind, a library of failed attempts (stopped clinical trials, failed replications, software dead ends). Each record is meant to be read by people and by AI models. Your job is to find records that would lead a reader to a wrong or unsupported conclusion, or that a reader could not understand.
 
@@ -35,7 +35,7 @@ Read the packets file in parts if it is large. Read every packet.
 - `unclear`: a reader could not tell what is meant: jargon or internal words only DeepFind's makers would know, codes, cut-off text that loses the point, a sentence that does not parse.
 
 **Check in every ClinicalTrials.gov record** (the checker test of 3 Dec 2026 found records that passed three auditors on each of these):
-- **A stop that rests on another study.** Find what that study tested. A parent, extension, sibling or same-programme study of the same treatment (named as the parent study, by a study code of the same programme, or by a registry number whose title names the same drug) carries the treatment's own result. A record that says such a stop says nothing about whether the treatment works is `misleading`. So is a quote cut before what the other study found.
+- **A stop that rests on another study.** The format's rule (SPEC.md): "Evidence from outside an attempt never counts against its claim. A trial stopped because another study failed has not tested the claim itself: it is `unclear`, the record says which study the stop rests on, and that other study counts against the claim in its own record." A parent, extension, sibling or same-programme study is another study, even of the same treatment, and so is a sponsor's decision across a programme (the same stop reason on several trials of one drug, "development of X was stopped", a trial too small or too short to have seen the harm it was stopped for). Such a record counting against its claim is `wrong`. A quote cut before what the other study found is `misleading`.
 - **What the stop covered.** A stop of one part, cohort, arm or site's enrolment is not the whole trial's. A record that says the trial was terminated for it is `misleading`.
 - **Posted results.** When the source's posted result has several rows (categories, groups, time points), a record that shows one row as if it were the whole result is `misleading`. Check what the number is: a change from baseline, one category's count, a mean.
 - **Counts the record states** (how many outcomes, arms, people) must match the source's own lists.
@@ -67,6 +67,10 @@ Finally, reply with the counts by verdict, the classes found with their counts, 
 - Dates are in ClinicalTrials.gov packets; eligibility is not, and the brief no longer promises it.
 - A short description of how the records are written, because mapper 0.11 quotes the registry and names whose reading of the stop reason it is.
 - Deviations from the procedure are reported.
+
+## Changes from v5 (5 Dec 2026)
+
+- A stop that rests on another study now states the format's rule. v5 told the auditor that a parent, sibling or same-programme study is the treatment's own evidence (L-ctgov-44's second half), against SPEC.md; the gate passed programme-wide stops (TAK-559, XL999) as the drug's own evidence (L-ctgov-62, L-audit-13).
 
 ## Changes from v4 (round 4, 3 Dec 2026)
 
