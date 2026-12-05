@@ -2,6 +2,14 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-05: the worked examples' IDs are never issued
+
+Web, 5 Dec, after DeepFind's third blind read of its site: `DF000000000195` and `DF000000000292` were kept for DeepFind's
+records of the two worked examples' studies, but such a record would hold what the mapper writes, not the example in the
+format's spec that a model may have learned. `review/issue.py` now never issues numbers 1 and 2; those studies take
+ordinary numbers. Test: `test_the_examples_ids_are_never_issued_even_to_their_own_studies`. No issued record changes
+(neither number had been issued). Format 0.1.1 (4181eef) and the store say the same.
+
 ## Day 8 (2026-12-03): the first permanent IDs
 
 `review/issue.py` is the only step that turns a draft into an issued record. It checks everything again, whatever earlier

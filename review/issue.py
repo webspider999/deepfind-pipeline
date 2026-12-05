@@ -8,8 +8,9 @@ A draft is issued only if every one of these holds, checked here again whatever 
   5. the issued record validates against format 0.1 and its body is unchanged: same content hash as the draft.
 
 IDs come from the running numbers in order, from the store's ledger: never reused, never changed, no meaning. Numbers 1
-and 2 are the format's two worked examples (`DF000000000195`, `DF000000000292`); they are reserved for exactly those
-records and never given to anything else (`ledger/reserved.json`). A batch is issued in source order (source name, then
+and 2 are the format's two worked examples' IDs (`DF000000000195`, `DF000000000292`) and are never issued (Web, 5 Dec
+2026: a model may have learned the examples, so no real record carries their IDs; DeepFind's records of those two
+studies take ordinary numbers; `ledger/reserved.json`). A batch is issued in source order (source name, then
 the source's own ID), so the same batch gives the same numbers.
 
   python -I review/issue.py --format ../negative-result-record --store ../deepfind-records \
@@ -53,7 +54,6 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
     """Returns (new records, ledger lines, refused {draft id: reason}). Nothing is written here."""
     issued_sources = {(e["source"]["name"], e["source"]["record_id"]) for e in ledger}
     taken = {e["number"] for e in ledger} | {r["number"] for r in reserved}
-    reserved_sources = {(r["source"]["name"], r["source"]["record_id"]): r for r in reserved}
     nxt = max(taken | {0}) + 1
     out, lines, refused = [], [], {}
     for d in sorted(drafts, key=lambda r: (r["source"]["name"], r["source"]["record_id"])):
@@ -72,10 +72,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
         if why:
             refused[did] = why
             continue
-        if src in reserved_sources:
-            number = reserved_sources[src]["number"]
-        else:
-            number, nxt = nxt, nxt + 1
+        number, nxt = nxt, nxt + 1                     # never a reserved number: they are above `taken`'s max
         new_id = nrr.id_make(number)
         r = json.loads(json.dumps(d))
         r["id"], r["url"], r["version"], r["status"] = new_id, "https://deepfind.com/r/" + new_id, 1, "active"

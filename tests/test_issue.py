@@ -56,11 +56,12 @@ def test_a_cleared_draft_takes_the_next_number_after_the_reserved_ones():
     assert lines[0]["draft_id"] == d["id"] and lines[0]["number"] == 3 and lines[0]["checks"]["blind_read"]["verdict"] == "ok"
 
 
-def test_a_reserved_example_gets_exactly_its_own_number():
-    # NCT01739348 is the format's worked example DF000000000195; its number is never given to anything else
+def test_the_examples_ids_are_never_issued_even_to_their_own_studies():
+    # Web, 5 Dec 2026: DF000000000195 (NCT01739348) and DF000000000292 are the worked examples' IDs, never issued
     out, lines, _ = run([draft(1, "NCT01739348"), draft(2, "NCT90000002")])
     by_src = {r["source"]["record_id"]: r["id"] for r in out}
-    assert by_src["NCT01739348"] == "DF000000000195" and by_src["NCT90000002"] == nrr.id_make(3)
+    assert by_src["NCT01739348"] == nrr.id_make(3) and by_src["NCT90000002"] == nrr.id_make(4)
+    assert not {"DF000000000195", "DF000000000292"} & set(by_src.values())
 
 
 def test_numbers_follow_source_order_and_continue_from_the_ledger():
