@@ -103,16 +103,25 @@ def test_result_cut_covers_did_not_meet_the_study_criteria():
     assert "result_cut" in hits(r)
 
 
-def run(tmp, status, remap, gold=None, allow=None):
-    s, r, g, a = (tmp / n for n in ("s.json", "r.json", "g.json", "a.json"))
+def run(tmp, status, remap, gold=None, allow=None, studies=True):
+    s, r, g, a, st = (tmp / n for n in ("s.json", "r.json", "g.json", "a.json", "st.jsonl"))
     s.write_text(json.dumps(status))
     r.write_text(json.dumps(remap))
     g.write_text(json.dumps(gold or {"items": []}))
     a.write_text(json.dumps(allow or {"allowed": {}}))
+    st.write_text("".join(json.dumps({"protocolSection": {"identificationModule": {"nctId": n}}}) + "\n" for n in remap))
     o = tmp / "out.json"
     p = subprocess.run([sys.executable, "-I", str(REVIEW / "issuable.py"), "--status", str(s), "--remap", str(r),
-                        "--gold", str(g), "--allow", str(a), "--out", str(o)], capture_output=True, text=True)
+                        "--gold", str(g), "--allow", str(a), "--out", str(o)] + (["--studies", str(st)] if studies else []),
+                       capture_output=True, text=True)
     return p, (json.loads(o.read_text()) if o.exists() else None)
+
+
+def test_clinicaltrials_records_are_not_cleared_without_their_registry_entries(tmp_path):
+    # lesson audit, 5 Dec 2026: three scans read the registry entry; without it they would pass every record unseen
+    x = rec("DF1", nct="NCT1")
+    p, out = run(tmp_path, {"pass": ["DF1"]}, {"NCT1": [x, None]}, studies=False)
+    assert p.returncode != 0 and "need --studies" in p.stderr and out is None
 
 
 def test_only_clean_gate_passes_issue(tmp_path):

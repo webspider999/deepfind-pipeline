@@ -249,6 +249,51 @@ def c_phase(r, ctx):
     return r["summary"].startswith(("A trial", "A withdrawn trial")) and bool(ph)
 
 
+HARM_MEASURE = re.compile(r"(?i)adverse|toxicit|\bTEAEs?\b|side effects?|dose-limiting|\bDLTs?\b|tolerab|\bsafety\b|"
+                          r"\bgrade [0-5](?:\s*(?:-|to|or)\s*[0-5])?\b")
+OPERATION = re.compile(r"(?i)surg|resection|radiation|radiotherapy|irradiation|transplant|\boperation")
+TOGETHER = re.compile(r"(?i)\bin combination\b|\bcombined with\b|\bco-?administ|\bgiven together\b|\bused together\b")
+
+
+# 5 Dec 2026, the lesson audit's fix round: every open gold item names a scan for its own class, and three of the
+# L-ctgov-45 classes (the gate's escapes, found by the blind audits A-65 and A-66) had none
+@cls("harm_measure_as_an_outcome_met", "L-ctgov-45", "flagged",
+     "The claim says a treatment 'meets' a primary outcome that measures harm or safety (\"Incidence of Grade 3-4 "
+     "Esophagitis\"), or the trial measured mainly safety; a stop then says nothing about whether the treatment works.")
+def c_harm_measure(r, ctx):
+    c, s = r["claim"], r["summary"]
+    if r.get("counts_against_claim") != "yes" or " meets this trial" not in c:
+        return False
+    m = re.search(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.?$", c)
+    return bool(m and HARM_MEASURE.search(m.group(1))) or ", measuring mainly safety," in s or \
+        ", measuring only safety," in s
+
+
+@cls("operation_named_in_a_safety_claim", "L-ctgov-45", "flagged",
+     "The safety claim names an operation or radiation as one of the treatments tested (\"gemcitabine, cisplatin and "
+     "therapeutic conventional surgery can be used safely\"), so a stop for the drugs' toxicity reads as the operation's.")
+def c_operation(r, ctx):
+    c = r["claim"]
+    if r.get("counts_against_claim") != "yes" or " can be used safely" not in c:
+        return False
+    front = c.split(" can be used safely")[0].split('", ', 1)[-1].lower()
+    return any(e.get("type") == "method" and OPERATION.search(e.get("name") or "") and (e.get("name") or "").lower() in front
+               for e in r.get("entities", []))
+
+
+@cls("combination_read_as_separate_arms", "L-ctgov-45", "flagged",
+     "The record says the treatments were given in arms of their own, but the registry describes them given together "
+     "(lopinavir/ritonavir with atazanavir, NCT00420355): what was tested is the combination.")
+def c_combination(r, ctx):
+    if "(each in arms of its own)" not in r["claim"]:
+        return False
+    s = ctx.studies.get(r["source"]["record_id"]) or {}
+    ps = s.get("protocolSection", {})
+    text = " ".join([ps.get("identificationModule", {}).get(k) or "" for k in ("briefTitle", "officialTitle")] +
+                    [ps.get("descriptionModule", {}).get("briefSummary") or ""])
+    return bool(TOGETHER.search(text))
+
+
 NAMED = {  # findings read by a person or a blind read that no scan above covers, with where they were found
     "stop_of_one_cohort_read_as_the_trial": ("L-ctgov-44", ["DF000000010477"],
                                             "Its stop covered one cohort or part of the trial, and the record reads it as the "

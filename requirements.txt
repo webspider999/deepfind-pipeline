@@ -1,4 +1,4 @@
-jsonschema>=4.18
-rfc8785>=0.1.4
-requests>=2.31
-cryptography>=42
+jsonschema==4.26.0
+rfc8785==0.1.4
+requests==2.34.2
+cryptography==51.0.0

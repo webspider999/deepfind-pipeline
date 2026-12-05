@@ -532,7 +532,10 @@
    "status": "open",
    "expect": {
     "claim_lacks": "(each in arms of its own)"
-   }
+   },
+   "class_scans": [
+    "combination_split"
+   ]
   },
   {
    "nct": "NCT03387267",
@@ -541,7 +544,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "measuring only safety"
-   }
+   },
+   "class_scans": [
+    "efficacy_on_safety_only"
+   ]
   },
   {
    "nct": "NCT02310763",
@@ -550,7 +556,10 @@
    "status": "open",
    "expect": {
     "claim_lacks": "Liver Iron"
-   }
+   },
+   "class_scans": [
+    "harm_measure_met"
+   ]
   },
   {
    "nct": "NCT00562016",
@@ -559,7 +568,11 @@
    "status": "open",
    "expect": {
     "summary_lacks": "measuring only safety"
-   }
+   },
+   "class_scans": [
+    "head_to_head",
+    "efficacy_on_safety_only"
+   ]
   },
   {
    "nct": "NCT01640249",
@@ -568,7 +581,10 @@
    "status": "open",
    "expect": {
     "not_counts": "yes"
-   }
+   },
+   "class_scans": [
+    "groups_hidden"
+   ]
   },
   {
    "nct": "NCT01230827",
@@ -577,7 +593,8 @@
    "status": "open",
    "expect": {
     "claim_lacks": "added to"
-   }
+   },
+   "no_class_scan": "no scan: what blind audit A-66 read as wrong (\"added to\" methotrexate) is not in the registry's fields, where every group took methotrexate; it stays blocked by this open item and is read again at mapper 0.13"
   },
   {
    "nct": "NCT00526890",
@@ -586,7 +603,10 @@
    "status": "open",
    "expect": {
     "claim_lacks": "Esophagitis"
-   }
+   },
+   "class_scans": [
+    "harm_measure_met"
+   ]
   },
   {
    "nct": "NCT01611662",
@@ -595,7 +615,10 @@
    "status": "open",
    "expect": {
     "claim_lacks": "surgery can be used safely"
-   }
+   },
+   "class_scans": [
+    "operation_in_safety"
+   ]
   },
   {
    "nct": "NCT02952586",
@@ -604,7 +627,10 @@
    "status": "open",
    "expect": {
     "summary_has": "Head And Neck"
-   }
+   },
+   "class_scans": [
+    "no_condition"
+   ]
   },
   {
    "nct": "NCT00120289",
@@ -613,7 +639,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "measuring Composite End Point of CHD Death,"
-   }
+   },
+   "class_scans": [
+    "measure_cut_silent"
+   ]
   },
   {
    "nct": "NCT02510911",
@@ -622,7 +651,10 @@
    "status": "open",
    "expect": {
     "claim_lacks": "Radiopaque marker"
-   }
+   },
+   "class_scans": [
+    "procedure_as_base"
+   ]
   },
   {
    "nct": "NCT00300885",
@@ -631,7 +663,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "(BAY)"
-   }
+   },
+   "class_scans": [
+    "title_altered"
+   ]
   },
   {
    "nct": "NCT00905398",
@@ -640,7 +675,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "and low…"
-   }
+   },
+   "class_scans": [
+    "reason_dangling"
+   ]
   },
   {
    "nct": "NCT01416181",
@@ -649,7 +687,10 @@
    "status": "open",
    "expect": {
     "summary_has": "Multiple Sclerosis"
-   }
+   },
+   "class_scans": [
+    "no_condition"
+   ]
   },
   {
    "nct": "NCT01601873",
@@ -658,7 +699,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "at planned interim…"
-   }
+   },
+   "class_scans": [
+    "no_condition"
+   ]
   },
   {
    "nct": "NCT00991887",
@@ -667,7 +711,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "in the…"
-   }
+   },
+   "class_scans": [
+    "reason_dangling"
+   ]
   },
   {
    "nct": "NCT01032915",
@@ -676,7 +723,10 @@
    "status": "open",
    "expect": {
     "summary_lacks": "did not show…"
-   }
+   },
+   "class_scans": [
+    "reason_dangling"
+   ]
   },
   {
    "nct": "NCT03030131",
@@ -685,7 +735,10 @@
    "status": "open",
    "expect": {
     "summary_has": "Definitive discontinuation"
-   }
+   },
+   "class_scans": [
+    "reason_cut_front"
+   ]
   },
   {
    "nct": "NCT00890097",
@@ -694,7 +747,10 @@
    "status": "open",
    "expect": {
     "summary_has": "AL-8309B"
-   }
+   },
+   "class_scans": [
+    "no_treatment"
+   ]
   },
   {
    "nct": "NCT00102791",
@@ -703,7 +759,10 @@
    "status": "open",
    "expect": {
     "summary_has": "ICA-17043"
-   }
+   },
+   "class_scans": [
+    "no_treatment"
+   ]
   },
   {
    "nct": "NCT00082212",
@@ -712,7 +771,10 @@
    "status": "open",
    "expect": {
     "summary_has": "etuximab"
-   }
+   },
+   "class_scans": [
+    "no_treatment"
+   ]
   },
   {
    "nct": "NCT00550498",
@@ -721,7 +783,10 @@
    "status": "open",
    "expect": {
     "summary_has": "safety"
-   }
+   },
+   "class_scans": [
+    "harm_unread"
+   ]
   },
   {
    "nct": "NCT00930020",
@@ -730,7 +795,10 @@
    "status": "open",
    "expect": {
     "summary_has": "schemic"
-   }
+   },
+   "class_scans": [
+    "measure_cut"
+   ]
   },
   {
    "nct": "NCT00900549",
@@ -739,7 +807,10 @@
    "status": "open",
    "expect": {
     "summary_has": "QRS"
-   }
+   },
+   "class_scans": [
+    "measure_cut_silent"
+   ]
   },
   {
    "nct": "NCT01319539",
@@ -748,7 +819,10 @@
    "status": "open",
    "expect": {
     "outcome_has": "biopsy"
-   }
+   },
+   "class_scans": [
+    "result_other_outcome"
+   ]
   },
   {
    "nct": "NCT05439941",
@@ -799,7 +873,10 @@
    "note": "TAK-559 programme stop: 15 enrolled, started 2004-11, stopped 2004-12 on the programme's hepatic signal; issued as DF000000007761",
    "expect": {
     "counts": "unclear"
-   }
+   },
+   "class_scans": [
+    "stop_on_another_trial"
+   ]
   },
   {
    "nct": "NCT00762684",
@@ -810,7 +887,10 @@
    "note": "TAK-559 programme stop: 8 enrolled, started 2004-11, stopped 2004-12; issued",
    "expect": {
     "counts": "unclear"
-   }
+   },
+   "class_scans": [
+    "stop_on_another_trial"
+   ]
   },
   {
    "nct": "NCT00277316",
@@ -821,7 +901,10 @@
    "note": "'Development of XL999 was stopped': the programme's decision, one of six XL999 trials with the same stop; issued",
    "expect": {
     "counts": "unclear"
-   }
+   },
+   "class_scans": [
+    "stop_on_another_trial"
+   ]
   }
  ]
 }

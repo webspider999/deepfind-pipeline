@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--remap", nargs="+", required=True)
     ap.add_argument("--gold", nargs="*", default=[])
     ap.add_argument("--allow", default=os.path.join(HERE, "issue-allow.json"))
+    ap.add_argument("--studies", help="the run's registry entries (studies.jsonl.gz): needed for ClinicalTrials.gov")
     ap.add_argument("--out")
     a = ap.parse_args()
     scans = load_scans()
@@ -83,7 +84,12 @@ def main():
     missing = [rid for rid in passed if rid not in records]
     if missing:
         sys.exit(f"refused: {len(missing)} passed records are not in the remap given, e.g. {missing[0]}")
-    hits = scans.scan(list(records.values()))
+    if any(r["source"]["name"] == "ClinicalTrials.gov" for r in records.values()) and not a.studies:
+        sys.exit("refused: ClinicalTrials.gov records need --studies, so the scans that read the registry run too")
+    studies = scans.load_studies(a.studies) if a.studies else None
+    hits = scans.scan(list(records.values()), studies)
+    hits["registry_entry_not_given"] = [rid for rid, r in records.items() if r["source"]["name"] == "ClinicalTrials.gov"
+                                        and r["source"]["record_id"] not in (studies or {})]
     ok, blocked = issuable(passed, records, hits, allow, open_sources(a.gold))
     by = {}
     for names in blocked.values():

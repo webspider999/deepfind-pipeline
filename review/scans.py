@@ -46,10 +46,39 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   groups_overlap     posted groups whose sizes add up to more than were enrolled: dose periods or overlapping sets shown as
                      separate arms (domagrozumab NCT02310763, 80 + 78 + 76 shown for 121 enrolled)
 
-  Every scan here that has a confirmed finding also blocks first IDs: review/issue-block.json, review/issuable.py.
+  From the fifth blind read and the lesson audit, 5 Dec 2026 (claude/loop/lesson-audit.md; every cut shows itself and
+  every cut is a finding, L-ctgov-64):
+  quote_cut          a quoted stop reason cut ("…") on a record that bears on its claim
+  quote_not_verbatim a quoted stop reason that is not the registry's own words ("(See Detailed)…", L-ctgov-59)
+  sentence_dropped   a cut stop reason that drops its last sentence ("… Slow accrual.", L-ctgov-60)
+  qualifier_dropped  a stop reason cut at its front past "interim analysis" or a monitoring committee (L-ctgov-58)
+  measure_cut        a measure cut with "…"
+  title_cut          a quoted title cut with "…"
+  efficacy_on_safety_only  a trial whose primary outcomes measure only safety, counted against an efficacy claim (L-ctgov-63)
+  result_other_outcome     a posted result shown for another outcome than the claim names (L-ctgov-65)
+  results_not_shown  results the registry holds that the record does not show (L-ctgov-19)
+  treatments_hidden  treatments behind "(and N more interventions)" (L-ctgov-20)
+  phase_missing      a phase the registry names, left out of the first line (L-ctgov-61)
+  plural_meets       two treatments with a singular verb, "X and Y meets" (L-ctgov-61)
+  entry_tail         "(registry entry NCT…)" written into the sentence (L-ctgov-61)
+  With --studies (the run's registry entries) also:
+  stop_on_another_trial  a stop that may rest on another trial of the same drug: TAK-559, XL999 (L-ctgov-62)
+  head_to_head       treatments compared with each other, read as a test against nothing (L-ctgov-7)
+  measure_cut_unmarked   a measure that is not the registry's whole measure, with no "…" (L-ctgov-46)
+  combination_split  "(each in arms of its own)" for treatments the registry says were given together (NCT00420355)
+  From the fix round the same day, the escape classes of L-ctgov-45 that had no scan of their own:
+  harm_measure_met   a treatment said to "meet" a harm or safety measure ("Grade 3-4 Esophagitis", NCT00526890)
+  operation_in_safety  an operation or radiation named among the treatments in a safety claim (NCT01611662)
 
-  python -I review/scans.py --remap remap.json --zero <scan,scan,...>   the run's gate (Web, 3 Dec 2026: no issue any check
-      has caught may ship again): exits 1 if a named scan finds anything; prints counts and IDs only, never record text
+  Every scan blocks first IDs: review/issuable.py and review/issue.py run them all again, with the registry entries, and
+  refuse any draft a scan finds unless review/issue-allow.json records Web's agreement that the scan is a known limit.
+  review/gold_scans.py checks that every open gold item's own class scan still finds its record.
+
+  python -I review/scans.py <records.jsonl.gz> [--studies studies.jsonl.gz] [--zero <scan,...>] [--baseline <file>]
+      the run's gate (Web, 3 Dec 2026: no issue any check has caught may ship again). --zero: exits 1 if a named scan
+      finds anything. --baseline: exits 1 if any scan counts more than the last accepted run (review/scan-baseline-*.json;
+      a rise is a new instance of a found class). --write-baseline <file> writes this run's counts. `--remap remap.json`
+      in place of the records reads a re-map. Prints counts and IDs only, never record text.
 """
 import collections
 import gzip
@@ -70,7 +99,7 @@ DANGLING = re.compile(r"(?i)\b(low|lower|high|higher|poor|no|not|insufficient|la
                       r"more|unexpected|unacceptable|the|a|an|of|in|to|for|with|and|or|by|on|at|from|as|that|was|were|is|"
                       r"are|be|been|due|show|shows|showed)\u2026$")
 HARM = re.compile(r"(?i)\b(adverse|toxicit\w*|death\w*|died|fatal\w*|detachment|side effects?|serious|hepatotox\w*|bleeding|"
-                  r"harm\w*|safety (?:signal|concern|issue)s?)\b")
+                  r"harm\w*|safety (?:signal|concern|issue)s?|tolerab\w*|intoleran\w*|poorly tolerated)\b")
 HARM_DENIED = re.compile(r"(?i)\bno (?:serious |significant )?(?:safety|adverse|toxicit)|not (?:due to|related to|because of) "
                          r"(?:safety|toxicit)|without (?:safety|toxicit)")
 NOT_TREATMENT = {"placebo", "drug", "device", "procedure", "other", "biological", "treatment", "therapy", "standard", "care",
@@ -82,6 +111,15 @@ PROCEDURE = re.compile(r"(?i)marker|x-?ray|imaging|\bscan\b|assessment|questionn
 INTERNAL = re.compile(r"\bwhat a model reads as\b|\bwhat DeepFind's rules read as\b|\bfocal DV\b|\bDV\b")
 
 
+ELL = "\u2026"
+QUALIFIER = re.compile(r"(?i)\binterim|preliminary|planned|pre-?specified|analysis|DSMB|DMC|IDMC|data (?:and )?safety monitoring|"
+                       r"monitoring committee")
+
+
+def norm_ws(t):
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def front(claim):
     return claim.split(" meets this")[0].split(" can be used")[0].split(" shows a benefit")[0]
 
@@ -91,8 +129,38 @@ def _get_outcomes(r):
     return " primary outcome" in r["claim"] or "primary outcomes measure" in r["claim"]
 
 
-def scan(records):
+def _known_problems():
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location("known_problems", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                                  "known_problems.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+KP = _known_problems()
+
+
+def scan(records, studies=None):
+    """studies: {NCT: registry entry} of the whole fetch, for the scans that read the registry and the run's other trials
+    (5 Dec 2026). Without them those three scans do not run, and the command line says so."""
     hits = collections.defaultdict(list)
+    if studies:
+        kp = KP
+        ctx = kp.Ctx(studies)
+        for r in records:
+            if r["source"]["name"] != "ClinicalTrials.gov" or r["source"]["record_id"] not in studies:
+                continue
+            if r.get("counts_against_claim") == "yes" and kp.c_programme(r, ctx):
+                hits["stop_on_another_trial"].append(r["id"])      # TAK-559, XL999: a programme's stop (L-ctgov-62)
+            if r.get("counts_against_claim") == "yes" and kp.c_head_to_head(r, ctx):
+                hits["head_to_head"].append(r["id"])               # treatments compared, read as against nothing (L-ctgov-7)
+            if r.get("counts_against_claim") in ("yes", "unclear") and kp.c_measure_silent(r, ctx):
+                hits["measure_cut_unmarked"].append(r["id"])       # "Determine the efficacy of SU011248 alone" (L-ctgov-46)
+            if kp.c_combination(r, ctx):
+                hits["combination_split"].append(r["id"])          # lopinavir/ritonavir with atazanavir (NCT00420355)
+
     sums = collections.Counter(r["summary"] for r in records)
     for r in records:
         rid, s, c = r["id"], r["summary"], r["claim"]
@@ -164,7 +232,7 @@ def scan(records):
             if words and not any(re.search(r"(?i)\b" + re.escape(w), s) for w in words):
                 hits["no_condition"].append(rid)
             posted = r.get("outcome", {}).get("description", "")
-            if re.search(r"\(and \d+ more groups?\)", s + " " + posted):
+            if re.search(r"\(and \d+ more (?:groups?|rows?|categories)\b", s + " " + posted):
                 hits["groups_hidden"].append(rid)
             sizes = [int(x) for x in re.findall(r"\(n=(\d+)\)", posted)]
             enrolled = (r.get("tested_on") or {}).get("sample_size")
@@ -172,6 +240,59 @@ def scan(records):
                 hits["groups_overlap"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
+            # 5 Dec 2026, the fifth blind read and the lesson audit: every cut shows itself, and every cut is a finding
+            # (L-ctgov-64); the narrow cut scans above let 36 cut stop reasons and 32 cut measures through
+            ol = r["source"].get("original_labels") or {}
+            why = ol.get("whyStopped") or ""
+            if bears and q and ELL in q.group(1):
+                hits["quote_cut"].append(rid)
+            if q and why and any(len(p.strip()) >= 3 and norm_ws(p) not in norm_ws(why).replace('"', "'")
+                                 and norm_ws(p).rstrip(".") not in norm_ws(why).replace('"', "'")
+                                 for p in q.group(1).split(ELL)):
+                hits["quote_not_verbatim"].append(rid)                      # "(See Detailed)…" (L-ctgov-59)
+            if bears and q and why and q.group(1).endswith(ELL):
+                ss = [x for x in re.split(r"(?<=[.;!?])\s+", why.strip()) if len(x.strip()) > 2]
+                if len(ss) >= 2 and ss[-1].strip()[:25] not in q.group(1):
+                    hits["sentence_dropped"].append(rid)                    # "… Slow accrual." dropped (L-ctgov-60)
+            if bears and q and why and q.group(1).startswith(ELL):
+                kept = q.group(1).strip(ELL).strip()
+                i = why.find(kept[:30])
+                if i > 0 and QUALIFIER.search(why[:i]) and not QUALIFIER.search(kept):
+                    hits["qualifier_dropped"].append(rid)                   # "Interim analysis demonstrated…" (L-ctgov-58)
+            if bears and m and ELL in m.group(1):
+                hits["measure_cut"].append(rid)
+            if bears and mt and ELL in mt.group(1):
+                hits["title_cut"].append(rid)
+            if r.get("counts_against_claim") == "yes" and re.search(
+                    r"primary outcomes measure only (?:safety|drug levels|safety and drug levels)", c):
+                hits["efficacy_on_safety_only"].append(rid)                 # extensions measuring only safety (L-ctgov-63)
+            pr = re.search(r'Posted result for the first primary outcome \("([^"]*)"', posted)
+            if bears and pr:
+                shown = pr.group(1).strip().rstrip(".").lower()
+                if " can be used safely" in c:
+                    other = not re.search(r"(?i)adverse|toxicit|safety|side effect|tolerab|dose-limiting|DLT|death|mortality|"
+                                          r"laboratory|vital", shown)
+                else:
+                    other = bool(mc) and not (shown.startswith(mc.group(1).strip().rstrip(".").strip('"').lower()[:40])
+                                              or mc.group(1).strip().strip('"').lower().startswith(shown[:40]))
+                if other:
+                    hits["result_other_outcome"].append(rid)                # a result for another outcome (L-ctgov-65)
+            if bears and ol.get("hasResults") and "Posted result" not in posted:
+                hits["results_not_shown"].append(rid)                       # L-ctgov-19
+            if bears and re.search(r"\(and \d+ more interventions?\)", c):
+                hits["treatments_hidden"].append(rid)                       # L-ctgov-20
+            if s.startswith(("A trial", "A withdrawn trial")) and [p for p in ol.get("phases") or [] if p != "NA"]:
+                hits["phase_missing"].append(rid)                           # L-ctgov-61
+            fs = front(c).split('", ', 1)[-1]
+            if " meets this trial" in c and re.search(r" and |, ", fs.split(" added to ")[0].replace("(each in arms of its own)", "")):
+                hits["plural_meets"].append(rid)                            # "X and Y meets" (L-ctgov-61)
+            if "(registry entry NCT" in s:
+                hits["entry_tail"].append(rid)                              # one tail for every record (L-ctgov-61)
+            # three classes of the gate's escapes (L-ctgov-45) that had no scan of their own (fix round, 5 Dec 2026)
+            if KP.c_harm_measure(r, None):
+                hits["harm_measure_met"].append(rid)                        # "Grade 3-4 Esophagitis" (NCT00526890)
+            if KP.c_operation(r, None):
+                hits["operation_in_safety"].append(rid)                     # "... and surgery can be used safely" (NCT01611662)
         if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
             hits["cut_headline"].append(rid)
         if "`" in s or "`" in c:
@@ -187,30 +308,69 @@ def scan(records):
 NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
          "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut",
          "measure_cut_silent", "title_altered", "procedure_as_base", "reason_dangling", "no_condition", "groups_hidden",
-         "groups_overlap", "reason_cut_front", "no_treatment", "harm_unread")
+         "groups_overlap", "reason_cut_front", "no_treatment", "harm_unread",
+         # 5 Dec 2026: the fifth blind read and the lesson audit (claude/loop/lesson-audit.md)
+         "quote_cut", "quote_not_verbatim", "sentence_dropped", "qualifier_dropped", "measure_cut", "title_cut",
+         "efficacy_on_safety_only", "result_other_outcome", "results_not_shown", "treatments_hidden", "phase_missing",
+         "plural_meets", "entry_tail", "stop_on_another_trial", "head_to_head", "measure_cut_unmarked",
+         # the same day's fix round: the escape classes of L-ctgov-45 with no scan of their own
+         "harm_measure_met", "operation_in_safety", "combination_split")
+STUDY_SCANS = ("stop_on_another_trial", "head_to_head", "measure_cut_unmarked", "combination_split")
+
+
+def load_studies(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    out = {}
+    for line in opener(path, "rt"):
+        s = json.loads(line)
+        out[s["protocolSection"]["identificationModule"]["nctId"]] = s
+    return out
 
 
 def main():
-    args, records, zero = sys.argv[1:], [], []
-    if "--zero" in args:
-        i = args.index("--zero")
-        zero = [x for x in args[i + 1].split(",") if x]
-        del args[i:i + 2]
+    args, records, zero, studies, baseline, write = sys.argv[1:], [], [], None, None, None
+    for flag in ("--zero", "--studies", "--baseline", "--write-baseline"):
+        if flag in args:
+            i = args.index(flag)
+            val = args[i + 1]
+            del args[i:i + 2]
+            if flag == "--zero":
+                zero = [x for x in val.split(",") if x]
+            elif flag == "--studies":
+                studies = load_studies(val)
+            elif flag == "--baseline":
+                baseline = json.load(open(val))
+            else:
+                write = val
     if args and args[0] == "--remap":
         records = [r for r, _ in json.load(open(args[1])).values() if r]
     else:
         for p in args:
             records += [json.loads(l) for l in gzip.open(p, "rt")]
-    hits = scan(records)
+    hits = scan(records, studies)
     print(f"{len(records)} records")
+    counts = {}
     for name in NAMES:
+        if name in STUDY_SCANS and studies is None:
+            print(f"  {name:22}   (not run: needs --studies)")
+            continue
         ids = hits.get(name, [])
-        print(f"  {name:16} {len(ids):6}  {', '.join(ids[:5])}")
+        counts[name] = len(ids)
+        print(f"  {name:22} {len(ids):6}  {', '.join(ids[:5])}")
     broken = [n for n in zero if hits.get(n)]
     if zero:
         print(("GATE FAILED: " + ", ".join(f"{n} {len(hits[n])}" for n in broken)) if broken else
               f"gate: {len(zero)} scans at zero")
-    return 1 if broken else 0
+    risen = []
+    if baseline is not None:
+        # every scan runs on every run and none may rise above the last accepted run's count (L-check-10; A-88: 14 of
+        # 23 scans ran in no workflow); a scan with no baseline yet counts from zero
+        risen = [f"{n} {c} (was {baseline.get('counts', {}).get(n, 0)})" for n, c in counts.items()
+                 if c > baseline.get("counts", {}).get(n, 0)]
+        print(("SCANS ROSE: " + ", ".join(risen)) if risen else f"no scan rose above {baseline.get('run', 'the baseline')}")
+    if write:
+        json.dump({"run": write.split("/")[-1], "records": len(records), "counts": counts}, open(write, "w"), indent=1)
+    return 1 if broken or risen else 0
 
 
 if __name__ == "__main__":

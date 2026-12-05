@@ -2,6 +2,39 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-05: the lesson audit's fix round, part 1: every check runs, and the issuing step checks again
+
+The lesson audit (`claude/loop/lesson-audit.md` in the Deepfind.com project) found that 14 of 23 scans ran in no workflow,
+ten scans had no test, the issuing step trusted a file made by hand, five open gold items' classes had no scan, nothing
+was pinned, and the checker's brief allowed a programme's stop to count against one trial.
+
+- **Checker brief v5.1** (f195d0d, b99f6d6): the format's own rule, quoted from SPEC: a parent, extension, sibling or
+  same-programme study is another study, and a record counting it against its claim is `wrong` unless the source shows
+  this trial's own data were the evidence. Gold items for TAK-559 (NCT00762957, NCT00762684) and XL999 (NCT00277316),
+  open; `review/gold.py` refuses expectations it does not check. Tests: `test_an_expectation_gold_py_does_not_check_fails_the_run`
+  and the SPEC-sentence test in `tests/test_gold.py`. Lesson L-audit-13 (a question asked of Web that SPEC already settled).
+- **Known problems** (43b1ec4): `review/known_problems.py` measures every class found so far on the issued records and
+  writes the store's `known-problems.json` (142 of 240 then; 145 with the three classes below).
+- **Every scan runs on every run**: the three run workflows run all scans and fail if any count rises above the last
+  accepted run (`review/scan-baseline-ctgov.json`, `-forrt`, `-nullreg`); the ClinicalTrials.gov run gives the scans its
+  registry entries. 13 record scans and 3 registry scans added (listed in `review/scans.py`); on run 47190096579 they find
+  between 5 (phase) and 5,926 (plural verb) records; none of these was issued without being listed as a known problem.
+- **Three escape classes get scans** (L-ctgov-45): `harm_measure_met` (34; NCT00526890 "Grade 3-4 Esophagitis"),
+  `operation_in_safety` (26; NCT01611662), `combination_split` (152, read before mapper 0.13; NCT00420355). Every open gold
+  item now names its class's scan (`class_scans`), or says why none can exist (`no_class_scan`: NCT01230827); the run checks
+  each still finds its record (`review/gold_scans.py`).
+- **The issuing step runs every scan and the open gold items itself**, with the registry entries, and refuses a draft any
+  scan finds, a ClinicalTrials.gov draft whose entry it was not given, or any draft when the scans were not run;
+  `review/issuable.py` needs the entries too. Tests: `test_the_scans_and_open_gold_items_run_again_at_issue_and_refuse_on_their_own`,
+  `test_main_runs_the_scans_with_the_registry_entries_and_refuses_a_draft_a_scan_finds`,
+  `test_clinicaltrials_records_are_not_cleared_without_their_registry_entries`.
+- **Every scan has a test** (`tests/test_scans_cuts.py`, 21 tests), and a test fails if a scan in `NAMES` is named by none.
+- **Pins**: actions by commit (checkout v5.1.0, setup-python v6.3.0), the format checkout by commit (b3f2bbd), libraries by
+  the versions the last runs installed (`requirements.txt`; torch 2.15.0, transformers 5.25.1, huggingface_hub 2.5.0,
+  pytest 9.2.0).
+
+No record changes: these are checks. The next run's counts are measured against run 47190096579's.
+
 ## 2026-12-05: the worked examples' IDs are never issued
 
 Web, 5 Dec, after DeepFind's third blind read of its site: `DF000000000195` and `DF000000000292` were kept for DeepFind's

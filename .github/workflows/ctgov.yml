@@ -31,19 +31,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           repository: webspider999/negative-result-record
+          ref: b3f2bbd54df72eb76f7fad4a42b13facd330a05f
           path: negative-result-record
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
       - name: Install
         run: |
           pip install -r requirements.txt
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install transformers huggingface_hub
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==5.25.1 huggingface_hub==2.5.0
       - name: Work out the limit
         id: lim
         run: |
@@ -87,7 +88,10 @@ jobs:
           python -I review/remap.py --repo . --run data --studies work/studies.jsonl --out /tmp/remap.json
           if [ "$LIMIT" = "0" ]; then MISSING=""; else MISSING="--allow-missing"; fi
           python -I review/gold.py --gold review/gold-ctgov.json --remap /tmp/remap.json --quiet $MISSING
-          python -I review/scans.py data/ctgov/records.jsonl.gz --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail
+          # every scan runs, with the registry entries, and none may rise above the last accepted run (A-88: 14 of 23 scans ran nowhere)
+          python -I review/scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl --baseline review/scan-baseline-ctgov.json --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail
+          # every open gold item's own class scan still finds its record (lesson audit fix round, 5 Dec 2026)
+          python -I review/gold_scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl
           rm -f /tmp/remap.json
       - name: Encrypt the output and commit only the encrypted files to run-output
         env:

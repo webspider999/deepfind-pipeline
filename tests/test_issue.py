@@ -35,12 +35,12 @@ def draft(n, nct):
     return r
 
 
-def run(drafts, ledger=(), issuable=None, reads=None, gate_ok=None):
+def run(drafts, ledger=(), issuable=None, reads=None, gate_ok=None, blocked=None):
     issuable = set(issuable if issuable is not None else [d["id"] for d in drafts])
     gate_ok = gate_ok if gate_ok is not None else {d["id"]: gate.reading_hash(d) for d in drafts}
     reads = reads if reads is not None else {d["id"]: {"verdict": "ok", "agent": "A-71"} for d in drafts}
     return issue_mod.issue(drafts, issuable, gate_ok, reads, list(ledger), RESERVED, nrr, gate, "2026-12-04", "1",
-                           "6b85ce0")
+                           "6b85ce0", blocked=blocked if blocked is not None else {}, n_scans=40)
 
 
 def test_a_cleared_draft_takes_the_next_number_after_the_reserved_ones():
@@ -87,6 +87,46 @@ def test_every_check_is_made_again_and_refuses_on_its_own():
     assert refused[e["id"]].startswith("its source record already has an ID")
 
 
+def test_the_scans_and_open_gold_items_run_again_at_issue_and_refuse_on_their_own():
+    # lesson audit, 5 Dec 2026: issue.py trusted issuable.py's output, run by hand, and ran no scan itself
+    a, b = draft(1, "NCT90000001"), draft(2, "NCT90000002")
+    out, lines, refused = run([a, b], blocked={b["id"]: ["quote_cut", "open_gold_item"]})
+    assert [r["source"]["record_id"] for r in out] == ["NCT90000001"]
+    assert refused[b["id"]] == "found now by quote_cut, open_gold_item"
+    assert "run again at issue" in lines[0]["checks"]["scans"]
+    out, _, refused = issue_mod.issue([a], {a["id"]}, {a["id"]: gate.reading_hash(a)}, {a["id"]: {"verdict": "ok"}}, [],
+                                      RESERVED, nrr, gate, "2026-12-04", "1", "6b85ce0")
+    assert out == [] and refused[a["id"]] == "the scans and gold items were not run again at issue"
+
+
+def study(nct):
+    return {"protocolSection": {"identificationModule": {"nctId": nct, "briefTitle": "A made-up trial"}}}
+
+
+def test_main_runs_the_scans_with_the_registry_entries_and_refuses_a_draft_a_scan_finds(tmp_path):
+    store = tmp_path / "store"
+    (store / "ledger").mkdir(parents=True)
+    (store / "ledger" / "reserved.json").write_text(json.dumps({"reserved": RESERVED}))
+    d = draft(1, "NCT90000001")
+    d["summary"] = d["summary"].replace("for futility", "for `futility`")       # a scan finds it at issue
+    d["content_hash"] = nrr.content_hash(d)
+    (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
+    (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
+    (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
+                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+    (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
+    (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
+    cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
+           "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
+           "--gate-ledger", str(tmp_path / "gate.jsonl"), "--reads", str(tmp_path / "reads.json"), "--run", "1",
+           "--checks-commit", "6b85ce0", "--date", "2026-12-04"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    assert p.returncode != 0 and "need --studies" in (p.stderr + p.stdout)
+    p = subprocess.run(cmd + ["--studies", str(tmp_path / "studies.jsonl")], capture_output=True, text=True)
+    assert p.returncode == 1 and "found now by" in p.stdout and "backticks" in p.stdout, p.stdout + p.stderr
+    assert not (store / "ledger" / "issued.jsonl").exists() or not (store / "ledger" / "issued.jsonl").read_text()
+
+
 def test_main_writes_sharded_files_and_the_ledger_and_never_writes_an_id_twice(tmp_path):
     store = tmp_path / "store"
     (store / "ledger").mkdir(parents=True)
@@ -100,9 +140,10 @@ def test_main_writes_sharded_files_and_the_ledger_and_never_writes_an_id_twice(t
     cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
            "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
            "--gate-ledger", str(tmp_path / "gate.jsonl"), "--reads", str(tmp_path / "reads.json"), "--run", "1",
-           "--checks-commit", "6b85ce0", "--date", "2026-12-04"]
+           "--checks-commit", "6b85ce0", "--date", "2026-12-04", "--studies", str(tmp_path / "studies.jsonl")]
+    (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
     p = subprocess.run(cmd, capture_output=True, text=True)
-    assert p.returncode == 0, p.stderr
+    assert p.returncode == 0, p.stderr + p.stdout
     f = store / "records" / "0000000" / (nrr.id_make(3) + ".json")
     assert f.exists() and json.loads(f.read_text())["id"] == nrr.id_make(3)
     assert len((store / "ledger" / "issued.jsonl").read_text().splitlines()) == 1

@@ -1,7 +1,9 @@
 """Issues permanent DeepFind IDs (Day 8, 3 Dec 2026): the only step that turns a draft (DF9...) into an issued record.
 
 A draft is issued only if every one of these holds, checked here again whatever earlier steps said:
-  1. `review/issuable.py` cleared it: the gate passed it, no scan finds it, no open gold item names it;
+  1. `review/issuable.py` cleared it, and here, again, no scan finds it (every scan in `review/scans.py`, run on the
+     drafts given and, with --studies, their registry entries) and no open gold item names it (5 Dec 2026: the lesson
+     audit found this step trusted issuable.py's output, run by hand, and ran no scan itself);
   2. the gate's ledger holds `ok` for exactly what a reader sees in it now (its reading hash, the model, the brief);
   3. a separate agent read it blind and called it `ok` (Web, 3 Dec 17:02: every cleared record is read before issue);
   4. its source record has never been issued before (one source record, one ID, for ever);
@@ -50,7 +52,7 @@ def load_ledger(store):
     return lines, reserved
 
 
-def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit):
+def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None):
     """Returns (new records, ledger lines, refused {draft id: reason}). Nothing is written here."""
     issued_sources = {(e["source"]["name"], e["source"]["record_id"]) for e in ledger}
     taken = {e["number"] for e in ledger} | {r["number"] for r in reserved}
@@ -61,6 +63,10 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
         why = None
         if did not in issuable:
             why = "not cleared by issuable.py"
+        elif blocked is None:
+            why = "the scans and gold items were not run again at issue"
+        elif did in blocked:
+            why = "found now by " + ", ".join(blocked[did])
         elif gate_ok.get(did) != gate.reading_hash(d):
             why = "no gate `ok` for what a reader sees in it now"
         elif (reads.get(did) or {}).get("verdict") != "ok":
@@ -93,7 +99,8 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             "source": {"name": d["source"]["name"], "record_id": d["source"]["record_id"], "url": d["source"].get("url")},
             "draft_id": did, "content_hash": r["content_hash"], "run": run,
             "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9.]+", d["source"].get("changes", "")) or [None])[0],
-            "checks": {"gate": "ok", "scans": f"none find it (pipeline {checks_commit})", "open_gold_items": "none",
+            "checks": {"gate": "ok", "scans": f"none of {n_scans} find it, run again at issue (pipeline {checks_commit})",
+                       "open_gold_items": "none",
                        "blind_read": reads[did]},
         })
         issued_sources.add(src)
@@ -113,6 +120,9 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--checks-commit", required=True)
     ap.add_argument("--date", required=True)
+    ap.add_argument("--gold", nargs="*", default=[os.path.join(HERE, "gold-ctgov.json")])
+    ap.add_argument("--allow", default=os.path.join(HERE, "issue-allow.json"))
+    ap.add_argument("--studies", help="the run's registry entries (studies.jsonl.gz): needed for ClinicalTrials.gov drafts")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     nrr = load_module("nrr", os.path.join(a.format, "nrr.py"))
@@ -132,8 +142,19 @@ def main():
     reads = json.load(open(a.reads))
     ledger, reserved = load_ledger(a.store)
     batch = [drafts[i] for i in issuable if i in drafts]
+    scans = load_module("scans", os.path.join(HERE, "scans.py"))
+    clear = load_module("issuable", os.path.join(HERE, "issuable.py"))
+    if any(d["source"]["name"] == "ClinicalTrials.gov" for d in batch) and not a.studies:
+        sys.exit("refused: ClinicalTrials.gov drafts need --studies, so the scans that read the registry run too")
+    studies = scans.load_studies(a.studies) if a.studies else None
+    hits = scans.scan(list(drafts.values()), studies)
+    # a ClinicalTrials.gov draft whose registry entry was not given would skip the three scans that read it
+    hits["registry_entry_not_given"] = [d["id"] for d in batch if d["source"]["name"] == "ClinicalTrials.gov"
+                                        and d["source"]["record_id"] not in (studies or {})]
+    _, blocked = clear.issuable([d["id"] for d in batch], {d["id"]: d for d in batch}, hits, clear.load_allow(a.allow),
+                                clear.open_sources(a.gold))
     out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
-                                a.checks_commit)
+                                a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES))
     missing = sorted(issuable - set(drafts))
     print(f"{len(issuable)} cleared: {len(out)} issued, {len(refused)} refused, {len(missing)} not in the records given")
     for did, why in sorted(refused.items()):
