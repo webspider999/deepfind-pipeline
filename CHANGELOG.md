@@ -33,6 +33,14 @@ was pinned, and the checker's brief allowed a programme's stop to count against 
   the versions the last runs installed (`requirements.txt`; torch 2.15.0, transformers 5.25.1, huggingface_hub 2.5.0,
   pytest 9.2.0).
 
+- **The run's figures are written by the issuing step** (`review/issue.py`, A-89: runs.json's figures were typed and
+  could be raised unseen): trials read from `--studies`, records and how many count against their claim from
+  `--records`; a run already in the store's `ledger/runs.json` must have exactly these figures or nothing is written.
+  Recomputed for run 47190096579 from its files: 51,970, 30,321, 1,764 / 1,073 / 27,484, as the store has them. Tests:
+  `test_figures_for_a_run_that_differ_from_its_files_are_refused_before_anything_is_written`, and the figures in
+  `test_main_writes_sharded_files_and_the_ledger_and_never_writes_an_id_twice`. The mapper's name no longer takes a full
+  stop after its number.
+
 No record changes: these are checks. The next run's counts are measured against run 47190096579's.
 
 ## 2026-12-05: the worked examples' IDs are never issued

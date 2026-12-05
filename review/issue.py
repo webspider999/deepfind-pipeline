@@ -20,8 +20,14 @@ the source's own ID), so the same batch gives the same numbers.
       --run 47190096579 --checks-commit 6b85ce0 --date 2026-12-04 [--dry-run]
 
 reads.json: {draft ID: {"verdict": "ok", "agent": "A-71"}}. Prints counts and IDs only, never record text.
+
+The run's figures in the store's `ledger/runs.json` are written here, from the run's own files, never typed (lesson
+audit, 5 Dec 2026, A-89: figures that still added up could be raised unseen): the trials read (--studies, one line each),
+the records made (--records) and how many count against their claim. A run already there must have exactly these
+figures, or nothing is written.
 """
 import argparse
+import collections
 import gzip
 import importlib.util
 import json
@@ -50,6 +56,32 @@ def load_ledger(store):
     lines = [json.loads(l) for l in open(path)] if os.path.exists(path) else []
     reserved = json.load(open(os.path.join(store, "ledger", "reserved.json")))["reserved"]
     return lines, reserved
+
+
+def run_figures(drafts, run, n_studies):
+    """The figures runs.json gives for a run, from the run's records and the number of registry entries it read."""
+    rs = list(drafts.values())
+    c = collections.Counter(r["counts_against_claim"] for r in rs)
+    mappers = {(re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", r["source"].get("changes", "")) or [None])[0] for r in rs}
+    sources = {r["source"]["name"] for r in rs}
+    if len(mappers) != 1 or len(sources) != 1 or None in mappers:
+        sys.exit("refused: the records given are not one run of one mapper on one source")
+    return {"run": run, "mapper": mappers.pop(), "source": sources.pop(), "trials_read": n_studies, "records": len(rs),
+            "counts_against_claim": {k: c.get(k, 0) for k in ("yes", "unclear", "no")}}
+
+
+def write_run(store, fig):
+    """Adds the run's figures to ledger/runs.json, or checks the ones there. Returns an error or None."""
+    p = os.path.join(store, "ledger", "runs.json")
+    data = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {"runs": []}
+    have = next((r for r in data["runs"] if r["run"] == fig["run"]), None)
+    if have is not None:
+        diff = [k for k in fig if have.get(k) != fig[k]]
+        return f"ledger/runs.json gives run {fig['run']} other figures ({', '.join(diff)})" if diff else None
+    data["runs"].append(fig)
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return None
 
 
 def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None):
@@ -98,7 +130,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             "id": new_id, "number": number, "version": 1, "event": "issued", "date": date,
             "source": {"name": d["source"]["name"], "record_id": d["source"]["record_id"], "url": d["source"].get("url")},
             "draft_id": did, "content_hash": r["content_hash"], "run": run,
-            "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9.]+", d["source"].get("changes", "")) or [None])[0],
+            "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
             "checks": {"gate": "ok", "scans": f"none of {n_scans} find it, run again at issue (pipeline {checks_commit})",
                        "open_gold_items": "none",
                        "blind_read": reads[did]},
@@ -161,6 +193,15 @@ def main():
         print(f"  refused {did}: {why}")
     if out:
         print(f"  numbers {lines[0]['number']} to {lines[-1]['number']}: {out[0]['id']} to {out[-1]['id']}")
+    n_studies = sum(1 for _ in (gzip.open if a.studies.endswith(".gz") else open)(a.studies, "rt")) if a.studies else 0
+    fig = run_figures(drafts, a.run, n_studies)
+    p = os.path.join(a.store, "ledger", "runs.json")
+    have = next((r for r in (json.load(open(p))["runs"] if os.path.exists(p) else []) if r["run"] == a.run), None)
+    if have is not None and any(have.get(k) != fig[k] for k in fig):
+        sys.exit(f"refused: ledger/runs.json gives run {a.run} other figures than its files: "
+                 + ", ".join(k for k in fig if have.get(k) != fig[k]))
+    print(f"  run {a.run}: {fig['trials_read']} read, {fig['records']} records, {fig['counts_against_claim']['yes']} "
+          "counting against their claim" + (" (as runs.json gives them)" if have else " (added to runs.json)"))
     if a.dry_run or not out:
         return 1 if refused or missing else 0
     for r in out:
@@ -173,6 +214,9 @@ def main():
     with open(os.path.join(a.store, "ledger", "issued.jsonl"), "a") as fh:
         for e in lines:
             fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+    err = write_run(a.store, fig)
+    if err:
+        sys.exit("refused: " + err)
     return 1 if refused or missing else 0
 
 

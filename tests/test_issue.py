@@ -31,6 +31,7 @@ def draft(n, nct):
     r["id"] = nrr.id_make(9_000_000_000 + n)
     r["url"] = "https://deepfind.com/r/" + r["id"]
     r["source"]["record_id"] = nct
+    r["source"]["changes"] = "Mapped by DeepFind ClinicalTrials.gov mapper 0.12."   # one run of one mapper
     r["content_hash"] = nrr.content_hash(r)
     return r
 
@@ -147,6 +148,33 @@ def test_main_writes_sharded_files_and_the_ledger_and_never_writes_an_id_twice(t
     f = store / "records" / "0000000" / (nrr.id_make(3) + ".json")
     assert f.exists() and json.loads(f.read_text())["id"] == nrr.id_make(3)
     assert len((store / "ledger" / "issued.jsonl").read_text().splitlines()) == 1
+    # the run's figures, written from its files (lesson audit, 5 Dec 2026: runs.json figures were typed by hand)
+    assert json.loads((store / "ledger" / "runs.json").read_text())["runs"] == [{
+        "run": "1", "mapper": "DeepFind ClinicalTrials.gov mapper 0.12", "source": "ClinicalTrials.gov", "trials_read": 1,
+        "records": 1, "counts_against_claim": {"yes": 1, "unclear": 0, "no": 0}}]
     p = subprocess.run(cmd, capture_output=True, text=True)       # the same draft again: its source already has an ID
     assert p.returncode == 1 and "already has an ID" in p.stdout
     assert len((store / "ledger" / "issued.jsonl").read_text().splitlines()) == 1
+
+
+def test_figures_for_a_run_that_differ_from_its_files_are_refused_before_anything_is_written(tmp_path):
+    store = tmp_path / "store"
+    (store / "ledger").mkdir(parents=True)
+    (store / "ledger" / "reserved.json").write_text(json.dumps({"reserved": RESERVED}))
+    (store / "ledger" / "runs.json").write_text(json.dumps({"runs": [{
+        "run": "1", "mapper": "DeepFind ClinicalTrials.gov mapper 0.12", "source": "ClinicalTrials.gov", "trials_read": 61970,
+        "records": 1, "counts_against_claim": {"yes": 1, "unclear": 0, "no": 0}}]}))
+    d = draft(1, "NCT90000001")
+    (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
+    (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
+    (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
+                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+    (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
+    (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
+    p = subprocess.run([sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store",
+                        str(store), "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
+                        "--gate-ledger", str(tmp_path / "gate.jsonl"), "--reads", str(tmp_path / "reads.json"), "--run", "1",
+                        "--checks-commit", "6b85ce0", "--date", "2026-12-04", "--studies", str(tmp_path / "studies.jsonl")],
+                       capture_output=True, text=True)
+    assert p.returncode != 0 and "other figures than its files: trials_read" in p.stderr
+    assert not (store / "records").exists() and not (store / "ledger" / "issued.jsonl").exists()
