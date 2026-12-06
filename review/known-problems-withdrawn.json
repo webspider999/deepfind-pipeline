@@ -17,7 +17,7 @@
     "DF000000023766",
     "DF000000024057"
    ],
-   "reason": "Each registered an outcome about whether the drug works as a secondary outcome (a response rate, progression-free survival, a disease activity score), so its stop for lack of efficacy may rest on its own result: the class now holds only trials that registered no such outcome. DF000000009507, DF000000015909 and DF000000024057 are listed under stop_may_rest_on_another_trial instead (DF000000009507 from 6 Dec 2026, after the eighth blind read found it in no class).",
+   "reason": "Each registered an outcome about whether the drug works as a secondary outcome (a response rate, progression-free survival, a disease activity score), so its stop for lack of efficacy may rest on its own result: the class now holds only trials that registered no such outcome. DF000000009507 and DF000000024057 are listed under stop_may_rest_on_another_trial instead (DF000000009507 from 6 Dec 2026, after the eighth blind read found it in no class); DF000000015909 was until the blind read A-93 found its stop rested on its own data.",
    "found_by": "read by DeepFind's build",
    "date": "2026-12-06"
   },
@@ -57,6 +57,86 @@
    "reason": "Its stop names the chemoradiotherapy's toxicity itself, so the stop is not read as the operation's by mistake.",
    "found_by": "read by a blind read",
    "date": "2026-12-06"
+  },
+  {
+   "class": "stop_may_rest_on_another_trial",
+   "ids": [
+    "DF000000000777",
+    "DF000000000971",
+    "DF000000001553",
+    "DF000000001650",
+    "DF000000001747",
+    "DF000000001844",
+    "DF000000001941",
+    "DF000000002135",
+    "DF000000002232",
+    "DF000000002329",
+    "DF000000002426",
+    "DF000000002523",
+    "DF000000002620",
+    "DF000000003202",
+    "DF000000004075",
+    "DF000000004172",
+    "DF000000004851",
+    "DF000000005821",
+    "DF000000006015",
+    "DF000000006888",
+    "DF000000007470",
+    "DF000000007567",
+    "DF000000007664",
+    "DF000000007761",
+    "DF000000008925",
+    "DF000000010186",
+    "DF000000011544",
+    "DF000000011738",
+    "DF000000011835",
+    "DF000000012029",
+    "DF000000012126",
+    "DF000000012223",
+    "DF000000012320",
+    "DF000000014648",
+    "DF000000015909",
+    "DF000000016976",
+    "DF000000017849",
+    "DF000000018625",
+    "DF000000020468",
+    "DF000000020856",
+    "DF000000020953",
+    "DF000000021050",
+    "DF000000023378",
+    "DF000000023863"
+   ],
+   "date": "2026-12-06",
+   "found_by": "read by a blind read",
+   "reason": "A blind read with each registry entry open (A-93) found these listed on the registry's other entries, not on what their own stop reason says: the stop rested on the trial's own data (its own committee, interim analysis, data, people, acronym or study code); or on a decision taken on several trials of the drug, this one's data among them, so the evidence is its own as well; or the match ran through a drug given beside the tested one, a laboratory procedure or a trial in another disease; or \"terminated by the Sponsor\", \"decided to terminate\" and \"voluntarily\" said who stopped it, not on what. The class now lists only a stop whose own reason names evidence or a decision beyond the trial, and an extension stopped for lack of efficacy whose reason names nothing of its own. Their answer, yes, stands."
+  },
+  {
+   "class": "posted_result_not_shown",
+   "ids": [
+    "DF000000003687",
+    "DF000000004657",
+    "DF000000005336",
+    "DF000000005821",
+    "DF000000010186",
+    "DF000000010380",
+    "DF000000013096",
+    "DF000000013387",
+    "DF000000013484",
+    "DF000000014745"
+   ],
+   "date": "2026-12-06",
+   "found_by": "read by DeepFind's build",
+   "reason": "Their registry entries hold posted results with no participant analysed for any primary outcome, so there are no numbers to show, and each record says so (\"with no participants analysed for the first primary outcome\"). The class now lists only records whose registry entry holds numbers they do not show."
+  },
+  {
+   "class": "two_treatments_read_as_one",
+   "ids": [
+    "DF000000019013",
+    "DF000000020662"
+   ],
+   "date": "2026-12-06",
+   "found_by": "read by DeepFind's build",
+   "reason": "DF000000019013 names one treatment, the registry's own name with commas in it, in quotation marks (\"Vicryl-plus, monocryl-plus, PDS-plus (Triclosan-coated Sutures)\"); DF000000020662 says the two were given \"(each in arms of its own)\". Neither can be read as one combined treatment. The class no longer lists a quoted name or a claim that says how the arms gave them."
   }
  ]
 }
