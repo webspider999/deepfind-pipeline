@@ -25,4 +25,6 @@ class Outside:
         self.ctx = _kp().Ctx(studies)
 
     def evidence(self, record: dict):
-        return _kp().outside_evidence(record, self.ctx)
+        # mapper 0.13.1 (A-93): only what the stop's own reason names; the registry's other entries are never read as the
+        # evidence (0.13 did, and 14 of the 47 issued records it moved rested on their own data)
+        return _kp().stated_outside(record, self.ctx.studies.get(record["source"]["record_id"]))

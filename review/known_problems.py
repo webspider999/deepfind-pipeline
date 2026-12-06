@@ -68,153 +68,40 @@ def norm_text(t):
     return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
 
 
-def names(study):
-    """every treatment a trial names, from its arms and its intervention list (older entries have no arms)"""
-    ai = (study or {}).get("protocolSection", {}).get("armsInterventionsModule", {})
-    out = {re.sub(r"^[A-Za-z ]+: ", "", n).strip().lower() for a in ai.get("armGroups", []) for n in a.get("interventionNames", [])}
-    out |= {(i.get("name") or "").strip().lower() for i in ai.get("interventions", [])}
-    parts = {p.strip() for n in out for p in re.split(r"\s+and\s+|\s+plus\s+|\s*[+,/;]\s*|\s+with\s+", n)}  # "TAK-559 and metformin"
-    return {n for n in parts if len(n) > 2 and not re.search(r"(?i)placebo|sham|saline|vehicle|standard of care|usual care", n)}
-
-
-# A stop reason that says only a common reason ("Lack of efficacy", "Stopped for futility") is shared by many unrelated
-# trials; sharing it says nothing about whose evidence it was, so it never flags a record by itself.
-GENERIC = re.compile(r"^(?:the )?(?:study |trial )?(?:was |has been |is )?(?:stopped |terminated |withdrawn |halted |discontinued )?"
-                     r"(?:early )?(?:due to |for |because of |based on )?(?:a |an |the )?(?:lack of efficacy|futility|toxicity|"
-                     r"extreme toxicity|safety concerns?|safety reasons|safety|efficacy|poor efficacy|insufficient efficacy|"
-                     r"(?:interim )?futility analysis)$")
-
-
-# an opening every kind of stop shares is never a programme's own words (A-92: "the study was terminated due to " matched
-# an itacitinib trial to a corticosteroid one)
-GENERIC_OPENING = re.compile(r"^(?:the )?(?:study|trial|protocol)? ?(?:was |has been |is )?(?:stopped|terminated|withdrawn|halted|"
-                             r"discontinued|closed)(?: early| prematurely)?(?: due to| because of| for| based on)?(?: the| a| an)? ?")
-
-
-def text_keys(w):
-    t = norm_text(w)
-    if len(t) < 12 or GENERIC.match(t):
-        return []
-    rest = GENERIC_OPENING.sub("", t)
-    # a typo or a shortened copy of one programme's text still matches, by its own words past any common opening
-    return [t] + ([rest[:32]] if len(rest) >= 32 else [])
-
-
-STOPPED = {"TERMINATED", "WITHDRAWN", "SUSPENDED"}
-WINDOW = 6          # months: trials of one drug and sponsor stopped this close together read as one decision (A-91)
-
-
-def org(study):
-    return norm_text(((study or {}).get("protocolSection", {}).get("identificationModule", {}).get("organization") or {})
-                     .get("fullName") or "")
-
-
-def ended(study):
-    """(year, month) the registry gives the trial's completion (or primary completion), or None"""
-    sm = (study or {}).get("protocolSection", {}).get("statusModule", {})
-    d = (sm.get("completionDateStruct") or sm.get("primaryCompletionDateStruct") or {}).get("date") or ""
-    m = re.match(r"(\d{4})-(\d{2})", d)
-    return (int(m.group(1)), int(m.group(2))) if m else None
-
-
 class Ctx:
+    """The run's registry entries, {NCT: study}, for the classes that read a record's own entry."""
     def __init__(self, studies):
         self.studies = studies
-        self.by_text = collections.defaultdict(set)
-        self.stopped_by_name = collections.defaultdict(set)
-        self.orgs_by_name = collections.defaultdict(set)
-        for nct, s in studies.items():
-            sm = s["protocolSection"].get("statusModule", {})
-            for k in text_keys(sm.get("whyStopped") or ""):
-                self.by_text[k].add(nct)
-            for n in names(s):
-                self.orgs_by_name[n].add(org(s))
-                if sm.get("overallStatus") in STOPPED:
-                    self.stopped_by_name[n].add(nct)
 
 
-# A stop for running reasons says nothing of a decision about the drug; one naming a regulator or a market withdrawal does.
-RUNNING = re.compile(r"(?i)accru|enrol|recruit|fund|budget|supply|manufactur|logistic|staff|investigator|\bPI\b|no (?:patients|"
-                     r"participants|subjects)|eligib")
+# A stop that names a regulator's demand or a market withdrawal rests on a decision beyond the trial (rimonabant, 2009).
 REGULATOR = re.compile(r"(?i)(?:withdrawn|removed) from the market|market withdrawal|demands? (?:by|of) (?:certain )?(?:national )?"
                        r"health authorit|suspen\w+ (?:of )?(?:its |the )?(?:marketing|licen[cs]e|authori[sz]ation)|"
                        r"\b(?:EMEA|EMA|FDA)\b\W+(?:\w+\W+){0,4}(?:suspen|withdr)\w*")
-SINGLE_SPONSOR = 3   # a treatment named by trials of at most this many organisations is one sponsor's drug, not a common one
 
 
-def same_programme(r, ctx) -> list:
-    """Other stopped trials of the treatment the record's claim names, ended within WINDOW months of it, that read as one
-    decision about the drug (seventh blind read, A-91: the two ancrod trials, both "Futility" and both ended 2008-12, were
-    left out because "Futility" alone is common): by the same organisation, of a drug few organisations test, stopped for
-    a reason that is not about running the trial; or by anyone, stopped naming a regulator or a market withdrawal
-    (rimonabant, 2008-09). Common treatments given beside it (cisplatin, rituximab) never match."""
-    nct = r["source"]["record_id"]
-    me = ctx.studies.get(nct)
-    when, who = ended(me), org(me)
-    if not when:
-        return []
-    claim = r["claim"].lower()
-    tested = {n for n in names(me) if re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", claim)}
-    out = set()
-    for n in tested:
-        own_drug = len(ctx.orgs_by_name.get(n, ())) <= SINGLE_SPONSOR
-        for o in ctx.stopped_by_name.get(n, ()):
-            s = ctx.studies[o]
-            w = ended(s)
-            if o == nct or not w or abs((w[0] - when[0]) * 12 + w[1] - when[1]) > WINDOW:
-                continue
-            reason = (s["protocolSection"].get("statusModule", {}).get("whyStopped") or "").strip()
-            # a trial that gives no reason says nothing of a decision (A-92: DF000000021341, DF000000003008 matched only so)
-            if REGULATOR.search(reason) or (own_drug and who and org(s) == who and reason and not RUNNING.search(reason)):
-                out.add(o)
-    return sorted(out)
-
-
-OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)|(?:other|another|separate|parallel|sister|parent|"
-                     r"related|companion) (?:stud|trial)|(?:sponsor|company|corporate|business)(?:'s)? decision|all (?:ongoing |other )?"
-                     r"(?:stud|trial)|across (?:the )?(?:stud|trial)|(?:terminated|stopped|discontinued|withdrawn|halted) by the "
-                     r"(?:sponsor|company)|(?:sponsor|company) (?:has )?(?:decided|chose|elected) to|decided to (?:terminate|stop|"
-                     r"discontinue|end)|voluntar(?:y|ily) (?:terminat|stop|discontinu|withdr)|(?:terminat|stop|discontinu)\w* "
-                     r"(?:the \w+ )?voluntarily)")
+# What a stop's own reason must say for it to rest on evidence beyond the trial (A-93, 6 Dec 2026: reading the registry
+# entries showed that "terminated by the Sponsor", "decided to terminate" and "voluntarily terminated" say who stopped a
+# trial, not on what, and that trials of one drug stopped alike were each stopped on their own data among the rest)
+OTHER_STUDY = re.compile(r"(?i)\b(?:other|another|separate|parallel|sister|parent|related|companion|previous|preceding|earlier|"
+                         r"lead|pivotal|core|main|phase (?:2|3|ii|iii)|global) (?:[A-Z]*\d[\w-]* )?(?:stud(?:y|ies)|trials?)\b|\bresults? (?:of|from|in) "
+                         r"(?:the |a )?(?:\w+ ){0,2}(?:stud(?:y|ies)|trials?) (?:[A-Z]{2,}|\w*\d)")
+OUTSIDE = re.compile(r"(?i)" + OTHER_STUDY.pattern[4:] + r"|\b(?:the |its |this )?(?:clinical |development )?program(?:me)?s? "
+                     r"(?:was |were |has been |is )?(?:discontinu|terminat|stopp|halt|end|clos|cancel)\w*|\b(?:discontinu|terminat|"
+                     r"stopp|halt|end|clos|cancel)\w* (?:of )?(?:the |its )?(?:entire |whole |clinical )?(?:development )?program(?:me)?\b"
+                     r"|\bdevelopment of \S+(?: \S+)? (?:was |has been |is )?(?:discontinu|terminat|stopp|halt|end|cancel)\w*"
+                     r"|\b(?:discontinu|terminat|stopp|halt|end|cancel)\w* (?:the )?(?:clinical )?development\b|\ball (?:ongoing |other |"
+                     r"current )?(?:stud(?:y|ies)|trials)\b|\bacross (?:the )?(?:stud(?:y|ies)|trials)\b")
 
 
 @cls("stop_may_rest_on_another_trial", "L-ctgov-62", "flagged",
-     "Counts against its claim on a stop that may rest on another trial of the same drug or on the programme's decision, "
-     "not on this trial's own result: its stop names the programme, the sponsor's or company's decision or other trials; "
-     "or, within six months of it, another trial of the same drug, one few organisations test, gives the same uncommon "
-     "stop reason; or, within six months of it, the same organisation "
-     "stopped another trial of the same drug, one few organisations test, for a reason that is not about running the "
-     "trial, or anyone stopped a trial of it naming a regulator or a market withdrawal; or it extends earlier trials of the "
-     "drug and stopped for lack of efficacy. The format says evidence from outside a trial never "
-     "counts against its claim, so if the stop rests on such evidence the record's answer is unclear, not yes.", answer="unclear")
+     "Counts against its claim on a stop whose own reason names evidence or a decision beyond this trial: another or a "
+     "parent trial, the programme or the drug's development being stopped, every trial of the drug, or a regulator's "
+     "demand or a market withdrawal; or it extends earlier trials of the drug, stopped for lack of efficacy, and its "
+     "reason names nothing of its own. The format says evidence from outside a trial never counts against its claim, so if "
+     "the stop rests on such evidence the record's answer is unclear, not yes.", answer="unclear")
 def c_programme(r, ctx):
     return outside_evidence(r, ctx) is not None
-
-
-def same_reason(r, ctx, others) -> list:
-    """Other trials giving the same uncommon stop reason that read as one decision about the drug (A-92: a 2010
-    chemotherapy-and-bevacizumab trial was matched to a 2013 dovitinib trial by "Drug toxicity" and paclitaxel):
-    word for word the same reason and a drug few organisations test (the six bardoxolone methyl trials stopped on
-    "IDMC recommendation for safety concerns", a year apart by their completion dates); word for word the same long
-    reason and any treatment in common ("Extreme toxicity of Pertuzumab and Erlotinib combination"); or a shortened copy,
-    ended within WINDOW months, sharing a drug few organisations test."""
-    me = ctx.studies.get(r["source"]["record_id"])
-    when = ended(me)
-    claim = r["claim"].lower()
-    mine = names(me)
-    own = {n for n in mine if len(ctx.orgs_by_name.get(n, ())) <= SINGLE_SPONSOR
-           and re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", claim)}
-    text = norm_text(why(r))
-    out = []
-    for o in sorted(others):
-        s = ctx.studies.get(o)
-        theirs = names(s)
-        same = norm_text(s["protocolSection"].get("statusModule", {}).get("whyStopped") or "") == text
-        w = ended(s)
-        near = bool(when and w and abs((w[0] - when[0]) * 12 + w[1] - when[1]) <= WINDOW)
-        if (same and own & theirs) or (same and len(text) >= 40 and mine & theirs) or (near and own & theirs):
-            out.append(o)
-    return out
 
 
 EXTENSION = re.compile(r"(?i)\b(?:open[- ]label extension|extension (?:study|trial|phase)|roll-?over|continuation (?:study|trial)|"
@@ -238,41 +125,54 @@ def _list(ncts, most=2):
 
 OWN_EVIDENCE = re.compile(r"(?i)\b(?:data|results?|analys[ie]s|findings?|efficacy|observations?)\s+(?:from|of|in|within)\s+"
                           r"(?:this|the present|the current|our)\s+(?:study|trial)\b|\b(?:this|the present|the current|our)\s+"
-                          r"(?:study|trial)(?:'s)?\s+(?:own\s+)?(?:data|results?|interim|analys[ie]s|findings?)\b")
+                          r"(?:study|trial)(?:'s)?\s+(?:own\s+)?(?:data|results?|interim|analys[ie]s|findings?)\b"
+                          # A-93: the trial's own committee, analysis, data, part or people
+                          r"|\b(?:DMC|DSMB|DSMC|IDMC|iDMC|data (?:and safety )?monitoring (?:committee|board))\b|\binterim (?:analys[ie]s|"
+                          r"evaluation|review|look|data)\b|\bdata collected\b|\bin (?:the|this) (?:study|trial)\b|\b(?:the|these) "
+                          r"(?:subjects|patients|participants)\b|\bthe first \w+ (?:patients|subjects|participants)\b|\bpatients? "
+                          r"enrolled\b|\bpart (?:[1-9]|[ivx]+|[a-c])\b")
 
 
-def outside_evidence(r, ctx):
-    """Mapper 0.13 (round 5): what the registry's other entries show a stop counting against its claim may rest on, in a
-    clause for the record's outcome (format 0.1.3: DeepFind's named rules may read the same source's other entries, and
-    their reading is Another Study, naming the evidence); None when nothing does. One definition for the mapper's run
-    and for this class, so a record the mapper reads so is never listed here, and one it does not read so is."""
+def own_names(study) -> list:
+    """the trial's own acronym and its sponsor's study codes: a reason naming them names this trial (A-93: PASSPORT,
+    251PP301, B7911002 were read as other studies)"""
+    im = ((study or {}).get("protocolSection") or {}).get("identificationModule") or {}
+    out = [im.get("acronym") or "", (im.get("orgStudyIdInfo") or {}).get("id") or ""]
+    out += [x.get("id") or "" for x in im.get("secondaryIdInfos") or []]
+    return [x for x in out if len(x) >= 4]
+
+
+def stated_outside(r, study=None):
+    """Mapper 0.13.1 (A-93): the evidence beyond the trial that a stop counting against its claim names in its own reason
+    (another or a parent study, the programme or the drug's development stopped, every trial of the drug, a regulator's
+    demand or a market withdrawal), as a clause for the record's outcome; None when its reason names no such thing or
+    names this trial's own committee, analysis, data, part or people. Only what the reason says: 0.13 also read the
+    registry's other entries (trials of the drug stopped alike, the same organisation's trials, extensions) and A-93 found
+    14 of the 47 issued records it moved rested on their own data and 21 named each other, so the evidence counted
+    nowhere."""
     if r.get("counts_against_claim") != "yes":
         return None
     w = why(r)
-    m = OUTSIDE.search(w)
-    if m:
-        return f"its stop reason names a decision beyond this trial (\"{m.group(0)}\")"
-    if OWN_EVIDENCE.search(w):
-        # mapper 0.13 (round 5, gold NCT00994214): a reason that names this trial's own data rests on it, whatever other
-        # trials of the drug did ("Preliminary data from this study does not support expected inhibition of GH")
+    m = OUTSIDE.search(w) or REGULATOR.search(w)
+    if not m:
         return None
-    nct = r["source"]["record_id"]
-    others = set().union(*[ctx.by_text.get(k, set()) for k in text_keys(w)]) - {nct}
-    same = same_reason(r, ctx, others)
-    if same:
-        return (f"another trial of the same drug, {_list(same)}, gave the same reason in the registry, so the stop may be "
-                f"one decision about the drug across trials")
-    prog = same_programme(r, ctx)
-    if prog:
-        reg = [o for o in prog if REGULATOR.search(ctx.studies[o]["protocolSection"].get("statusModule", {}).get("whyStopped") or "")]
-        if reg:
-            return (f"a trial of the same drug, {_list(reg)}, was stopped naming a regulator's demand or a market "
-                    f"withdrawal, so the stop may be one decision about the drug")
-        return (f"within six months of its end the same organisation stopped {_list(prog)}, another trial of the same drug, "
-                f"for a reason not about running it, so the stop may be one decision about the drug across trials")
-    if extension_stopped_for_efficacy(r, ctx):
-        return ("it continues earlier trials of the drug for people who completed them, so whether the drug works was "
-                "judged in those trials")
+    named_other = OTHER_STUDY.search(w) and not any(n.lower() in w.lower() for n in own_names(study))
+    if not named_other and (OWN_EVIDENCE.search(w) or any(n.lower() in w.lower() for n in own_names(study))):
+        return None
+    return f"its stop reason names evidence or a decision beyond this trial (\"{m.group(0).strip()}\")"
+
+
+def outside_evidence(r, ctx):
+    """The class's reading: what the stop's own reason names (stated_outside), and an extension of earlier trials
+    stopped for lack of efficacy whose reason names nothing of its own (flagged, to be read: whether the drug works may
+    have been judged in the parent trials, A-92)."""
+    study = ctx.studies.get(r["source"]["record_id"]) if ctx else None
+    s = stated_outside(r, study)
+    if s:
+        return s
+    if r.get("counts_against_claim") == "yes" and extension_stopped_for_efficacy(r, ctx) and not OWN_EVIDENCE.search(why(r)):
+        return ("it continues earlier trials of the drug for people who completed them, so whether the drug works may "
+                "have been judged in those trials")
     return None
 
 

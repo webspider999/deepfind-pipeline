@@ -24,9 +24,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13.1"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.13"
+RULES = "rules:deepfind-ctgov@0.13.1"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 SUMMARY_MAX = 300
 
@@ -128,6 +128,11 @@ FOUND = re.compile(
     r"|\b(?:failed|fails)\s+to\s+\w+[^.;:]{0,40}"
     r"|\black\s+of\s+(?:efficacy|benefit|effect|response)\b"
     r"|\bfutil\w*\b")
+
+
+PROVENANCE = re.compile(r"(?i)\b(?:the )?(?:DMC|DSMB|DSMC|IDMC|iDMC|data (?:and safety )?monitoring (?:committee|board)|interim "
+                        r"(?:analys[ie]s|evaluation|review)(?: data)?|data collected|based on (?:the )?(?:data|results?)|"
+                        r"part (?:[1-9]|[ivx]+|[a-c])\b|(?:pre-?specified|planned) (?:analys[ie]s|criteria))[^.;:]{0,20}")
 
 
 def _found(text: str) -> str | None:
@@ -569,7 +574,11 @@ SAFETY_MEASURE = re.compile(
     r"|laborator(y|ies) results?|abnormal laborator\w*|clinically significant (abnormal\w*|changes?)|suicid\w*|\bC-SSRS\b"
     r"|injection[- ]site reactions?|anti-?drug antibod\w*"
     # mapper 0.11: NCT01114503 "Number of Participants With Laboratory Clinical Chemistry Abnormalities"
-    r"|laborator\w* (\w+ ){0,3}abnormalit\w*", re.I)
+    r"|laborator\w* (\w+ ){0,3}abnormalit\w*"
+    # mapper 0.13.1 (A-93): how many stopped or had their dose cut is tolerability, not whether it works (NCT04801641
+    # "Number of Dropouts Per Treatment Arm", NCT02630251 "Number of Participants With Dose Delays and Reduction")
+    r"|drop-?outs?\b|dose (delays?|reductions?|interruptions?|modifications?)"
+    r"|(withdrawn|withdrawals?|discontinu\w*) (due to|because of) (an? )?(adverse|toxicit|side[- ]effect|intoleran|safety)", re.I)
 # Mapper 0.11 (round-2 audit): an outcome is about safety when its safety words come before anything it measures for whether
 # the treatment works. NCT01866709 "Change in Serum Potassium Levels ..." also names adverse events, and NCT00414869 "The HVPG
 # will be evaluated ... after the Maximal Tolerated Dose", were read as measuring only safety.
@@ -587,7 +596,12 @@ def _is_safety(m: str) -> bool:
 PK_MEASURE = re.compile(
     r"pharmacokinetic|\bPK\b|\bC ?max\b|\bT ?max\b|\bAUC|area under the (plasma )?(concentration|curve)|half[- ]life|\bt ?1/2\b"
     r"|plasma (concentration|level)s?|serum (concentration|level)s? of (the )?(study )?drug|(drug|plasma|renal|total body|apparent|systemic) clearance"
-    r"|bioavailab\w*|trough concentration|\bC ?min\b", re.I)
+    r"|bioavailab\w*|trough concentration|\bC ?min\b"
+    # mapper 0.13.1 (A-93): NCT01359579 "Measure of blood and urine levels of varespladib", NCT03743246 "Concentration of
+    # JCAR017 in Peripheral Blood"
+    r"|(blood|urine|urinary|plasma|serum)( and (blood|urine|urinary|plasma|serum))? (levels?|concentrations?) of (?!glucose|"
+    r"potassium|sodium|hemoglobin|haemoglobin|cholesterol|creatinine|lactate|bilirubin|calcium|phosph)\w"
+    r"|\bconcentrations? of \S+ in (peripheral )?(blood|plasma|serum)", re.I)
 # Mapper 0.8: an area under a curve of the body's own response is about whether it works, not the drug's levels
 # (NCT00891995 "C-peptide Average Area Under the Curve", NCT01311674 "Anti-HBs Antibody Titers AUC").
 RESPONSE_CURVE = re.compile(
@@ -886,7 +900,15 @@ def _together_arms(ps: dict, active: list[dict]) -> bool:
         return False
     if not arms:
         return _get(ps, "designModule", "designInfo", "interventionModel") == "SINGLE_GROUP"
-    return any(all(lab in (i.get("armGroupLabels") or []) for i in active) for lab in arms)
+    together = [lab for lab in arms if all(lab in (i.get("armGroupLabels") or []) for i in active)]
+    # mapper 0.13.1 (A-93): an arm that gives one or another of them gives no combination (NCT01009346 "cisplatin/
+    # carboplatin", "cisplatin or carboplatin")
+    words = [re.escape(signals.clean(i.get("name") or "").split(" ")[0]) for i in active]
+    for lab in together:
+        text = " ".join([lab, arms[lab].get("description") or "", _get(ps, "identificationModule", "officialTitle") or ""])
+        if any(re.search(r"(?i)" + a + r"\w*\s*(?:/|\bor\b|\beither\b)\s*" + b, text) for a in words for b in words if a != b):
+            return False
+    return bool(together)
 
 
 # mapper 0.13 (round 5): a stop for lack of effect or for harm in one cohort, part or arm of the trial (DF000000010477,
@@ -937,6 +959,21 @@ def _compared_with(ps: dict, active: list[dict]) -> list[str]:
             others.append(n)
     # a named control ("None", "Observation") is never a comparator; a standard treatment named as one is
     # (DF000000016394, "Standard PIV Dressing")
+    # mapper 0.13.1 (A-93): never where the title or the tested arm gives a comparator with the treatment ("Doxorubicin vs.
+    # Trabectedin Plus Doxorubicin", arm 2 "Docetaxel+Mw"), nor where comparator arms give different things (magrolimab
+    # against venetoclax or 7+3 chemotherapy, the physician's choice)
+    sets = {frozenset(signals.clean(i.get("name") or "") for i in (ps.get("armsInterventionsModule") or {}).get("interventions") or []
+                      if lab in (i.get("armGroupLabels") or [])) for lab in theirs}
+    if len(sets) > 1:
+        return []
+    title = " ".join([_get(ps, "identificationModule", "briefTitle") or "", _get(ps, "identificationModule", "officialTitle") or ""])
+    mine_text = " ".join(" ".join([lab, arms[lab].get("description") or ""]) for lab in mine if lab in arms)
+    for n in others:
+        head = re.escape(n.split(" ")[0])
+        if re.search(r"(?i)(?<![\w-])" + head + r"(?![\w-])", mine_text) or (
+                re.search(r"(?i)(?<![\w-])" + head + r"(?![\w-])", title)
+                and re.search(r"(?i)\bplus\b|\+|\bcombin\w*|\badd(ed|ing|-on)\b|\bwith or without\b", title)):
+            return []
     if not others or any(NOT_A_COMPARATOR.search(n) or PLACEBO.search(n) or
                          (CONTROL_NAME.search(n) and not re.search(r"(?i)^standard\s+(?!of care|care|therapy|treatment)\w", n))
                          for n in others):
@@ -1936,7 +1973,8 @@ def _posted_result(study: dict, want: str | None = None) -> str | None:
     def label(g):
         return (f"{_short(groups.get(g, g or ''), 60)}" + (f" (n={n[g]})" if n.get(g) not in (None, "") else ""))
     what = "; ".join(x for x in (PARAM.get(om.get("paramType") or ""), signals.clean(om.get("unitOfMeasure") or "")) if x)
-    which = ("the primary outcome the claim names" if (named and want) else
+    which = ("the first primary outcome about safety" if (named and want == "safety") else
+             "the primary outcome the claim names" if (named and want) else
              "the first primary outcome" if named else "the first primary outcome, which is not the outcome the claim names")
     head = (f"Posted result for {which} (\"{_short(signals.clean(om.get('title') or ''), 120)}\""
             + (f"; {what}" if what else ""))
@@ -1972,7 +2010,7 @@ def _posted_result(study: dict, want: str | None = None) -> str | None:
 
 def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrieved: str,
               added: str, running_number: int | None = None,
-              scores: dict | None = None, name_entry: bool = False,
+              scores: dict | None = None, name_entry: bool = False, twin_parts: tuple = ("summary", "claim"),
               outside_evidence: str | None = None) -> tuple[dict | None, str | None]:
     """Return (record, None) or (None, skip_reason). A reason starting "held for review" is a hold.
     scores: the classifier's score for each label (needed for a record to count against its claim).
@@ -2230,9 +2268,13 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     # by the official title where it differs, else by the registry entry; in the first line by the enrolment, else the entry
     brief = signals.clean(_get(ps, "identificationModule", "briefTitle")) or ""
     official = signals.clean(_get(ps, "identificationModule", "officialTitle")) or ""
-    claim_title = _as_quote(official) if (name_entry and official and official != brief and name_entry != "number") else title
+    # mapper 0.13.1: only the part that is another record's word for word changes (SABRE-L's claim was SABRE-R's, and its
+    # first line lost its title's end to an enrolment that told nothing apart)
+    claim_twin = name_entry if "claim" in twin_parts else False
+    line_twin = name_entry if "summary" in twin_parts else False
+    claim_title = _as_quote(official) if (claim_twin and official and official != brief and claim_twin != "number") else title
     claim = _claim(claim_title, intv_text, primaries, *(claim_basis or (cats, counts)),
-                   entry=f"registry entry {nct}" if name_entry == "number" else None)
+                   entry=f"registry entry {nct}" if claim_twin == "number" else None)
 
     tested_on = {"description": "Conditions listed in the registry: " + "; ".join(conditions + not_conditions)}
     if enrol.get("type") == "ACTUAL" and isinstance(enrol.get("count"), int):
@@ -2293,7 +2335,7 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
         readings.append("resting on outside evidence")
     # name_entry: the registry's own number in the sentence, for trials whose sentence would otherwise be another's
     # (mapper 0.5: 124 records in the 0.3 run shared their sentence, e.g. two taranabant trials of 1,000 stopped for futility).
-    how_sure = f"registry entry {nct}" if name_entry == "number" else "registry entry"
+    how_sure = f"registry entry {nct}" if line_twin == "number" else "registry entry"
     # Mapper 0.7: the sentence says whose reading the reason is (NCT00550849 "Enrollment discontinued after second cohort
     # completed" misread as too few enrolling, and stated as fact). Mapper 0.11 (Web's decision after the round-2 audit, 3 Dec
     # 2026): the sentence is built on the registry's own words, the trial's title and its stop reason in quotation marks, with
@@ -2326,7 +2368,10 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     # what was measured goes into the sentence where the record bears on the claim (L-sent-1: NCT00366301 measured C-reactive
     # protein, and a first line without it read as metformin failing in diabetes)
     want_m = counts in ("yes", "unclear") and mtext
-    m_levels = [x for x in ((_measure_head(mtext, 90), _measure_head(mtext, 60), _measure_head(mtext, 40)) if want_m else ()) if x]
+    # round 5 (Web, 6 Dec 11:46: "fix the 79"): the whole measure first, where it fits; 0.13's first version began at the
+    # head of 90, so a measure longer than that was cut even with room for it (DF000000002038 "…disease…")
+    m_levels = [x for x in ((_measure_head(mtext, 400), _measure_head(mtext, 90), _measure_head(mtext, 60), _measure_head(mtext, 40))
+                            if want_m else ()) if x]
     if want_m:  # shorter still, cut at a word, rather than no measure at all (L-word-12: 1,227 first lines lost theirs in 0.10.1)
         base = m_levels[-1] if m_levels else _as_quote(mtext)
         m_levels += [_cut_words(base, n) for n in (60, 45) if len(base) > n]
@@ -2358,78 +2403,102 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     part = PART_STOP.search(why[:160])
     if part and counts in ("yes", "unclear"):
         key = _join_key(why, key, why[part.start():part.end()])
-    key = re.sub(r"\s+", " ", key.replace('"', "'").replace("\u201c", "'").replace("\u201d", "'")).strip(" .;:,") if key else None
-    # The fit gives up one thing at a time, least needed first: the long wording of whose reading it is, the second reason's
-    # name, the enrolment, the stop reason's later words (the outcome keeps them all), the measure's detail, the phase, the
-    # measure; the title is cut last of all (L-sent-3, L-word-12; round 5 order).
-    # round 4 (L-ctgov-44): the quote is not cut shorter than its key while the title can still give room; only the last
-    # steps (force) let it go, rather than leave the trial without a record
-    wmin = len(key) + 6 if key and len(key) <= 120 else None
-    # mapper 0.13 (L-ctgov-64): the first line says the measure is one of several when the trial registered several
-    n_primary = len(measures)
-    ofn = f" (one of {n_primary} primary outcomes)" if n_primary > 1 and mtext not in ("mainly safety", "only safety") else ""
-    st = dict(enrolled=True, judge=0, reading=0, w=None, phase=True, m=0, title=None, force=False, ofn=True)
-    steps = [dict(st)]
-    # mapper 0.13 (L-ctgov-61: 43 issued first lines said "A trial" where the registry gives the phase): the phase, a few
-    # characters, goes only at the last steps; and "one of N primary outcomes" goes before the measure itself is cut
-    # round 5: the enrolment (how many took part) goes after the longer wordings of whose reading it is, which say nothing more
-    for change in [[("judge", 1)], [("reading", len(readings) - 1)]] + ([] if name_entry else [[("enrolled", False)]]) + [
-                   [("w", 140)], [("m", 1)], [("w", 90)], [("ofn", False)], [("m", 2)], [("w", 60)], [("m", 3)],
-                   # round 5: the phase goes before the measure does (L-sent-1: a first line without what was measured can
-                   # say more than the trial did; NCT01895127 lost its measure to "phase 2" and the enrolment)
-                   [("phase", False)], [("m", DROP)],
-                   # the title (who was tested) is cut only after the measure has gone: a fragment of the measure tells less
-                   [("title", 150)], [("w", 45)], [("title", 120)], [("w", 35)], [("title", 100)], [("title", 80)], [("title", 60)],
-                   [("title", 50)], [("force", True), ("title", 80)], [("title", 60)]] + ([[("enrolled", False)]] if name_entry else []):
-        for k, v in change:
-            st[k] = v
-        steps.append(dict(st))
-    def wcut(x):
-        w = x["w"]
-        return max(w, wmin) if (w is not None and wmin and not x["force"]) else w
+    # mapper 0.13.1 (A-93): the quote keeps whose finding it is, where the reason says so before what was found ("The IDMC
+    # recommended …", "Based on data collected, …", "The interim analysis data …"): 0.13 kept the end and dropped the start
+    base_key = key
+    prov_key = None
+    # mapper 0.13.1 (A-93): the quote keeps whose finding it is, where the reason says so before what was found ("The IDMC
+    # recommended …", "Based on data collected, …"): 0.13 kept the end and dropped the start. Only where the first line still
+    # says what was measured with it: a first line without the measure can say more than the trial did (L-sent-1)
+    if key and counts in ("yes", "unclear") and key in why:
+        prov = PROVENANCE.search(why[:why.find(key)])
+        if prov:
+            prov_key = _join_key(why, prov.group(0).strip(), key, most=80)
 
-    def sentence(x):
-        lead = f"{phase} trial" if (phase and x["phase"]) else "trial"
-        article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
-        bits = [b for b in (enrolled_n if x["enrolled"] else "",) if b]
-        m = m_levels[min(x["m"], len(m_levels) - 1)] if m_levels and x["m"] < DROP else None
-        return (f"{article} {lead}, \"{_cut_words(title, x['title'], verbatim=True)}\""
-                + (f" ({'; '.join(bits)})" if bits else "")
-                + (f", measuring {m}{ofn if x['ofn'] else ''}," if m else ",")
-                + f" was {status_phrase}; reason given: \"{_cut_reason(w_full, wcut(x), key)}\", {judges[x['judge']]}{readings[x['reading']]}{tail}"
-                + f" ({how_sure}).")
-    summary = None
-    for i, x in enumerate(steps):
-        if len(sentence(x)) <= SUMMARY_MAX:
-            # mapper 0.13 (round 5, L-ctgov-64): give back what the earlier steps gave up, the last given up first, each
-            # tried while everything less needed is still given up. Round 4 gave back in a fixed list, so the enrolment
-            # (needed least) came back while the stop reason stayed cut (DF000000001359 lost "dose level (60 mg/m2) in Part
-            # I" to "(5 enrolled)"): the first line now keeps what is most needed whole before it adds anything less.
-            def richer(k, v, cur):
-                if k in ("w", "title"):
-                    return (v or 10 ** 6) > (cur or 10 ** 6)
-                if k in ("m", "reading", "judge"):
-                    return v < cur
-                if k == "force":
-                    return cur and not v
-                return v and not cur
-            for j in range(i, 0, -1):
-                before = steps[j - 1]
-                keys = [k for k in steps[j] if steps[j][k] != before[k]]
-                y = dict(x, **{k: before[k] for k in keys if richer(k, before[k], x[k])})
-                if y != x and len(sentence(y)) <= SUMMARY_MAX:
-                    x = y
-            # then the title, and the stop reason, grow into whatever room is left, five characters at a time (a cut one
-            # keeps as many of the registry's words as fit; round 5: DF000000013387 kept 33 of its 71 characters)
-            for k, full_len in (("w", len(w_full)), ("title", len(title))):
-                if x[k] is not None and x[k] < full_len:
-                    for v in [None] + list(range(full_len - 5, x[k], -5)):
-                        z = dict(x, **{k: v})
-                        if len(sentence(z)) <= SUMMARY_MAX:
-                            x = z
-                            break
-            summary = sentence(x)
-            break
+    def norm_key(k):
+        return re.sub(r"\s+", " ", k.replace('"', "'").replace("\u201c", "'").replace("\u201d", "'")).strip(" .;:,") if k else None
+
+    def fit(key):
+        wmin = len(key) + 6 if key and len(key) <= 120 else None
+        # mapper 0.13 (L-ctgov-64): the first line says the measure is one of several when the trial registered several
+        n_primary = len(measures)
+        ofn = f" (one of {n_primary} primary outcomes)" if n_primary > 1 and mtext not in ("mainly safety", "only safety") else ""
+        st = dict(enrolled=True, judge=0, reading=0, w=None, phase=True, m=0, title=None, force=False, ofn=True)
+        steps = [dict(st)]
+        # mapper 0.13 (L-ctgov-61: 43 issued first lines said "A trial" where the registry gives the phase): the phase, a few
+        # characters, goes only at the last steps; and "one of N primary outcomes" goes before the measure itself is cut
+        # round 5: the enrolment (how many took part) goes after the longer wordings of whose reading it is, which say nothing more
+        for change in [[("judge", 1)], [("reading", len(readings) - 1)]] + ([] if line_twin else [[("enrolled", False)]]) + [
+                       [("w", 140)], [("m", 1)], [("w", 90)], [("ofn", False)], [("m", 2)], [("w", 60)], [("m", 3)],
+                       # round 5: the phase goes before the measure does (L-sent-1: a first line without what was measured can
+                       # say more than the trial did; NCT01895127 lost its measure to "phase 2" and the enrolment)
+                       [("phase", False)], [("m", DROP)],
+                       # the title (who was tested) is cut only after the measure has gone: a fragment of the measure tells less
+                       [("title", 150)], [("w", 45)], [("title", 120)], [("w", 35)], [("title", 100)], [("title", 80)], [("title", 60)],
+                       [("title", 50)], [("force", True), ("title", 80)], [("title", 60)]] + ([[("enrolled", False)]] if line_twin else []):
+            for k, v in change:
+                st[k] = v
+            steps.append(dict(st))
+        def wcut(x):
+            w = x["w"]
+            return max(w, wmin) if (w is not None and wmin and not x["force"]) else w
+
+        def sentence(x):
+            lead = f"{phase} trial" if (phase and x["phase"]) else "trial"
+            article = "An" if lead[0] in "aeiou" else "A"  # fix 11 (full run): "An early phase 1 trial"
+            bits = [b for b in (enrolled_n if x["enrolled"] else "",) if b]
+            m = m_levels[min(x["m"], len(m_levels) - 1)] if m_levels and x["m"] < DROP else None
+            return (f"{article} {lead}, \"{_cut_words(title, x['title'], verbatim=True)}\""
+                    + (f" ({'; '.join(bits)})" if bits else "")
+                    + (f", measuring {m}{ofn if x['ofn'] else ''}," if m else ",")
+                    + f" was {status_phrase}; reason given: \"{_cut_reason(w_full, wcut(x), key)}\", {judges[x['judge']]}{readings[x['reading']]}{tail}"
+                    + f" ({how_sure}).")
+        summary = None
+        for i, x in enumerate(steps):
+            if len(sentence(x)) <= SUMMARY_MAX:
+                # mapper 0.13 (round 5, L-ctgov-64): give back what the earlier steps gave up, the last given up first, each
+                # tried while everything less needed is still given up. Round 4 gave back in a fixed list, so the enrolment
+                # (needed least) came back while the stop reason stayed cut (DF000000001359 lost "dose level (60 mg/m2) in Part
+                # I" to "(5 enrolled)"): the first line now keeps what is most needed whole before it adds anything less.
+                def richer(k, v, cur):
+                    if k in ("w", "title"):
+                        return (v or 10 ** 6) > (cur or 10 ** 6)
+                    if k in ("m", "reading", "judge"):
+                        return v < cur
+                    if k == "force":
+                        return cur and not v
+                    return v and not cur
+                for j in range(i, 0, -1):
+                    before = steps[j - 1]
+                    keys = [k for k in steps[j] if steps[j][k] != before[k]]
+                    y = dict(x, **{k: before[k] for k in keys if richer(k, before[k], x[k])})
+                    if y != x and len(sentence(y)) <= SUMMARY_MAX:
+                        x = y
+                # then the title, and the stop reason, grow into whatever room is left, five characters at a time (a cut one
+                # keeps as many of the registry's words as fit; round 5: DF000000013387 kept 33 of its 71 characters)
+                for k, full_len in (("w", len(w_full)), ("title", len(title))):
+                    if x[k] is not None and x[k] < full_len:
+                        for v in [None] + list(range(full_len - 5, x[k], -5)):
+                            z = dict(x, **{k: v})
+                            if len(sentence(z)) <= SUMMARY_MAX:
+                                x = z
+                                break
+                summary = sentence(x)
+                break
+        return summary
+
+    def costs(s):
+        """what a first line gave up that is needed more than whose finding it is: the title cut, the measure left out or
+        cut, the phase, the one-of-N note"""
+        t = re.search(r'trial, "(.*?)"(?: \(|,)', s)
+        m = re.search(r", measuring (.+?), was ", s)
+        return ((t is not None and "\u2026" in t.group(1)), bool(want_m and not m), bool(m and "\u2026" in m.group(1).split(" (one of")[0]),
+                bool(phase) and not s.startswith(("A phase", "An early phase", "A withdrawn phase")), bool(ofn_wanted) and "primary outcomes)" not in s)
+
+    ofn_wanted = bool(len(measures) > 1 and mtext not in ("mainly safety", "only safety") and want_m)
+    base = fit(norm_key(base_key))
+    with_prov = fit(norm_key(prov_key)) if prov_key and prov_key != base_key else None
+    summary = with_prov if (with_prov and (base is None or all(x <= y for x, y in zip(costs(with_prov), costs(base))))) else base
     if summary is None:
         return None, "summary sentence would not fit 300 characters"
 

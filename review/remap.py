@@ -68,15 +68,24 @@ def main():
     # every trial, the re-map only the fetched ones, so a twin outside the fetched set shows as a difference in the run diff.
     import collections
     levels = (True, "number") if hasattr(mapper, "_compared_with") else (True,)    # mapper 0.13: claims too, two levels
+    twinned = {}
     for level in levels:
-        same = collections.Counter(r["summary"] for r, _ in out.values() if r)
-        if len(levels) > 1:
-            same += collections.Counter(r["claim"] for r, _ in out.values() if r)
+        lines_ = collections.Counter(r["summary"] for r, _ in out.values() if r)
+        claims_ = collections.Counter(r["claim"] for r, _ in out.values() if r) if len(levels) > 1 else collections.Counter()
         for nct, (rec, _) in out.items():
-            if rec and (same[rec["summary"]] > 1 or (len(levels) > 1 and same[rec["claim"]] > 1)):
+            # a part told apart at the first level stays so at the next (mapper 0.13.1: a twin's line went back to its
+            # shared form when only its claim needed the registry number)
+            parts = tuple(p for p, c in (("summary", lines_[rec["summary"]] if rec else 0),
+                                         ("claim", claims_[rec["claim"]] if rec else 0)) if c > 1 or p in twinned.get(nct, ()))
+            if rec and parts and level is True:
+                twinned[nct] = parts
+            if rec and level != True and not (lines_[rec["summary"]] > 1 or claims_[rec["claim"]] > 1):
+                continue
+            if rec and parts:
                 lab = labels[nct]
+                extra = {"twin_parts": parts} if len(levels) > 1 else {}
                 out[nct] = [mapper.map_study(studies[nct], lab["labels"], labelled_by=by, retrieved=a.date,
-                                             added=a.date, scores=lab.get("scores"), name_entry=level,
+                                             added=a.date, scores=lab.get("scores"), name_entry=level, **extra,
                                              **({"outside_evidence": ev_by_nct.get(nct)} if ev_by_nct.get(nct) else {}))[0] or rec,
                             None]
     json.dump(out, open(a.out, "w"))

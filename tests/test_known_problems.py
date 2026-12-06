@@ -27,45 +27,38 @@ def rec(nct, why, summary='A trial, "T", was terminated; reason given: "x", read
             "source": {"record_id": nct, "original_labels": ol}}
 
 
-def test_a_programme_stop_shared_by_trials_of_one_drug_is_flagged_and_a_common_reason_is_not():
-    # TAK-559 (NCT00762957, "TAK-559 and metformin"; NCT00762112, TAK-559): one hepatic signal stopped the programme
-    text = "Hepatic Safety Signal Identified."
-    ctx = kp.Ctx({"NCT1": study("NCT1", text, ["TAK-559 and metformin"]), "NCT2": study("NCT2", text, ["TAK-559"]),
-                  "NCT3": study("NCT3", "Lack of efficacy", ["drugA"]), "NCT4": study("NCT4", "Lack of efficacy", ["drugA"])})
-    # the claim names the drug tested, as the real records' claims do (A-92: the match reads the treatment the claim names)
-    assert kp.c_programme(rec("NCT1", text, claim='In the trial "T", TAK-559 added to metformin can be used safely.'), ctx)
-    assert not kp.c_programme(rec("NCT3", "Lack of efficacy"), ctx)          # 122 trials say it: says nothing about whose
-    assert not kp.c_programme(rec("NCT1", text, counts="unclear"), ctx)       # only records that count against are listed
-    # "Development of XL999 was stopped" (NCT00277316) names the programme itself
-    assert kp.c_programme(rec("NCT9", "Development of XL999 was stopped due to cardiac toxicities"), kp.Ctx({}))
-
-
-def test_one_sponsors_drug_stopped_twice_in_months_is_one_decision_whatever_the_words():
-    # seventh blind read (A-91): ancrod (NCT00141011, NCT00300196), both "Futility", one sponsor, both ended 2008-12; left
-    # out because "Futility" alone is common. Made-up names and dates.
+def test_a_stop_is_listed_on_what_its_own_reason_names_never_on_other_trials_stopped_alike():
+    # A-93 (6 Dec 2026, a blind read with the registry entries open) overrode A-91 and A-92: trials of one drug stopped
+    # alike (ancrod NCT00141011/NCT00300196 "Futility"; TAK-559 "Hepatic Safety Signal Identified."; XL999) were each
+    # stopped on their own data among the rest, and reading the other as the evidence left it counting nowhere; matches
+    # through a background drug (cyclophosphamide, docetaxel) or another disease's trial were wrong. Made-up names.
     ctx = kp.Ctx({"NCT1": study("NCT1", "Futility", ["drugx"], org="Neuro Co", ended="2008-12"),
-                  "NCT2": study("NCT2", "Futility", ["drugx"], org="Neuro Co", ended="2008-11"),
-                  # a common drug at a big centre, the other trial stopped for accrual: no shared decision (A-91 follow-up)
-                  "NCT3": study("NCT3", "Toxicity", ["cisplatin", "drugy"], org="Big Centre", ended="2014-02"),
-                  "NCT4": study("NCT4", "Slow accrual", ["cisplatin"], org="Big Centre", ended="2013-12"),
-                  "NCT5": study("NCT5", "x", ["cisplatin"], org="A"), "NCT6": study("NCT6", "x", ["cisplatin"], org="B"),
-                  "NCT7": study("NCT7", "x", ["cisplatin"], org="C"),
-                  # the same drug's other trial stopped for running reasons: no shared decision
-                  "NCT8": study("NCT8", "Lack of efficacy", ["drugz"], org="Z Co", ended="2010-01"),
-                  "NCT9": study("NCT9", "Funding withdrawn", ["drugz"], org="Z Co", ended="2010-02"),
-                  # rimonabant (NCT00603109, 2009-01): another organisation's trial stopped on health authorities' demands
-                  "NCT10": study("NCT10", "Drug side effects", ["drugr"], org="Univ", ended="2009-01"),
-                  "NCT11": study("NCT11", "Company decision taken in light of demands by certain national health "
-                                 "authorities", ["drugr"], org="Pharma", ended="2009-04"),
-                  # more than six months apart: not one decision
-                  "NCT12": study("NCT12", "Futility", ["drugw"], org="W Co", ended="2008-01"),
-                  "NCT13": study("NCT13", "Futility", ["drugw"], org="W Co", ended="2009-01")})
+                  "NCT2": study("NCT2", "Futility", ["drugx"], org="Neuro Co", ended="2008-11")})
     claim = 'In the trial "T", {} shows a benefit.'
-    assert kp.c_programme(rec("NCT1", "Futility", claim=claim.format("drugx")), ctx)
-    assert not kp.c_programme(rec("NCT3", "Toxicity", claim=claim.format("drugy added to cisplatin")), ctx)
-    assert not kp.c_programme(rec("NCT8", "Lack of efficacy", claim=claim.format("drugz")), ctx)
-    assert kp.c_programme(rec("NCT10", "Drug side effects", claim=claim.format("drugr")), ctx)
-    assert not kp.c_programme(rec("NCT12", "Futility", claim=claim.format("drugw")), ctx)
+    assert not kp.c_programme(rec("NCT1", "Futility", claim=claim.format("drugx")), ctx)
+    assert not kp.c_programme(rec("NCT1", "Hepatic Safety Signal Identified.", claim=claim.format("drugx")), ctx)
+    # what the reason itself names beyond the trial is listed
+    for words in ("The programme was stopped", "Development of drugx was discontinued",
+                  "LTS15823 was stopped after protocol specified interim analysis for futility of the parent EFC15392 study",
+                  "Sponsor decision based on results of other studies",
+                  "Company decision taken in light of demands by certain national health authorities"):
+        assert kp.c_programme(rec("NCT9", words), kp.Ctx({})), words
+    # who stopped it is not on what (A-93: IACS-010759, CorNeat KPro, BAT8003), and the trial's own committee, analysis,
+    # data, part or people are its own (ravulizumab's IDMC, SABRE's "data collected", XL999's "subjects", AFFINITY's Part 1)
+    for words in ("The study was terminated by the Sponsor for apparent lack of effectiveness.",
+                  "Considering the safety risk, it is decided to terminate the test voluntarily",
+                  "The study was voluntarily terminated by the sponsor following emerging safety findings",
+                  "The IDMC recommended the study be discontinued due to lack of efficacy",
+                  "Based on data collected, the combination appeared to be poorly tolerated",
+                  "Development of XL999 was stopped due to cardiac toxicities in the subjects",
+                  "Part 1 of the study did not meet its primary endpoint; the programme was stopped"):
+        assert not kp.c_programme(rec("NCT9", words), kp.Ctx({})), words
+    # the trial's own acronym or study code is the trial itself (A-93: PASSPORT, 251PP301)
+    own = study("NCT9", "x", ["drugx"])
+    own["protocolSection"]["identificationModule"].update(acronym="PASTEST", orgStudyIdInfo={"id": "251TT301"})
+    assert not kp.c_programme(rec("NCT9", "251TT301 (PASTEST) primary endpoint was not met; development stopped"),
+                              kp.Ctx({"NCT9": own}))
+    assert not kp.c_programme(rec("NCT9", "The programme was stopped", counts="unclear"), kp.Ctx({}))
 
 
 def test_the_two_classes_that_change_the_answer_say_so():
@@ -110,40 +103,22 @@ def test_every_class_says_what_a_reader_may_get_wrong_and_where_it_comes_from():
         assert lesson.startswith("L-") and ids and all(i.startswith("DF0") for i in ids) and says, key
 
 
-def test_the_eighth_reads_programme_cases():
-    # A-92: stops naming the sponsor's decision in other words were missed (DF000000016976 NCT02882321, DF000000020468
-    # NCT03884517, DF000000023378 NCT05694247); a short common reason matched trials of other drugs years apart
-    # (DF000000006791 NCT00679029, "drug toxicity", through paclitaxel); trials giving no reason counted as matches
-    # (DF000000021341, DF000000003008); an extension of earlier trials stopped for lack of efficacy was missed
-    # (DF000000009507 NCT01061996, basiliximab maintenance). Made-up names and dates.
-    for words in ("The study was terminated by the Sponsor for apparent lack of effectiveness.",
-                  "Considering the safety risk, it is decided to terminate the test voluntarily",
-                  "The study was voluntarily terminated by the sponsor following emerging safety findings",
-                  "The programme was stopped"):
-        assert kp.OUTSIDE.search(words), words
-    ctx = kp.Ctx({
-        "NCT1": study("NCT1", "drug toxicity", ["paclitaxel", "drugq"], org="Univ", ended="2010-11"),
-        "NCT2": study("NCT2", "Drug toxicity", ["paclitaxel", "drugp"], org="Pharma", ended="2013-02"),
-        **{f"NCT{9 + i}": study(f"NCT{9 + i}", "x", ["paclitaxel"], org=f"O{i}") for i in range(4)},
-        "NCT3": study("NCT3", "Futility", ["drugs"], org="S Co", ended="2015-03"),
-        "NCT4": study("NCT4", "", ["drugs"], org="S Co", ended="2015-02"),
-        # a drug exactly three organisations test is still one sponsor's (A-92: SINGLE_SPONSOR 3 -> 1 passed every test)
-        "NCT5": study("NCT5", "Lack of efficacy", ["drugt"], org="T Co", ended="2016-05"),
-        "NCT6": study("NCT6", "Adverse events seen", ["drugt"], org="T Co", ended="2016-03"),
-        "NCT7": study("NCT7", "x", ["drugt"], org="U"), "NCT8": study("NCT8", "x", ["drugt"], org="V")})
-    claim = 'In the trial "T", {} shows a benefit.'
-    assert not kp.c_programme(rec("NCT1", "drug toxicity", claim=claim.format("drugq added to paclitaxel")), ctx)
-    assert not kp.c_programme(rec("NCT3", "Futility", claim=claim.format("drugs")), ctx)
-    assert kp.c_programme(rec("NCT5", "Lack of efficacy", claim=claim.format("drugt")), ctx)
+def test_an_extension_stopped_for_lack_of_efficacy_is_listed_unless_its_reason_names_its_own_part():
+    # A-92: DF000000009507 (NCT01061996, basiliximab maintenance "in subjects who completed previous basiliximab studies");
+    # A-93: AFFINITY's "Part 1 did not meet" is the trial's own randomised part. Made-up names.
     ext = {"protocolSection": {"identificationModule": {"nctId": "NCT20", "organization": {"fullName": "C"},
                                                         "briefTitle": "Drug B maintenance in subjects who completed "
                                                                       "previous drug B studies"},
                                "statusModule": {"whyStopped": "lack of efficacy", "overallStatus": "TERMINATED"},
                                "armsInterventionsModule": {"interventions": [{"name": "drugb"}]}, "designModule": {},
                                "outcomesModule": {}}}
+    claim = 'In the trial "T", {} shows a benefit.'
     r = rec("NCT20", "lack of efficacy", claim=claim.format("drugb"))
     r["stop_reasons"] = ["Negative"]
     assert kp.c_programme(r, kp.Ctx({"NCT20": ext}))
+    r2 = rec("NCT20", "Part 1 did not meet its primary endpoint", claim=claim.format("drugb"))
+    r2["stop_reasons"] = ["Negative"]
+    assert not kp.c_programme(r2, kp.Ctx({"NCT20": ext}))
 
 
 def test_the_operation_class_needs_a_drug_beside_the_operation_and_a_stop_that_does_not_name_it():

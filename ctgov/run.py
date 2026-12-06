@@ -84,13 +84,23 @@ def main(argv=None) -> int:
     # Two records must never share a sentence or a claim: a reader, or a model, could not tell them apart (mapper 0.5;
     # mapper 0.13: claims too). Twins are told apart first by the enrolment and the official title, and only where those
     # are the same too by the registry number (name_entry="number").
+    twinned = {}
     for level in (True, "number"):
-        same = collections.Counter(r["summary"] for r in records) + collections.Counter(r["claim"] for r in records)
+        lines_ = collections.Counter(r["summary"] for r in records)
+        claims_ = collections.Counter(r["claim"] for r in records)
         for i, r in enumerate(records):
-            if same[r["summary"]] > 1 or same[r["claim"]] > 1:
+            nct = r["source"]["record_id"]
+            # a part told apart at the first level stays so at the next (mapper 0.13.1)
+            parts = tuple(p for p, c in (("summary", lines_[r["summary"]]), ("claim", claims_[r["claim"]]))
+                          if c > 1 or p in twinned.get(nct, ()))
+            if parts and level is True:
+                twinned[nct] = parts
+            if level != True and not (lines_[r["summary"]] > 1 or claims_[r["claim"]] > 1):
+                continue
+            if parts:
                 nct = r["source"]["record_id"]
                 rec, _ = map_study(by_nct[nct], labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
-                                   scores=(label_rows.get(nct) or {}).get("scores"), name_entry=level,
+                                   scores=(label_rows.get(nct) or {}).get("scores"), name_entry=level, twin_parts=parts,
                                    outside_evidence=ev_by_nct.get(nct))
                 records[i] = rec or r
 

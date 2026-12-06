@@ -560,7 +560,10 @@
    "expect": {
     "claim_lacks": "Liver Iron"
    },
-   "no_class_scan": "no scan: mapper 0.13 reads its stop as resting on other PF-06252616 trials (unclear), so the class, which needs a count against, no longer covers it; the claim still names liver iron as what it meets, which stays open"
+   "class_scans": [
+    "harm_measure_met"
+   ],
+   "scan_changed": "mapper 0.13.1 counts its stop again (A-93); harm_measure_met finds it as before"
   },
   {
    "nct": "NCT00562016",
@@ -825,7 +828,7 @@
    "expect": {
     "outcome_has": "biopsy"
    },
-   "no_class_scan": "no scan: mapper 0.13 reads its stop as resting on other MK2206 trials (unclear) and labels which outcome a posted result is for, so result_other_outcome no longer applies; the biopsy context stays open"
+   "no_class_scan": "no scan: mapper 0.13.1 labels which outcome a posted result is for, so result_other_outcome no longer applies; whether the record shows the biopsy context stays open"
   },
   {
    "nct": "NCT05439941",
@@ -875,12 +878,13 @@
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "TAK-559 programme stop: 15 enrolled, started 2004-11, stopped 2004-12 on the programme's hepatic signal; issued as DF000000007761",
    "expect": {
-    "counts": "unclear"
+    "counts": "yes"
    },
    "class_scans": [
     "stop_on_another_trial"
    ],
-   "fixed_by": "mapper 0.13 (round 5)"
+   "fixed_by": "mapper 0.13 (round 5)",
+   "changed": "mapper 0.13.1 (A-93, a blind read with the registry entries open): TAK-559's hepatic safety signal and XL999's cardiac toxicities \"in the subjects\" were seen in these trials among the rest; reading the other trials of the drug as the evidence left it counting nowhere, so each counts its own"
   },
   {
    "nct": "NCT00762684",
@@ -890,12 +894,13 @@
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "TAK-559 programme stop: 8 enrolled, started 2004-11, stopped 2004-12; issued",
    "expect": {
-    "counts": "unclear"
+    "counts": "yes"
    },
    "class_scans": [
     "stop_on_another_trial"
    ],
-   "fixed_by": "mapper 0.13 (round 5)"
+   "fixed_by": "mapper 0.13 (round 5)",
+   "changed": "mapper 0.13.1 (A-93, a blind read with the registry entries open): TAK-559's hepatic safety signal and XL999's cardiac toxicities \"in the subjects\" were seen in these trials among the rest; reading the other trials of the drug as the evidence left it counting nowhere, so each counts its own"
   },
   {
    "nct": "NCT00277316",
@@ -905,12 +910,123 @@
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "'Development of XL999 was stopped': the programme's decision, one of six XL999 trials with the same stop; issued",
    "expect": {
-    "counts": "unclear"
+    "counts": "yes"
    },
    "class_scans": [
     "stop_on_another_trial"
    ],
-   "fixed_by": "mapper 0.13 (round 5)"
+   "fixed_by": "mapper 0.13 (round 5)",
+   "changed": "mapper 0.13.1 (A-93, a blind read with the registry entries open): TAK-559's hepatic safety signal and XL999's cardiac toxicities \"in the subjects\" were seen in these trials among the rest; reading the other trials of the drug as the evidence left it counting nowhere, so each counts its own"
+  },
+  {
+   "nct": "NCT03088735",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   },
+   "note": "the stop is for the comparator's inferior results (\"Inferior results for the D3 group\"), so the tested strategy did better",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT01386372",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   },
+   "note": "3 randomised in 17 months: its \"futility\" cannot carry evidence about efficacy",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT03135028",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   },
+   "note": "a 9-patient phase 1 dose-limiting-toxicity study; \"No signal of efficacy\" speaks of the drug, not this trial",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT02544269",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   },
+   "note": "an 8-person pilot comparing plexus block with spinal anaesthesia; the claim names the wrong treatments",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT00911027",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "yes"
+   },
+   "note": "the count falls on the comparator, systematic biopsy",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT03465579",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "no"
+   },
+   "note": "its reason also says outside \"evidence has already developed\"; the format reads that as unclear",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT01440192",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "not_counts": "no"
+   },
+   "note": "\"Study Terminated by Sponsor\" gives no reason; read as business it says more than the registry",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT01104298",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Trabectedin meets"
+   },
+   "note": "arm B was trabectedin plus doxorubicin against doxorubicin alone: what was tested is the addition",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT00525408",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Mycobacterium w meets"
+   },
+   "note": "arm 2 was docetaxel plus Mw against docetaxel: Mw was added to docetaxel",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT04778397",
+   "lesson": "L-ctgov-70",
+   "found_by": "blind read A-93 (6 Dec 2026)",
+   "status": "open",
+   "expect": {
+    "claim_lacks": "Magrolimab meets"
+   },
+   "note": "both arms gave azacitidine; magrolimab was added to it, against venetoclax with azacitidine or 7+3",
+   "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
   }
  ]
 }

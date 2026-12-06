@@ -2,6 +2,45 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5, later: mapper 0.13.1, after the blind read A-93 (Web, 11:46: "only 91. Fix the 79 and check")
+
+A-93 read all 175 version-2 candidates of 0.13 and 90 sampled records against their registry entries (seed 20261206).
+Its main finding stopped the issue: 0.13 turned the known-problem class `stop_may_rest_on_another_trial` (a flag to be
+read) into a rule, and of the 47 issued records it moved from `yes` to `unclear`, 14 rested on their own data (PASSPORT
+by its own acronym, ravulizumab's own IDMC, SABRE's "data collected", BIIB023, LY3541860, visilizumab), 21 named each
+other so the evidence counted nowhere (ancrod, XL999, 851B, TAK-559, plasmin), and matches ran through a background drug
+or a laboratory procedure. Nothing was issued.
+
+- **Outside evidence is what the stop's own reason names** (`stated_outside`): another or a parent study, the programme
+  or the drug's development stopped, every trial of the drug, a regulator's demand or a market withdrawal; never when it
+  names the trial's own committee, analysis, data, part, people, acronym or study code. "Terminated by the Sponsor",
+  "decided to terminate" and "voluntarily" say who, not on what. The registry's other entries are no longer read as the
+  evidence: the same-reason, same-organisation and regulator-by-drug paths are gone (A-91 and A-92 had asked for them;
+  A-93 read the entries). 312 → 3 moves to `unclear` in the run; none issued. The class keeps the stated cues and the
+  extension flag (to be read): 47 → 3 issued records. Gold: TAK-559, XL999 back to `yes`, with why.
+- **Compared with** only where one comparator arm gives it and neither the title nor the tested arm gives it with the
+  treatment (trabectedin plus doxorubicin, docetaxel + Mw, magrolimab's physician's choice). **The combination** never for
+  "cisplatin/ carboplatin" or "or".
+- **Measures**: dropouts, dose delays or reductions and withdrawals for harm are tolerability, not whether it works
+  (Nabilone, GSK2820151); blood or urine levels of the drug are drug levels (varespladib, JCAR017).
+- **A safety claim's posted result** reads "the first primary outcome about safety", not "the primary outcome the claim
+  names" (a safety claim names none). The adverse-event table is shown only where the fetch keeps it, and it does not yet
+  (0 of 12,098 entries with results): 0.13's entry and the format's table promised it; both are corrected.
+- **The quote keeps whose finding it is** ("The IDMC recommended …", "Based on data collected, …") where that costs
+  nothing more needed (the title, the measure, the phase, the one-of-N note).
+- **The whole measure first** where it fits (0.13 began at a head of 90 characters).
+- **Twins** are told apart only in the part they share, and stay so at the second level (SABRE-L's line lost its title's
+  end to an enrolment that told nothing apart; two secukinumab and two efgartigimod twins shared their line again).
+- **Gold**: 10 open items from A-93's reading of unissued drafts (a reversed blastocyst result, a 3-patient futility, a
+  phase 1's statement about the drug, an 8-person pilot, a count on the comparator, two `no` that over-read, three
+  add-on claims). Scan baseline and examples rewritten from the 0.13.1 re-map (`raised_at_0_13` gives each rise's reason).
+- My own slip, caught before any run: the re-map that measured this round crashed on a comparison of `None`, and the
+  script reading it piped the error away, so one measurement read the previous output (L-check-37).
+
+Measured on the 240 issued records: 101 have a known problem (0.12: 156); the classes that may change an answer: 3
+stated-or-extension listings, 3 efficacy counts on safety-only trials, 1 futility count on a mostly-safety trial.
+Version-2 candidates: 154 changed, 76 found by no scan, all `yes`.
+
 ## 2026-12-06, round 5: ClinicalTrials.gov mapper 0.13, every known-problem class it can fix (Web, 10:22: "finish everything")
 
 Measured on the 240 issued records re-mapped from run 47190096579's own registry entries (0.12 re-maps them exactly):

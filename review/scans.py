@@ -148,6 +148,7 @@ def scan(records, studies=None):
     """studies: {NCT: registry entry} of the whole fetch, for the scans that read the registry and the run's other trials
     (5 Dec 2026). Without them those three scans do not run, and the command line says so."""
     hits = collections.defaultdict(list)
+    ctx = None
     if studies:
         kp = KP
         ctx = kp.Ctx(studies)
@@ -211,7 +212,10 @@ def scan(records, studies=None):
                     and not m.group(1).endswith("\u2026"):
                 hits["measure_cut_silent"].append(rid)
             mt, ct = re.search(r'trial, "(.*?)"(?: \(|,)', s), re.search(r'^In the trial "(.*?)", ', c)
-            if mt and ct and not ct.group(1).startswith(mt.group(1).rstrip("\u2026")):
+            official = re.sub(r"\s+", " ", ((r["source"].get("original_labels") or {}).get("officialTitle") or "")
+                              .replace('"', "'")).strip().rstrip(" .;:,")
+            # mapper 0.13: a twin's claim names the trial by its official title (L-ctgov-61), which is not an altered title
+            if mt and ct and not ct.group(1).startswith(mt.group(1).rstrip("\u2026")) and ct.group(1) != official:
                 hits["title_altered"].append(rid)
             ma = re.search(r" added to (.+?) (?:meets|can be used|shows)", c)
             if ma and PROCEDURE.search(ma.group(1)):
@@ -281,7 +285,9 @@ def scan(records, studies=None):
                                               or mc.group(1).strip().strip('"').lower().startswith(shown[:40]))
                 if other:
                     hits["result_other_outcome"].append(rid)                # a result for another outcome (L-ctgov-65)
-            if bears and ol.get("hasResults") and "Posted result" not in posted:
+            # with the registry entries, only where it holds numbers to show (mapper 0.13: the class's own rule)
+            if bears and ol.get("hasResults") and "Posted result" not in posted and (
+                    ctx is None or r["source"]["record_id"] not in studies or KP.c_results(r, ctx)):
                 hits["results_not_shown"].append(rid)                       # L-ctgov-19
             if bears and re.search(r"\(and \d+ more interventions?\)", c):
                 hits["treatments_hidden"].append(rid)                       # L-ctgov-20
