@@ -128,21 +128,27 @@ check has caught may ship again.
   passed it as it is now, no scan in `review/scans.py` finds it and no open gold item names it. Every scan was added after a
   confirmed finding, so every scan blocks by default, including any added later; one stops blocking only when
   `review/issue-allow.json` lists it as a known limit with who agreed, when and why (Web, 3 Dec: none). Every record it clears is
-  also read blind by a separate agent before it is issued. Run 47190096579: 752 passes, 240 issuable, all read blind and `ok`.
+  also read blind by a separate agent before it is issued. Run 47190096579: 752 passes; 322 cleared every scan and open
+  finding; all 322 read blind, 10 not `ok`, and the scans written from that reading took out 72 more: 240 issued (the record
+  store's `ledger/runs.json`, `selection`).
 - **Issuing** (`review/issue.py`, Day 8): the only step that gives a permanent ID. It checks every condition again, takes
   the next running number from the record store's ledger (1 and 2 stay reserved for the format's examples) and writes the
-  issued record and its ledger line to `webspider999/deepfind-records`. First issue: 240 records, `DF000000000389` to
-  `DF000000024251`.
+  issued record and its ledger line to `webspider999/deepfind-records`. Since 5 Dec it runs every scan (with the registry
+  entries) and the open gold items again itself, and writes the run's figures to the store's `ledger/runs.json` from the
+  run's own files. First issue: 240 records, `DF000000000389` to `DF000000024251`.
+- **Every run** runs every scan against the last accepted run's counts (`review/scan-baseline-*.json`) and, for
+  ClinicalTrials.gov, `review/gold_scans.py`: every open gold item's class scan still finds its record, and every scan still
+  finds the records of the accepted run it found (`review/scan-examples.json`).
 
 ## Tests
 
 ```
-pip install -r requirements.txt pytest
-git clone https://github.com/webspider999/negative-result-record   # the validator
+pip install -r requirements.txt pytest==9.2.0
+git clone https://github.com/webspider999/negative-result-record   # the validator (CI checks out v0.1.1, 67abc39)
 pytest -q
 ```
 
-436 tests, at least one per logged fix (323 for ClinicalTrials.gov, 68 for FORRT, 13 for the Null Registry, 32 for the gate, first IDs and issuing), and a gold set (`review/gold-ctgov.json`, 96 items, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, each saying what the record must and must not say and who found it. 71 are fixed and every change must keep them right; 25 are open findings, reported on every run until the commit that fixes them marks them fixed. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
+468 tests, at least one per logged fix (323 for ClinicalTrials.gov, 68 for FORRT, 13 for the Null Registry, 64 for the gate, the scans, first IDs and issuing), and a gold set (`review/gold-ctgov.json`, 103 items, 28 of them open findings, gated by `review/gold.py`): real trials whose right reading is known, one or more per lesson, each saying what the record must and must not say and who found it. 71 are fixed and every change must keep them right; 25 are open findings, reported on every run until the commit that fixes them marks them fixed. Tests for the stop-reason rules quote real registry stop-reason texts from the full run (NCT numbers in comments), because the rules were set against them. The test trials around them are made-up test data shaped like ClinicalTrials.gov records, not real trials. The FORRT tests start from one real FReD row, and one row shaped like FLoRA's, and change one field at a time. The Null Registry tests sign their own records with a fresh key, shaped like the registry's, and change one field at a time.
 
 ## Licence
 

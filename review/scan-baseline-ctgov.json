@@ -43,7 +43,8 @@
   "measure_cut_unmarked": 314,
   "harm_measure_met": 34,
   "operation_in_safety": 26,
-  "combination_split": 152
+  "combination_split": 152,
+  "measure_one_of_several": 287
  },
  "about": "Scan counts of the last accepted run (ClinicalTrials.gov mapper 0.12, run 47190096579, with its registry entries). Every run's gate fails if any scan counts more than this: a rise is a new instance of a found class. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it."
 }

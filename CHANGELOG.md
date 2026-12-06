@@ -2,6 +2,26 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-05, night: the sixth blind read's pipeline items
+
+The sixth blind read (A-90) of the fix round found that a scan weakened to miss some records passed the baseline (which
+fails only on rises), that a gold item's class scan could be switched to another scan that also found its record, and that
+issued records two scans find were listed under no known-problem class.
+
+- `review/scan-examples.json`: for every scan, records of the accepted run it found (and every open gold item's record
+  under each scan it names); `review/gold_scans.py` fails if a scan stops finding one the run holds, if a scan has neither
+  examples nor a reason it found none, or if an open gold item names a scan it is not an example of. Tried both ways on run
+  47190096579: as it is, it passes; with stop_on_another_trial made to skip XL999 and NCT02310763 switched to
+  groups_overlap, it fails on both. Test: `test_every_scan_keeps_finding_its_examples_and_a_class_scan_changes_only_with_them`.
+- `review/known_problems.py`: three classes (`two_treatments_read_as_one` 10, `registry_entry_named_in_the_sentence` 2,
+  `one_measure_of_several_named_alone` 26); classes with no issued record are left out; the two classes that make a
+  record's `yes` wrong say the format's answer (`answer_by_the_format`: unclear; 38 records). 154 of 240 listed.
+- Scan `measure_one_of_several` (with the registry entries): one of several primary outcomes named alone (XL999,
+  NCT00304590, "measuring Response rate" beside "Safety and tolerability"); 287 on run 47190096579, its baseline. Test:
+  `test_one_of_several_primary_outcomes_named_alone_is_found`.
+- The format checkout moved to v0.1.1 (67abc39) in all four workflows (4532fa1); README figures corrected (468 tests, 103
+  gold items, the selection as runs.json gives it).
+
 ## 2026-12-05: the lesson audit's fix round, part 1: every check runs, and the issuing step checks again
 
 The lesson audit (`claude/loop/lesson-audit.md` in the Deepfind.com project) found that 14 of 23 scans ran in no workflow,
@@ -18,7 +38,10 @@ was pinned, and the checker's brief allowed a programme's stop to count against 
 - **Every scan runs on every run**: the three run workflows run all scans and fail if any count rises above the last
   accepted run (`review/scan-baseline-ctgov.json`, `-forrt`, `-nullreg`); the ClinicalTrials.gov run gives the scans its
   registry entries. 13 record scans and 3 registry scans added (listed in `review/scans.py`); on run 47190096579 they find
-  between 5 (phase) and 5,926 (plural verb) records; none of these was issued without being listed as a known problem.
+  between 53 (a registry entry's number in the sentence) and 5,926 (a plural subject with a singular verb) records. (This
+  entry first said "between 5 (phase)" and that none of these was issued without being listed as a known problem; the
+  sixth blind read found both false: the phase scan finds 5,279, and 12 issued records two of these scans find were listed
+  under no class. Corrected the same night, below.)
 - **Three escape classes get scans** (L-ctgov-45): `harm_measure_met` (34; NCT00526890 "Grade 3-4 Esophagitis"),
   `operation_in_safety` (26; NCT01611662), `combination_split` (152, read before mapper 0.13; NCT00420355). Every open gold
   item now names its class's scan (`class_scans`), or says why none can exist (`no_class_scan`: NCT01230827); the run checks

@@ -6,6 +6,11 @@ class, and five classes had no scan at all). An item with no scan says why in `n
 
 Exits 1 if an open item names no scan and gives no reason, names a scan that does not exist, or names a scan that does not
 find its record in this run. An item whose trial is not in the run is listed, not failed. Prints IDs only.
+
+And, from review/scan-examples.json (sixth blind read, A-90: a scan weakened to miss some records passed the baseline, and
+a gold item's class scan switched to another scan that also found its record passed everything): every scan has examples
+or a reason it found none; each example the run holds is still found by its scan; and every open gold item's record is an
+example of each scan it names, so a class scan changes only with the examples.
 """
 import argparse
 import gzip
@@ -49,6 +54,29 @@ def check(items, records, hits, names):
     return problems, absent
 
 
+def check_examples(ex, names, items, by_nct, hits, ids_in_run):
+    """ex: scan-examples.json. Returns problems."""
+    problems = []
+    listed = set(ex["examples"]) | set(ex["none_in_run"])
+    for n in names:
+        if n not in listed:
+            problems.append(f"scan {n} has no examples and no reason it found none")
+    for n in listed - set(names):
+        problems.append(f"scan-examples.json names {n}, which is not a scan")
+    for n, ids in ex["examples"].items():
+        lost = [i for i in ids if i in ids_in_run and i not in hits.get(n, [])]
+        if lost:
+            problems.append(f"{n} no longer finds {', '.join(lost[:3])}")
+    for it in items:
+        if it.get("status") != "open":
+            continue
+        r = by_nct.get(it.get("nct"))
+        for n in it.get("class_scans") or []:
+            if r is not None and r["id"] not in ex["examples"].get(n, []):
+                problems.append(f"{it['nct']}: names {n} as its class's scan, and is not one of its examples")
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("records")
@@ -61,6 +89,8 @@ def main():
     hits = scans.scan(recs, scans.load_studies(a.studies))
     items = json.load(open(a.gold))["items"]
     problems, absent = check(items, by_nct, hits, set(scans.NAMES))
+    ex = json.load(open(os.path.join(HERE, "scan-examples.json")))
+    problems += check_examples(ex, scans.NAMES, items, by_nct, hits, {r["id"] for r in recs})
     opened = [it for it in items if it.get("status") == "open"]
     noscan = [it["nct"] for it in opened if not it.get("class_scans") and it.get("no_class_scan")]
     print(f"{len(opened)} open gold items: {len(opened) - len(problems) - len(absent) - len(noscan)} found by their own "

@@ -23,10 +23,12 @@ ELL = "…"
 CLASSES = collections.OrderedDict()
 
 
-def cls(key, lesson, kind, says):
-    """kind: "exact" (a check that cannot be wrong about what it finds) or "flagged" (read before version 2)."""
+def cls(key, lesson, kind, says, answer=None):
+    """kind: "exact" (a check that cannot be wrong about what it finds) or "flagged" (read before version 2). answer: what
+    the format's own rule gives for `counts_against_claim` where the class says the record's "yes" is wrong (sixth blind
+    read, A-90: a reader of one record could not learn that the store itself calls its answer wrong)."""
     def deco(f):
-        CLASSES[key] = dict(check=f, lesson=lesson, kind=kind, says=says)
+        CLASSES[key] = dict(check=f, lesson=lesson, kind=kind, says=says, answer=answer)
         return f
     return deco
 
@@ -103,7 +105,7 @@ OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)
 @cls("stop_may_rest_on_another_trial", "L-ctgov-62", "flagged",
      "Counts against its claim on a stop that may rest on another trial of the same drug or the programme's decision "
      "(the same stop reason on other trials of that drug, or a stop naming the programme). The format says evidence "
-     "from outside a trial never counts against its claim, so such a record should be unclear.")
+     "from outside a trial never counts against its claim, so such a record should be unclear.", answer="unclear")
 def c_programme(r, ctx):
     if r["counts_against_claim"] != "yes":
         return False
@@ -117,7 +119,7 @@ def c_programme(r, ctx):
 
 @cls("efficacy_claim_on_a_safety_only_trial", "L-ctgov-63", "exact",
      "Counts an efficacy stop against a trial whose primary outcomes measure only safety or drug levels, so the trial "
-     "itself could not show whether the drug works; the record should be unclear.")
+     "itself could not show whether the drug works; the record should be unclear.", answer="unclear")
 def c_safety_only(r, ctx):
     return r["counts_against_claim"] == "yes" and bool(
         re.search(r"primary outcomes measure only (?:safety|drug levels|safety and drug levels)", r["claim"]))
@@ -294,6 +296,33 @@ def c_combination(r, ctx):
     return bool(TOGETHER.search(text))
 
 
+@cls("two_treatments_read_as_one", "L-ctgov-61", "exact",
+     "The claim joins two treatments with a singular verb (\"X and Y meets\"), so it can read as one combined treatment "
+     "or as each on its own; the registry's arms say which was given.")
+def c_plural(r, ctx):
+    c = r["claim"]
+    fs = c.split(" meets this")[0].split('", ', 1)[-1]
+    return " meets this trial" in c and bool(re.search(r" and |, ", fs.split(" added to ")[0]
+                                                       .replace("(each in arms of its own)", "")))
+
+
+@cls("registry_entry_named_in_the_sentence", "L-ctgov-61", "exact",
+     "The first line ends with the registry entry's number in brackets, \"(registry entry NCT...)\", which belongs in "
+     "the source field, not in the sentence.")
+def c_entry_tail(r, ctx):
+    return "(registry entry NCT" in r["summary"]
+
+
+@cls("one_measure_of_several_named_alone", "L-ctgov-64", "exact",
+     "The first line names one of the trial's several primary outcomes as what it measured, without saying there are "
+     "others; for a safety claim the outcome left out may be the safety one (the registry lists them all).")
+def c_one_of_several(r, ctx):
+    m = measure(r)
+    s = ctx.studies.get(r["source"]["record_id"]) or {}
+    po = s.get("protocolSection", {}).get("outcomesModule", {}).get("primaryOutcomes", [])
+    return bool(m) and len(po) > 1 and not m.startswith(("only", "mainly")) and "more primary outcome" not in r["summary"]
+
+
 NAMED = {  # findings read by a person or a blind read that no scan above covers, with where they were found
     "stop_of_one_cohort_read_as_the_trial": ("L-ctgov-44", ["DF000000010477"],
                                             "Its stop covered one cohort or part of the trial, and the record reads it as the "
@@ -330,16 +359,22 @@ def main():
     out = collections.OrderedDict()
     for key, c in CLASSES.items():
         ids = [r["id"] for r in issued if c["check"](r, ctx)]
+        if not ids:                                    # a class with no issued record says nothing here (A-90)
+            continue
         out[key] = {"lesson": c["lesson"], "found_by": "scan, exact" if c["kind"] == "exact" else "scan, to be read",
                     "says": c["says"], "ids": ids}
+        if c.get("answer"):
+            out[key]["answer_by_the_format"] = c["answer"]
     for key, (lesson, ids, says) in NAMED.items():
         out[key] = {"lesson": lesson, "found_by": "read by a person or a blind read", "says": says, "ids": ids}
     allids = sorted({i for v in out.values() for i in v["ids"]})
     doc = {
-        "about": "Issued DeepFind records with a known problem, by class. Each class names the lesson it comes from (in "
-                 "DeepFind's lesson banks), how it was found and what a reader may get wrong. Every listed record gets "
-                 "version 2 once serving earlier versions is built; until then read a listed record with its problem in "
-                 "mind. A record not listed has no known problem, which is not proof it has none.",
+        "about": "Issued DeepFind records with a known problem, by class: what a reader may get wrong (says), how it was "
+                 "found, and, where the class makes the record's answer wrong, the answer the format's own rule gives "
+                 "(answer_by_the_format). lesson is an ID in DeepFind's internal lesson banks; says is complete without "
+                 "it. Every listed record gets version 2 once serving earlier versions is built; until then read a listed "
+                 "record with its problem in mind. A record not listed has no known problem, which is not proof it has "
+                 "none.",
         "made_by": "deepfind-pipeline review/known_problems.py",
         "records_with_a_known_problem": len(allids),
         "issued": len(issued),

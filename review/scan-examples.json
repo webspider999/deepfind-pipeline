@@ -1,0 +1,211 @@
+{
+ "about": "For every scan, records of the accepted run it found, which it must still find on every run that holds them (review/gold_scans.py; sixth blind read, A-90: a scan weakened so that it missed some records passed the baseline, which fails only on rises). An open gold item's record is among the examples of each scan it names as its class's, so changing a gold item's class scan means changing this file too. Scans that found nothing in the run are listed with the reason; their unit tests hold them.",
+ "run": "47190096579",
+ "examples": {
+  "open_bracket": [
+   "DF900311052378"
+  ],
+  "measure_missing": [
+   "DF900000446544",
+   "DF900000485926",
+   "DF900000581277"
+  ],
+  "reason_cut_early": [
+   "DF900020393139",
+   "DF900020606345",
+   "DF900024016283"
+  ],
+  "result_cut": [
+   "DF900093905559",
+   "DF900103291570",
+   "DF900121624182"
+  ],
+  "measure_cut_silent": [
+   "DF900002914612",
+   "DF900007300855",
+   "DF900007680416",
+   "DF900012028926",
+   "DF900090054950"
+  ],
+  "title_altered": [
+   "DF900015693683",
+   "DF900030088580",
+   "DF900044235157"
+  ],
+  "procedure_as_base": [
+   "DF900003208425",
+   "DF900044961881",
+   "DF900054832795",
+   "DF900251091149"
+  ],
+  "reason_dangling": [
+   "DF900000493589",
+   "DF900000647819",
+   "DF900001419648",
+   "DF900090539853",
+   "DF900099188761",
+   "DF900103291570"
+  ],
+  "no_condition": [
+   "DF900000034003",
+   "DF900000115192",
+   "DF900000165147",
+   "DF900141618113",
+   "DF900160187308",
+   "DF900295258644"
+  ],
+  "groups_hidden": [
+   "DF900000604654",
+   "DF900011936679",
+   "DF900012710157",
+   "DF900164024919"
+  ],
+  "groups_overlap": [
+   "DF900000628904",
+   "DF900011731233",
+   "DF900014381952"
+  ],
+  "reason_cut_front": [
+   "DF900000504744",
+   "DF900008011962",
+   "DF900045385674",
+   "DF900303013115"
+  ],
+  "no_treatment": [
+   "DF900000030511",
+   "DF900000030996",
+   "DF900000188039",
+   "DF900008221288",
+   "DF900010279143",
+   "DF900089009775"
+  ],
+  "harm_unread": [
+   "DF900031601780",
+   "DF900054311420",
+   "DF900054975773",
+   "DF900055049881"
+  ],
+  "quote_cut": [
+   "DF900000504744",
+   "DF900005271518",
+   "DF900005920254"
+  ],
+  "quote_not_verbatim": [
+   "DF900016601021",
+   "DF900026189859",
+   "DF900031601780"
+  ],
+  "sentence_dropped": [
+   "DF900008668458",
+   "DF900016922188",
+   "DF900024512826"
+  ],
+  "qualifier_dropped": [
+   "DF900005920254",
+   "DF900007300855",
+   "DF900008011962"
+  ],
+  "measure_cut": [
+   "DF900008914159",
+   "DF900008980410",
+   "DF900011115089",
+   "DF900093002004"
+  ],
+  "title_cut": [
+   "DF900016056366",
+   "DF900025158943",
+   "DF900026308102"
+  ],
+  "efficacy_on_safety_only": [
+   "DF900009053257",
+   "DF900025158943",
+   "DF900035452389",
+   "DF900056201659",
+   "DF900338726769"
+  ],
+  "result_other_outcome": [
+   "DF900014216858",
+   "DF900026295104",
+   "DF900032336264",
+   "DF900131953906"
+  ],
+  "results_not_shown": [
+   "DF900010472852",
+   "DF900012491713",
+   "DF900016056366"
+  ],
+  "treatments_hidden": [
+   "DF900000504744",
+   "DF900000584187",
+   "DF900000611347"
+  ],
+  "phase_missing": [
+   "DF900000170385",
+   "DF900000266415",
+   "DF900000276115"
+  ],
+  "plural_meets": [
+   "DF900000170385",
+   "DF900000188039",
+   "DF900000273593"
+  ],
+  "entry_tail": [
+   "DF900011788463",
+   "DF900021079511",
+   "DF900021221228"
+  ],
+  "stop_on_another_trial": [
+   "DF900007218987",
+   "DF900013140449",
+   "DF900013200298",
+   "DF900027731674",
+   "DF900076268437",
+   "DF900076295791"
+  ],
+  "head_to_head": [
+   "DF900002914612",
+   "DF900008777680",
+   "DF900009002526",
+   "DF900056201659"
+  ],
+  "measure_cut_unmarked": [
+   "DF900002914612",
+   "DF900007300855",
+   "DF900007680416"
+  ],
+  "harm_measure_met": [
+   "DF900013139188",
+   "DF900013140449",
+   "DF900020004460",
+   "DF900052689095",
+   "DF900231076363"
+  ],
+  "operation_in_safety": [
+   "DF900012491713",
+   "DF900029719398",
+   "DF900035269059",
+   "DF900161166232"
+  ],
+  "combination_split": [
+   "DF900015951024",
+   "DF900042035585",
+   "DF900043707380"
+  ],
+  "measure_one_of_several": [
+   "DF900007663538",
+   "DF900007680416",
+   "DF900008011962"
+  ]
+ },
+ "none_in_run": {
+  "shared_sentence": "found nothing in run 47190096579; held by its tests",
+  "double_stop": "found nothing in run 47190096579; held by its tests",
+  "part_tag": "found nothing in run 47190096579; held by its tests",
+  "cut_headline": "found nothing in run 47190096579; held by its tests",
+  "backticks": "found nothing in run 47190096579; held by its tests",
+  "internal_words": "found nothing in run 47190096579; held by its tests",
+  "trailing_tag": "found nothing in run 47190096579; held by its tests",
+  "numbers_as_words": "found nothing in run 47190096579; held by its tests",
+  "false_tail": "found nothing in run 47190096579; held by its tests"
+ }
+}

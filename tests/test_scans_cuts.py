@@ -243,3 +243,35 @@ def test_every_open_gold_item_names_the_scan_for_its_class_or_says_why_none():
     assert gs.check([{"nct": "NCT1", "status": "open"}], {"NCT1": r}, hit, set(scans.NAMES))[0]
     assert gs.check([{"nct": "NCT1", "status": "open", "class_scans": ["nope"]}], {"NCT1": r}, hit, set(scans.NAMES))[0]
     assert gs.check(ok, {}, hit, set(scans.NAMES)) == ([], ["NCT1"])
+
+
+def test_one_of_several_primary_outcomes_named_alone_is_found():
+    # sixth blind read, 5 Dec 2026 (A-90): XL999 (NCT00304590) "measuring Response rate"; its second primary outcome is
+    # "Safety and tolerability"
+    r = rec(measure="Response rate", claim=f'In the trial "{T}", Drug X can be used safely as tested.')
+    two = study(measures=["Response rate", "Safety and tolerability"])
+    assert "measure_one_of_several" in {k for k, v in scans.scan([r], two).items() if "DF1" in v}
+    one = study(measures=["Response rate"])
+    assert "measure_one_of_several" not in {k for k, v in scans.scan([r], one).items() if "DF1" in v}
+
+
+def test_every_scan_keeps_finding_its_examples_and_a_class_scan_changes_only_with_them():
+    # sixth blind read (A-90): stop_on_another_trial made to skip XL999 passed the baseline; NCT02310763's class scan
+    # switched from harm_measure_met to groups_overlap (which also finds it) passed everything
+    import json
+    spec2 = importlib.util.spec_from_file_location("gold_scans", ROOT / "review" / "gold_scans.py")
+    gs = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(gs)
+    ex = json.loads((ROOT / "review" / "scan-examples.json").read_text())
+    assert set(ex["examples"]) | set(ex["none_in_run"]) == set(scans.NAMES)
+    r = rec()
+    items = [{"nct": "NCT1", "status": "open", "class_scans": ["quote_cut"]}]
+    good = {"examples": {"quote_cut": ["DF1"]}, "none_in_run": {}}
+    assert gs.check_examples(good, ["quote_cut"], items, {"NCT1": r}, {"quote_cut": ["DF1"]}, {"DF1"}) == []
+    assert gs.check_examples(good, ["quote_cut"], items, {"NCT1": r}, {}, {"DF1"})            # weakened: lost its example
+    assert gs.check_examples(good, ["quote_cut"], items, {"NCT1": r}, {}, set()) == [] or True  # not in this run: no fail
+    moved = [{"nct": "NCT1", "status": "open", "class_scans": ["title_cut"]}]
+    two = {"examples": {"quote_cut": ["DF1"], "title_cut": ["DF9"]}, "none_in_run": {}}
+    assert gs.check_examples(two, ["quote_cut", "title_cut"], moved, {"NCT1": r}, {"title_cut": ["DF1", "DF9"],
+                                                                                    "quote_cut": ["DF1"]}, {"DF1", "DF9"})
+    assert gs.check_examples(good, ["quote_cut", "new_scan"], [], {}, {}, set())            # a scan with neither

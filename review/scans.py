@@ -69,6 +69,8 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   From the fix round the same day, the escape classes of L-ctgov-45 that had no scan of their own:
   harm_measure_met   a treatment said to "meet" a harm or safety measure ("Grade 3-4 Esophagitis", NCT00526890)
   operation_in_safety  an operation or radiation named among the treatments in a safety claim (NCT01611662)
+  measure_one_of_several  (with --studies) one of several primary outcomes named as what the trial measured, unmarked
+                     (sixth blind read: XL999 "measuring Response rate" beside "Safety and tolerability", NCT00304590)
 
   Every scan blocks first IDs: review/issuable.py and review/issue.py run them all again, with the registry entries, and
   refuse any draft a scan finds unless review/issue-allow.json records Web's agreement that the scan is a known limit.
@@ -160,6 +162,8 @@ def scan(records, studies=None):
                 hits["measure_cut_unmarked"].append(r["id"])       # "Determine the efficacy of SU011248 alone" (L-ctgov-46)
             if kp.c_combination(r, ctx):
                 hits["combination_split"].append(r["id"])          # lopinavir/ritonavir with atazanavir (NCT00420355)
+            if r.get("counts_against_claim") in ("yes", "unclear") and kp.c_one_of_several(r, ctx):
+                hits["measure_one_of_several"].append(r["id"])     # XL999 "measuring Response rate" (A-90, NCT00304590)
 
     sums = collections.Counter(r["summary"] for r in records)
     for r in records:
@@ -314,8 +318,10 @@ NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_head
          "efficacy_on_safety_only", "result_other_outcome", "results_not_shown", "treatments_hidden", "phase_missing",
          "plural_meets", "entry_tail", "stop_on_another_trial", "head_to_head", "measure_cut_unmarked",
          # the same day's fix round: the escape classes of L-ctgov-45 with no scan of their own
-         "harm_measure_met", "operation_in_safety", "combination_split")
-STUDY_SCANS = ("stop_on_another_trial", "head_to_head", "measure_cut_unmarked", "combination_split")
+         "harm_measure_met", "operation_in_safety", "combination_split",
+         # the sixth blind read (A-90): one of several primary outcomes named alone
+         "measure_one_of_several")
+STUDY_SCANS = ("stop_on_another_trial", "head_to_head", "measure_cut_unmarked", "combination_split", "measure_one_of_several")
 
 
 def load_studies(path):
