@@ -64,3 +64,18 @@ def test_a_rerun_of_an_unchanged_record_is_not_checked_again(tmp_path):
     p2.write_text(json.dumps([{"record": rec2, "source": {"s": 1}}]))
     assert "0 of 1" in run("select", "--packets", str(p2), "--out-prefix", str(tmp_path / "todo_"), *common)
 
+
+
+def test_the_brief_in_use_has_a_version_the_gate_reads(tmp_path):
+    # L-check-39 (6 Dec 2026): review/checker-brief.md is "(v5.1)" since f195d0d and brief_version refused it; nothing
+    # ran the gate on the real brief
+    import importlib.util
+    import os
+    here = os.path.join(os.path.dirname(__file__), "..", "review")
+    spec = importlib.util.spec_from_file_location("gate", str(GATE))
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    assert gate.brief_version(os.path.join(here, "checker-brief.md")).startswith("v5.")
+    b = tmp_path / "b.md"
+    b.write_text("# Reader audit: procedure (v6)\n")
+    assert gate.brief_version(str(b)) == "v6"

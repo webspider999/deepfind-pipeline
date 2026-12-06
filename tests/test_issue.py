@@ -2,11 +2,15 @@
 worked example, with made-up registry numbers; the reserved numbers are the format's two examples."""
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from ctgov.nrr_import import nrr
+
+# the brief issue.py reads by default: the one the checker uses (L-check-39)
+BRIEF = "v" + re.search(r"\(v([\d.]+)\)", open(__import__("os").path.join(__import__("os").path.dirname(__file__), "..", "review", "checker-brief.md")).readline()).group(1)
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = Path(nrr.__file__).resolve().parent
@@ -114,7 +118,7 @@ def test_main_runs_the_scans_with_the_registry_entries_and_refuses_a_draft_a_sca
     (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
     (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
     (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
-                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+                                                     "model": "claude-opus-5-5", "brief": BRIEF, "verdict": "ok"}) + "\n")
     (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
     (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
     cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
@@ -136,7 +140,7 @@ def test_main_writes_sharded_files_and_the_ledger_and_never_writes_an_id_twice(t
     (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
     (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
     (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
-                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+                                                     "model": "claude-opus-5-5", "brief": BRIEF, "verdict": "ok"}) + "\n")
     (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
     cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
            "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
@@ -168,7 +172,7 @@ def test_figures_for_a_run_that_differ_from_its_files_are_refused_before_anythin
     (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
     (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
     (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
-                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+                                                     "model": "claude-opus-5-5", "brief": BRIEF, "verdict": "ok"}) + "\n")
     (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
     (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
     p = subprocess.run([sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store",
@@ -199,7 +203,7 @@ def test_a_correction_issues_the_next_version_keeps_the_first_and_says_what_chan
     (tmp_path / "recs.jsonl").write_text(json.dumps(v2) + "\n")
     (tmp_path / "iss.json").write_text(json.dumps({"issuable": [v2["id"]]}))
     (tmp_path / "gate.jsonl").write_text(json.dumps({"id": v2["id"], "content_hash": gate.reading_hash(v2),
-                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+                                                     "model": "claude-opus-5-5", "brief": BRIEF, "verdict": "ok"}) + "\n")
     (tmp_path / "reads.json").write_text(json.dumps({v2["id"]: {"verdict": "ok", "agent": "A-93"}}))
     (tmp_path / "why.json").write_text(json.dumps({r1["id"]: "its first line named no phase (test)"}))
     (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")

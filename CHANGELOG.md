@@ -2,6 +2,14 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5: the gate reads its brief's point version (L-check-39)
+
+- **Found:** `review/gate.py` refused `review/checker-brief.md`, titled "(v5.1)" since f195d0d: `brief_version` read
+  whole numbers only. No gate had run since, so nothing saw it; `review/issue.py` still defaulted to "v5".
+- **Change:** a point version is read ("v5.1"); `issue.py` takes the brief's version from `checker-brief.md` unless told.
+- **Tests:** `test_the_brief_in_use_has_a_version_the_gate_reads`; the issue tests write their gate ledgers with the brief
+  in use.
+
 ## 2026-12-06, round 5, the run's gate: scans compared over the baseline's own trials (L-check-38)
 
 - **Found:** run 47679219428 (mapper 0.13.1, commit 78912ec, the code of the accepted re-map) failed its gate on rises of 1

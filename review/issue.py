@@ -230,7 +230,7 @@ def main():
     ap.add_argument("--issuable", required=True)
     ap.add_argument("--gate-ledger", required=True)
     ap.add_argument("--model", default="claude-opus-5-5")
-    ap.add_argument("--brief", default="v5")
+    ap.add_argument("--brief", help="the gate brief's version (default: review/checker-brief.md's own, so they never differ)")
     ap.add_argument("--reads", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--checks-commit", required=True)
@@ -241,6 +241,8 @@ def main():
     ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if not a.brief:
+        a.brief = load_module("gate", os.path.join(HERE, "gate.py")).brief_version(os.path.join(HERE, "checker-brief.md"))
     failed = gate_failed(a.records)
     if failed:
         sys.exit("refused: the run's own gate failed (" + ", ".join(failed) + "); no record of that run may be issued")
