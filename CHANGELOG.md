@@ -2,6 +2,13 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-05, late night: format v0.1.2
+
+- The format checkout moved to v0.1.2 (9baa6de) in all four workflows that check records with it. 0.1.2 changed no field:
+  `id-check` reads one pasted ID as DeepFind's lookup does (quotes, brackets, punctuation after it, fullwidth or
+  other-script digits, invisible characters), found by the sixth blind read. The pipeline does not call `id-check`, so no
+  run output changes.
+
 ## 2026-12-05, night: the sixth blind read's pipeline items
 
 The sixth blind read (A-90) of the fix round found that a scan weakened to miss some records passed the baseline (which
