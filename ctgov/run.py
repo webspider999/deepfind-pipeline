@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from .mapper import HOLD, MAPPER, map_study
+from .outside import Outside
 from .nrr_import import nrr
 
 
@@ -66,16 +67,32 @@ def main(argv=None) -> int:
         else:
             skipped.append(row)
 
-    # Two records must never share a sentence: a reader, or a model, could not tell them apart. Trials whose sentence
-    # is another trial's carry their registry number in it (mapper 0.5).
-    same = collections.Counter(r["summary"] for r in records)
     by_nct = {s["protocolSection"]["identificationModule"]["nctId"]: s for s in studies}
+    # Mapper 0.13 (round 5; format 0.1.3): a stop counting against its claim is read across the registry's other entries
+    # (ctgov/outside.py); where they show it may rest on evidence from outside the trial, the trial is mapped again so.
+    outside, ev_by_nct = Outside(by_nct), {}
     for i, r in enumerate(records):
-        if same[r["summary"]] > 1:
+        ev = outside.evidence(r)
+        if ev:
+            ev_by_nct[r["source"]["record_id"]] = ev
             nct = r["source"]["record_id"]
-            rec, _ = map_study(by_nct[nct], labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
-                               scores=(label_rows.get(nct) or {}).get("scores"), name_entry=True)
-            records[i] = rec
+            rec, why2 = map_study(by_nct[nct], labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
+                                  scores=(label_rows.get(nct) or {}).get("scores"), outside_evidence=ev)
+            records[i] = rec if rec else r
+            if not rec:
+                print(f"{nct}: read as resting on outside evidence, then {why2}; kept as first mapped")
+    # Two records must never share a sentence or a claim: a reader, or a model, could not tell them apart (mapper 0.5;
+    # mapper 0.13: claims too). Twins are told apart first by the enrolment and the official title, and only where those
+    # are the same too by the registry number (name_entry="number").
+    for level in (True, "number"):
+        same = collections.Counter(r["summary"] for r in records) + collections.Counter(r["claim"] for r in records)
+        for i, r in enumerate(records):
+            if same[r["summary"]] > 1 or same[r["claim"]] > 1:
+                nct = r["source"]["record_id"]
+                rec, _ = map_study(by_nct[nct], labels.get(nct), labelled_by=labelled_by, retrieved=retrieved, added=added,
+                                   scores=(label_rows.get(nct) or {}).get("scores"), name_entry=level,
+                                   outside_evidence=ev_by_nct.get(nct))
+                records[i] = rec or r
 
     out = Path(a.out)
     (out / "sample").mkdir(parents=True, exist_ok=True)

@@ -49,15 +49,36 @@ def main():
         rec, why = mapper.map_study(st, lab["labels"], labelled_by=by, retrieved=a.date, added=a.date,
                                     scores=lab.get("scores"))
         out[nct] = [rec, str(why) if why else None]
+    # as the run does (ctgov/run.py, mapper 0.13): a stop counting against its claim read across the other entries
+    ev_by_nct = {}
+    if hasattr(mapper, "OUTSIDE_ACROSS_READ"):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        from ctgov.outside import Outside
+        outside = Outside(studies)
+        for nct, (rec, _) in list(out.items()):
+            ev = outside.evidence(rec) if rec else None
+            if ev:
+                ev_by_nct[nct] = ev
+                lab = labels[nct]
+                r2, w2 = mapper.map_study(studies[nct], lab["labels"], labelled_by=by, retrieved=a.date, added=a.date,
+                                          scores=lab.get("scores"), outside_evidence=ev)
+                if r2:
+                    out[nct] = [r2, None]
     # as the run does (ctgov/run.py, mapper 0.5): a trial whose sentence is another's names its registry number. The run sees
     # every trial, the re-map only the fetched ones, so a twin outside the fetched set shows as a difference in the run diff.
     import collections
-    same = collections.Counter(r["summary"] for r, _ in out.values() if r)
-    for nct, (rec, _) in out.items():
-        if rec and same[rec["summary"]] > 1:
-            lab = labels[nct]
-            out[nct] = [mapper.map_study(studies[nct], lab["labels"], labelled_by=by, retrieved=a.date,
-                                         added=a.date, scores=lab.get("scores"), name_entry=True)[0], None]
+    levels = (True, "number") if hasattr(mapper, "_compared_with") else (True,)    # mapper 0.13: claims too, two levels
+    for level in levels:
+        same = collections.Counter(r["summary"] for r, _ in out.values() if r)
+        if len(levels) > 1:
+            same += collections.Counter(r["claim"] for r, _ in out.values() if r)
+        for nct, (rec, _) in out.items():
+            if rec and (same[rec["summary"]] > 1 or (len(levels) > 1 and same[rec["claim"]] > 1)):
+                lab = labels[nct]
+                out[nct] = [mapper.map_study(studies[nct], lab["labels"], labelled_by=by, retrieved=a.date,
+                                             added=a.date, scores=lab.get("scores"), name_entry=level,
+                                             **({"outside_evidence": ev_by_nct.get(nct)} if ev_by_nct.get(nct) else {}))[0] or rec,
+                            None]
     json.dump(out, open(a.out, "w"))
     print(mapper.MAPPER, len(out), "trials re-mapped")
 

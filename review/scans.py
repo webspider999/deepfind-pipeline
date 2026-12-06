@@ -287,9 +287,8 @@ def scan(records, studies=None):
                 hits["treatments_hidden"].append(rid)                       # L-ctgov-20
             if s.startswith(("A trial", "A withdrawn trial")) and [p for p in ol.get("phases") or [] if p != "NA"]:
                 hits["phase_missing"].append(rid)                           # L-ctgov-61
-            fs = front(c).split('", ', 1)[-1]
-            if " meets this trial" in c and re.search(r" and |, ", fs.split(" added to ")[0].replace("(each in arms of its own)", "")):
-                hits["plural_meets"].append(rid)                            # "X and Y meets" (L-ctgov-61)
+            if KP.c_plural(r, None):
+                hits["plural_meets"].append(rid)                            # "X and Y meets" (L-ctgov-61; mapper 0.13 rule)
             if "(registry entry NCT" in s:
                 hits["entry_tail"].append(rid)                              # one tail for every record (L-ctgov-61)
             # three classes of the gate's escapes (L-ctgov-45) that had no scan of their own (fix round, 5 Dec 2026)
@@ -297,7 +296,8 @@ def scan(records, studies=None):
                 hits["harm_measure_met"].append(rid)                        # "Grade 3-4 Esophagitis" (NCT00526890)
             if KP.c_operation(r, None):
                 hits["operation_in_safety"].append(rid)                     # "... and surgery can be used safely" (NCT01611662)
-        if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s) or re.search(r"…\)\s*\(", s):
+        s_ = re.sub(r"… \(one of \d+ primary outcomes\)", "…", s)         # mapper 0.13's note after a cut measure
+        if re.search(r"[A-Za-z]…\)?\s*(\(|:)", s_) or re.search(r"…\)\s*\(", s_):
             hits["cut_headline"].append(rid)
         if "`" in s or "`" in c:
             hits["backticks"].append(rid)

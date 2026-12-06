@@ -1,6 +1,6 @@
 {
  "about": "For every scan, records of the accepted run it found, which it must still find on every run that holds them (review/gold_scans.py; sixth blind read, A-90: a scan weakened so that it missed some records passed the baseline, which fails only on rises). An open gold item's record is among the examples of each scan it names as its class's, so changing a gold item's class scan means changing this file too. Scans that found nothing in the run are listed with the reason; their unit tests hold them.",
- "run": "47190096579",
+ "run": "the mapper 0.13 re-map of run 47190096579",
  "examples": {
   "open_bracket": [
    "DF900311052378"
@@ -21,16 +21,14 @@
    "DF900121624182"
   ],
   "measure_cut_silent": [
-   "DF900002914612",
-   "DF900007300855",
-   "DF900007680416",
-   "DF900012028926",
-   "DF900090054950"
+   "DF900031601780",
+   "DF900066727711",
+   "DF900229002891"
   ],
   "title_altered": [
-   "DF900015693683",
-   "DF900030088580",
-   "DF900044235157"
+   "DF900000349447",
+   "DF900000349544",
+   "DF900011788463"
   ],
   "procedure_as_base": [
    "DF900003208425",
@@ -39,12 +37,9 @@
    "DF900251091149"
   ],
   "reason_dangling": [
-   "DF900000493589",
-   "DF900000647819",
-   "DF900001419648",
    "DF900090539853",
-   "DF900099188761",
-   "DF900103291570"
+   "DF900103291570",
+   "DF900007880624"
   ],
   "no_condition": [
    "DF900000034003",
@@ -55,10 +50,9 @@
    "DF900295258644"
   ],
   "groups_hidden": [
-   "DF900000604654",
-   "DF900011936679",
-   "DF900012710157",
-   "DF900164024919"
+   "DF900031038889",
+   "DF900031076525",
+   "DF900031124637"
   ],
   "groups_overlap": [
    "DF900000628904",
@@ -68,8 +62,7 @@
   "reason_cut_front": [
    "DF900000504744",
    "DF900008011962",
-   "DF900045385674",
-   "DF900303013115"
+   "DF900045385674"
   ],
   "no_treatment": [
    "DF900000030511",
@@ -80,20 +73,15 @@
    "DF900089009775"
   ],
   "harm_unread": [
-   "DF900031601780",
    "DF900054311420",
-   "DF900054975773",
-   "DF900055049881"
+   "DF900055049881",
+   "DF900077948089"
   ],
   "quote_cut": [
    "DF900000504744",
    "DF900005271518",
-   "DF900005920254"
-  ],
-  "quote_not_verbatim": [
-   "DF900016601021",
-   "DF900026189859",
-   "DF900031601780"
+   "DF900005920254",
+   "DF900303013115"
   ],
   "sentence_dropped": [
    "DF900008668458",
@@ -102,14 +90,15 @@
   ],
   "qualifier_dropped": [
    "DF900005920254",
-   "DF900007300855",
-   "DF900008011962"
+   "DF900008011962",
+   "DF900015779431"
   ],
   "measure_cut": [
    "DF900008914159",
    "DF900008980410",
    "DF900011115089",
-   "DF900093002004"
+   "DF900093002004",
+   "DF900090054950"
   ],
   "title_cut": [
    "DF900016056366",
@@ -121,13 +110,8 @@
    "DF900025158943",
    "DF900035452389",
    "DF900056201659",
-   "DF900338726769"
-  ],
-  "result_other_outcome": [
-   "DF900014216858",
-   "DF900026295104",
-   "DF900032336264",
-   "DF900131953906"
+   "DF900338726769",
+   "DF900164024919"
   ],
   "results_not_shown": [
    "DF900010472852",
@@ -135,9 +119,8 @@
    "DF900016056366"
   ],
   "treatments_hidden": [
-   "DF900000504744",
-   "DF900000584187",
-   "DF900000611347"
+   "DF900211606232",
+   "DF900318548150"
   ],
   "phase_missing": [
    "DF900000170385",
@@ -145,46 +128,34 @@
    "DF900000276115"
   ],
   "plural_meets": [
-   "DF900000170385",
-   "DF900000188039",
-   "DF900000273593"
+   "DF900000289986",
+   "DF900000487478",
+   "DF900000493589"
   ],
   "entry_tail": [
-   "DF900011788463",
-   "DF900021079511",
-   "DF900021221228"
-  ],
-  "stop_on_another_trial": [
-   "DF900007218987",
-   "DF900013140449",
-   "DF900013200298",
-   "DF900027731674",
-   "DF900076268437",
-   "DF900076295791"
+   "DF900021221228",
+   "DF900011731233",
+   "DF900021565772"
   ],
   "head_to_head": [
-   "DF900002914612",
-   "DF900008777680",
-   "DF900009002526",
-   "DF900056201659"
+   "DF900053766765",
+   "DF900112621612",
+   "DF900119973145"
   ],
   "measure_cut_unmarked": [
-   "DF900002914612",
-   "DF900007300855",
-   "DF900007680416"
+   "DF900044742176",
+   "DF900095758065",
+   "DF900155528107"
   ],
   "harm_measure_met": [
    "DF900013139188",
-   "DF900013140449",
    "DF900020004460",
-   "DF900052689095",
-   "DF900231076363"
+   "DF900052689095"
   ],
   "operation_in_safety": [
-   "DF900012491713",
-   "DF900029719398",
-   "DF900035269059",
-   "DF900161166232"
+   "DF900140067277",
+   "DF900262652094",
+   "DF900350958469"
   ],
   "combination_split": [
    "DF900015951024",
@@ -194,18 +165,21 @@
   "measure_one_of_several": [
    "DF900007663538",
    "DF900007680416",
-   "DF900008011962"
+   "DF900009972332"
   ]
  },
  "none_in_run": {
-  "shared_sentence": "found nothing in run 47190096579; held by its tests",
-  "double_stop": "found nothing in run 47190096579; held by its tests",
-  "part_tag": "found nothing in run 47190096579; held by its tests",
-  "cut_headline": "found nothing in run 47190096579; held by its tests",
-  "backticks": "found nothing in run 47190096579; held by its tests",
-  "internal_words": "found nothing in run 47190096579; held by its tests",
-  "trailing_tag": "found nothing in run 47190096579; held by its tests",
-  "numbers_as_words": "found nothing in run 47190096579; held by its tests",
-  "false_tail": "found nothing in run 47190096579; held by its tests"
+  "shared_sentence": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "double_stop": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "part_tag": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "cut_headline": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "backticks": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "internal_words": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "trailing_tag": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "numbers_as_words": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "false_tail": "found nothing in the mapper 0.13 re-map of run 47190096579; held by its tests",
+  "quote_not_verbatim": "found nothing in the mapper 0.13 re-map of run 47190096579: mapper 0.13 fixed the class, quotes are cut without adding a bracket (L-ctgov-59); held by its tests",
+  "result_other_outcome": "found nothing in the mapper 0.13 re-map of run 47190096579: mapper 0.13 fixed the class, a posted result says which outcome it is for (L-ctgov-65); held by its tests",
+  "stop_on_another_trial": "found nothing in the mapper 0.13 re-map of run 47190096579: mapper 0.13 fixed the class, such stops are read as resting on outside evidence, unclear (L-ctgov-62); held by its tests"
  }
 }

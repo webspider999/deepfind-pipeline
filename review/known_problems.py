@@ -47,7 +47,8 @@ def quote(r):
 
 def measure(r):
     m = re.search(r", measuring (.+?), was ", r["summary"])
-    return m.group(1) if m else None
+    # mapper 0.13 adds " (one of N primary outcomes)", which is DeepFind's note, not the measure's words
+    return re.sub(r" \(one of \d+ primary outcomes\)$", "", m.group(1)) if m else None
 
 
 def title(r):
@@ -187,14 +188,7 @@ OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)
      "drug and stopped for lack of efficacy. The format says evidence from outside a trial never "
      "counts against its claim, so if the stop rests on such evidence the record's answer is unclear, not yes.", answer="unclear")
 def c_programme(r, ctx):
-    if r["counts_against_claim"] != "yes":
-        return False
-    if OUTSIDE.search(why(r)):
-        return True
-    nct = r["source"]["record_id"]
-    mine = names(ctx.studies.get(nct))
-    others = set().union(*[ctx.by_text.get(k, set()) for k in text_keys(why(r))]) - {nct}
-    return bool(same_reason(r, ctx, others)) or bool(same_programme(r, ctx)) or extension_stopped_for_efficacy(r, ctx)
+    return outside_evidence(r, ctx) is not None
 
 
 def same_reason(r, ctx, others) -> list:
@@ -237,6 +231,51 @@ def extension_stopped_for_efficacy(r, ctx) -> bool:
     return "Negative" in (r.get("stop_reasons") or []) and bool(EXTENSION.search(text))
 
 
+def _list(ncts, most=2):
+    ncts = sorted(ncts)
+    return ", ".join(ncts[:most]) + (f" and {len(ncts) - most} more" if len(ncts) > most else "")
+
+
+OWN_EVIDENCE = re.compile(r"(?i)\b(?:data|results?|analys[ie]s|findings?|efficacy|observations?)\s+(?:from|of|in|within)\s+"
+                          r"(?:this|the present|the current|our)\s+(?:study|trial)\b|\b(?:this|the present|the current|our)\s+"
+                          r"(?:study|trial)(?:'s)?\s+(?:own\s+)?(?:data|results?|interim|analys[ie]s|findings?)\b")
+
+
+def outside_evidence(r, ctx):
+    """Mapper 0.13 (round 5): what the registry's other entries show a stop counting against its claim may rest on, in a
+    clause for the record's outcome (format 0.1.3: DeepFind's named rules may read the same source's other entries, and
+    their reading is Another Study, naming the evidence); None when nothing does. One definition for the mapper's run
+    and for this class, so a record the mapper reads so is never listed here, and one it does not read so is."""
+    if r.get("counts_against_claim") != "yes":
+        return None
+    w = why(r)
+    m = OUTSIDE.search(w)
+    if m:
+        return f"its stop reason names a decision beyond this trial (\"{m.group(0)}\")"
+    if OWN_EVIDENCE.search(w):
+        # mapper 0.13 (round 5, gold NCT00994214): a reason that names this trial's own data rests on it, whatever other
+        # trials of the drug did ("Preliminary data from this study does not support expected inhibition of GH")
+        return None
+    nct = r["source"]["record_id"]
+    others = set().union(*[ctx.by_text.get(k, set()) for k in text_keys(w)]) - {nct}
+    same = same_reason(r, ctx, others)
+    if same:
+        return (f"another trial of the same drug, {_list(same)}, gave the same reason in the registry, so the stop may be "
+                f"one decision about the drug across trials")
+    prog = same_programme(r, ctx)
+    if prog:
+        reg = [o for o in prog if REGULATOR.search(ctx.studies[o]["protocolSection"].get("statusModule", {}).get("whyStopped") or "")]
+        if reg:
+            return (f"a trial of the same drug, {_list(reg)}, was stopped naming a regulator's demand or a market "
+                    f"withdrawal, so the stop may be one decision about the drug")
+        return (f"within six months of its end the same organisation stopped {_list(prog)}, another trial of the same drug, "
+                f"for a reason not about running it, so the stop may be one decision about the drug across trials")
+    if extension_stopped_for_efficacy(r, ctx):
+        return ("it continues earlier trials of the drug for people who completed them, so whether the drug works was "
+                "judged in those trials")
+    return None
+
+
 SAFETY_ONLY_NOTE = re.compile(r"primary outcomes measure only (?:safety and drug levels in the body|safety|drug levels in the body)")
 
 
@@ -265,10 +304,12 @@ def c_safety_only(r, ctx):
      "result), which a reader may take as the result for the claim.")
 def c_other_outcome(r, ctx):
     o = r["outcome"]["description"]
-    m = re.search(r'Posted result for the first primary outcome \("([^"]*)"', o)
+    m = re.search(r'Posted result for the first primary outcome(?:, which is not the outcome the claim names)? \("([^"]*)"', o)
     if not m:
         return False
     posted = m.group(1).strip().rstrip(".").lower()
+    if "which is not the outcome the claim names" in o:      # mapper 0.13 says so itself
+        return False
     if claim_kind(r["claim"]) == "safety":
         return not re.search(r"(?i)adverse|toxicit|safety|side effect|tolerab|dose-limiting|DLT|death|mortality|laboratory|vital", posted)
     mc = re.search(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.?$", r["claim"])
@@ -295,6 +336,8 @@ def c_harm(r, ctx):
      "A randomised comparison of treatments with no placebo or untreated arm, read as if one treatment were tested "
      "against nothing.")
 def c_head_to_head(r, ctx):
+    if ", compared with " in r["claim"]:                  # mapper 0.13 names what it was compared with
+        return False
     s = ctx.studies.get(r["source"]["record_id"]) or {}
     dm = s.get("protocolSection", {}).get("designModule", {}).get("designInfo") or {}
     if dm.get("allocation") != "RANDOMIZED" or dm.get("interventionModel") == "CROSSOVER":
@@ -363,7 +406,17 @@ def c_title_cut(r, ctx):
 @cls("posted_result_not_shown", "L-ctgov-19", "exact",
      "The registry holds posted results that the record does not show.")
 def c_results(r, ctx):
-    return bool((r["source"].get("original_labels") or {}).get("hasResults")) and "Posted result" not in r["outcome"]["description"]
+    if not (r["source"].get("original_labels") or {}).get("hasResults") or "Posted result" in r["outcome"]["description"]:
+        return False
+    # mapper 0.13: only where the registry holds numbers to show (a primary outcome with participants analysed, or the
+    # adverse-event table); an entry whose posted primary outcomes analysed nobody says so in the record
+    rs = (ctx.studies.get(r["source"]["record_id"]) or {}).get("resultsSection") or {}
+    oms = [o for o in (rs.get("outcomeMeasuresModule") or {}).get("outcomeMeasures") or [] if o.get("type") == "PRIMARY"]
+    analysed = any(o.get("classes") and any(str(c.get("value") or "0").strip() not in ("0", "") for dd in (o.get("denoms") or [])[:1]
+                                            for c in dd.get("counts") or []) for o in oms)
+    ae = any(isinstance(g.get("seriousNumAtRisk"), int) and g["seriousNumAtRisk"] > 0
+             for g in (rs.get("adverseEventsModule") or {}).get("eventGroups") or [])
+    return analysed or (ae and claim_kind(r["claim"]) == "safety")
 
 
 @cls("treatments_behind_and_n_more", "L-ctgov-20", "exact",
@@ -413,7 +466,7 @@ def c_operation(r, ctx):
     c = r["claim"]
     if r.get("counts_against_claim") != "yes" or " can be used safely" not in c:
         return False
-    front = c.split(" can be used safely")[0].split('", ', 1)[-1].lower()
+    front = c.split(" can be used safely")[0].split('", ', 1)[-1].lower().split(", given with ")[0]   # mapper 0.13
     ops = [e for e in r.get("entities", []) if e.get("type") == "method" and OPERATION.search(e.get("name") or "")
            and (e.get("name") or "").lower() in front]
     drugs = [e for e in r.get("entities", []) if e.get("type") in ("drug", "biological") and
@@ -441,8 +494,11 @@ def c_combination(r, ctx):
 def c_plural(r, ctx):
     c = r["claim"]
     fs = c.split(" meets this")[0].split('", ', 1)[-1]
-    return " meets this trial" in c and bool(re.search(r" and |, ", fs.split(" added to ")[0]
-                                                       .replace("(each in arms of its own)", "")))
+    if fs.startswith("the combination of ") or "(each in arms of its own)" in fs:   # mapper 0.13 says which
+        return False
+    fs = re.sub(r'^in its arm "[^"]*", ', "", fs)                                          # mapper 0.13's cohort scope
+    fs = re.sub(r'"[^"]*"', "X", fs.split(" added to ")[0].split(", compared with ")[0])   # a quoted name is one name
+    return " meets this trial" in c and bool(re.search(r" and |, ", fs))
 
 
 @cls("registry_entry_named_in_the_sentence", "L-ctgov-61", "exact",
@@ -459,16 +515,28 @@ def c_one_of_several(r, ctx):
     m = measure(r)
     s = ctx.studies.get(r["source"]["record_id"]) or {}
     po = s.get("protocolSection", {}).get("outcomesModule", {}).get("primaryOutcomes", [])
-    return bool(m) and len(po) > 1 and not m.startswith(("only", "mainly")) and "more primary outcome" not in r["summary"]
+    return (bool(m) and len(po) > 1 and not m.startswith(("only", "mainly")) and "more primary outcome" not in r["summary"]
+            and not re.search(r"\(one of \d+ primary outcomes\)", r["summary"]))
 
 
-NAMED = {  # findings read by a person or a blind read that no scan above covers, with where they were found
-    "stop_of_one_cohort_read_as_the_trial": ("L-ctgov-44", ["DF000000010477"],
-                                            "Its stop covered one cohort or part of the trial, and the record reads it as the "
-                                            "whole trial's."),
-    "two_records_share_a_claim": ("L-ctgov-61", ["DF000000000777", "DF000000002329"],
-                                  "Two records state the same claim word for word, so a reader cannot tell them apart by it."),
-}
+@cls("stop_of_one_cohort_read_as_the_trial", "L-ctgov-44", "flagged",
+     "Its stop covered one cohort or part of the trial, and the record reads it as the whole trial's.")
+def c_one_cohort(r, ctx):
+    # first read by a person (DF000000010477); mapper 0.13 scopes the claim to the arm ("in its arm ...")
+    return (r.get("counts_against_claim") == "yes" and 'in its arm "' not in r["claim"]
+            and bool(mapper.PART_FAILED.search(why(r))))
+
+
+SHARED = collections.Counter()
+
+
+@cls("two_records_share_a_claim", "L-ctgov-61", "exact",
+     "Two records state the same claim word for word, so a reader cannot tell them apart by it.")
+def c_shared_claim(r, ctx):
+    return SHARED[r["claim"]] > 1
+
+
+NAMED = {}  # findings read by a person or a blind read that no scan above covers: (lesson, IDs, says)
 
 
 def load_run(run):
@@ -494,6 +562,7 @@ def main():
                 issued.append(json.load(open(os.path.join(root, f), encoding="utf-8")))
     issued.sort(key=lambda r: r["id"])
     ctx = Ctx(load_run(a.run))
+    SHARED.update(r["claim"] for r in issued if r["source"].get("record_id", "").startswith("NCT"))
     missing = [r["id"] for r in issued if r["source"]["record_id"] not in ctx.studies]
     if missing:
         sys.exit(f"the run holds no registry entry for {len(missing)} issued records: {missing[:5]}")

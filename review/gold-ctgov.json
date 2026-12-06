@@ -216,8 +216,9 @@
    "nct": "NCT02528877",
    "lesson": "L-ctgov-36",
    "expect": {
-    "claim_has": "Myelofibrosis\", Ruxolitinib"
-   }
+    "claim_has": "Myelofibrosis\", the combination of Ruxolitinib Phosphate, Tacrolimus, Sirolimus"
+   },
+   "changed": "mapper 0.13 (L-ctgov-20, L-ctgov-61): every treatment named, as the combination one arm gives; the title's treatment still first"
   },
   {
    "nct": "NCT00539838",
@@ -230,8 +231,9 @@
    "nct": "NCT01958580",
    "lesson": "L-word-11",
    "expect": {
-    "claim_has": "Gemcitabine Hydrochloride, Docetaxel and Internal Radiation Therapy (and 2 more interventions)"
-   }
+    "claim_has": "Gemcitabine Hydrochloride, Docetaxel, Internal Radiation Therapy, Intensity-Modulated Radiation Therapy and External Beam Radiation Therapy meets"
+   },
+   "changed": "mapper 0.13 (L-ctgov-20): the claim names every treatment, not \"and 2 more\""
   },
   {
    "nct": "NCT05063734",
@@ -482,8 +484,9 @@
    "lesson": "L-ctgov-41",
    "found_by": "reader audit round 3",
    "expect": {
-    "claim_lacks": "can be used safely"
-   }
+    "claim_has": "Aripiprazole, compared with Risperidone, meets this trial's primary outcome: The severity of psychosis"
+   },
+   "changed": "mapper 0.13 (L-ctgov-55): the reason names both a lack of effect and harm, so the claim keeps the efficacy outcome (what round 3 asked) and adds safety; the comparator is named (L-ctgov-7)"
   },
   {
    "nct": "NCT06029439",
@@ -557,9 +560,7 @@
    "expect": {
     "claim_lacks": "Liver Iron"
    },
-   "class_scans": [
-    "harm_measure_met"
-   ]
+   "no_class_scan": "no scan: mapper 0.13 reads its stop as resting on other PF-06252616 trials (unclear), so the class, which needs a count against, no longer covers it; the claim still names liver iron as what it meets, which stays open"
   },
   {
    "nct": "NCT00562016",
@@ -569,10 +570,7 @@
    "expect": {
     "summary_lacks": "measuring only safety"
    },
-   "class_scans": [
-    "head_to_head",
-    "efficacy_on_safety_only"
-   ]
+   "no_class_scan": "no scan: mapper 0.13 names the comparator (\"compared with IABP\"), the head-to-head part; what stays open is a composite of major adverse events read as measuring only safety, which no scan reads"
   },
   {
    "nct": "NCT01640249",
@@ -583,8 +581,9 @@
     "not_counts": "yes"
    },
    "class_scans": [
-    "groups_hidden"
-   ]
+    "efficacy_on_safety_only"
+   ],
+   "scan_changed": "mapper 0.13 shows every group, so groups_hidden no longer finds it; its class is an efficacy count on a safety-only trial"
   },
   {
    "nct": "NCT01230827",
@@ -612,13 +611,14 @@
    "nct": "NCT01611662",
    "lesson": "L-ctgov-45",
    "found_by": "gate (Opus 5.5) and blind audit A-66",
-   "status": "open",
+   "status": "fixed",
    "expect": {
     "claim_lacks": "surgery can be used safely"
    },
    "class_scans": [
     "operation_in_safety"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT02952586",
@@ -636,13 +636,14 @@
    "nct": "NCT00120289",
    "lesson": "L-ctgov-46",
    "found_by": "blind audit of the gate's passes (A-70)",
-   "status": "open",
+   "status": "fixed",
    "expect": {
     "summary_lacks": "measuring Composite End Point of CHD Death,"
    },
    "class_scans": [
     "measure_cut_silent"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT02510911",
@@ -660,13 +661,14 @@
    "nct": "NCT00300885",
    "lesson": "L-ctgov-48",
    "found_by": "blind audit of the gate's passes (A-68)",
-   "status": "open",
+   "status": "fixed",
    "expect": {
     "summary_lacks": "(BAY)"
    },
    "class_scans": [
     "title_altered"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT00905398",
@@ -708,13 +710,14 @@
    "nct": "NCT00991887",
    "lesson": "L-ctgov-53",
    "found_by": "full blind read of the issuable records (A-71 to A-81)",
-   "status": "open",
+   "status": "fixed",
    "expect": {
     "summary_lacks": "in the…"
    },
    "class_scans": [
     "reason_dangling"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT01032915",
@@ -737,8 +740,9 @@
     "summary_has": "Definitive discontinuation"
    },
    "class_scans": [
-    "reason_cut_front"
-   ]
+    "quote_cut"
+   ],
+   "scan_changed": "mapper 0.13 starts the quote at the clause that holds the reading's words; the words it drops are a cut, found by quote_cut"
   },
   {
    "nct": "NCT00890097",
@@ -809,8 +813,9 @@
     "summary_has": "QRS"
    },
    "class_scans": [
-    "measure_cut_silent"
-   ]
+    "measure_cut"
+   ],
+   "scan_changed": "mapper 0.13 marks a measure's head as cut (…), so the cut is no longer silent; measure_cut finds it"
   },
   {
    "nct": "NCT01319539",
@@ -820,9 +825,7 @@
    "expect": {
     "outcome_has": "biopsy"
    },
-   "class_scans": [
-    "result_other_outcome"
-   ]
+   "no_class_scan": "no scan: mapper 0.13 reads its stop as resting on other MK2206 trials (unclear) and labels which outcome a posted result is for, so result_other_outcome no longer applies; the biopsy context stays open"
   },
   {
    "nct": "NCT05439941",
@@ -867,7 +870,7 @@
   {
    "nct": "NCT00762957",
    "lesson": "L-ctgov-62",
-   "status": "open",
+   "status": "fixed",
    "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "TAK-559 programme stop: 15 enrolled, started 2004-11, stopped 2004-12 on the programme's hepatic signal; issued as DF000000007761",
@@ -876,12 +879,13 @@
    },
    "class_scans": [
     "stop_on_another_trial"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT00762684",
    "lesson": "L-ctgov-62",
-   "status": "open",
+   "status": "fixed",
    "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "TAK-559 programme stop: 8 enrolled, started 2004-11, stopped 2004-12; issued",
@@ -890,12 +894,13 @@
    },
    "class_scans": [
     "stop_on_another_trial"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   },
   {
    "nct": "NCT00277316",
    "lesson": "L-ctgov-62",
-   "status": "open",
+   "status": "fixed",
    "spec": "SPEC.md: evidence from outside an attempt never counts against its claim (unclear, naming the study the stop rests on)",
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "'Development of XL999 was stopped': the programme's decision, one of six XL999 trials with the same stop; issued",
@@ -904,7 +909,8 @@
    },
    "class_scans": [
     "stop_on_another_trial"
-   ]
+   ],
+   "fixed_by": "mapper 0.13 (round 5)"
   }
  ]
 }

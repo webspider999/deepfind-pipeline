@@ -21,6 +21,13 @@ the source's own ID), so the same batch gives the same numbers.
 
 reads.json: {draft ID: {"verdict": "ok", "agent": "A-71"}}. Prints counts and IDs only, never record text.
 
+Corrections (round 5, 6 Dec 2026): with --correct why.json ({issued ID: why}), a cleared draft of a source record that
+already has an ID becomes that record's next version, under the same five conditions but the fourth: the version it
+replaces is kept byte for byte under versions/, the new one keeps dates.added and gets dates.updated, and its ledger line
+says "corrected", why (from why.json, written from the known-problem classes the version leaves, never typed), which
+fields changed (worked out here from the two files) and whether any is a field a reader concludes from (MATERIAL, as
+the store's check holds it).
+
 The run's figures in the store's `ledger/runs.json` are written here, from the run's own files, never typed (lesson
 audit, 5 Dec 2026, A-89: figures that still added up could be raised unseen): the trials read (--studies, one line each),
 the records made (--records) and how many count against their claim. A run already there must have exactly these
@@ -82,6 +89,71 @@ def write_run(store, fig):
     with open(p, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return None
+
+
+MATERIAL = {"claim", "counts_against_claim", "failure_type", "stop_reasons", "stop_reasons_by", "failure_degree",
+            "failure_degree_by", "transferability", "tested_on", "method", "outcome", "confidence_tier", "advice"}
+UNCOMPARED = {"id", "url", "version", "status", "withdrawal_reason", "content_hash", "dates"}
+
+
+def changed_fields(a: dict, b: dict) -> list:
+    return sorted(k for k in (set(a) | set(b)) - UNCOMPARED if a.get(k) != b.get(k))
+
+
+def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, date, run, checks_commit, blocked, n_scans):
+    """The next version of issued records. current: {issued ID: its record now}. Returns (records, ledger lines, refused)."""
+    by_source = {}
+    for e in ledger:
+        by_source[(e["source"]["name"], e["source"]["record_id"])] = e
+    out, lines, refused = [], [], {}
+    for d in sorted(drafts, key=lambda r: (r["source"]["name"], r["source"]["record_id"])):
+        did, src = d["id"], (d["source"]["name"], d["source"]["record_id"])
+        e = by_source.get(src)
+        why = None
+        if not e:
+            why = "its source record has no ID: a correction needs an issued record"
+        elif e["id"] not in whys:
+            why = "no why for its correction"
+        elif did not in issuable:
+            why = "not cleared by issuable.py"
+        elif did in blocked:
+            why = "found now by " + ", ".join(blocked[did])
+        elif gate_ok.get(did) != gate.reading_hash(d):
+            why = "no gate `ok` for what a reader sees in it now"
+        elif (reads.get(did) or {}).get("verdict") != "ok":
+            why = "not read blind as `ok`"
+        if why:
+            refused[did] = why
+            continue
+        old = current[e["id"]]
+        r = json.loads(json.dumps(d))
+        r["id"], r["url"], r["version"], r["status"] = e["id"], old["url"], old["version"] + 1, "active"
+        r["dates"]["added"] = old["dates"]["added"]
+        r["dates"]["updated"] = date
+        ch = changed_fields(old, r)
+        if not ch:
+            refused[did] = "no field differs from the version it would replace"
+            continue
+        if nrr.content_hash(r) != d["content_hash"]:
+            refused[did] = "its body changed on issue"
+            continue
+        errors, _ = nrr.validate(r)
+        if errors:
+            refused[did] = "fails format 0.1: " + "; ".join(errors[:3])
+            continue
+        if re.search(r"DF9\d{11}", json.dumps(r)):
+            refused[did] = "a draft ID is left in its text"
+            continue
+        out.append(r)
+        lines.append({
+            "id": e["id"], "number": e["number"], "version": r["version"], "event": "corrected", "date": date,
+            "source": e["source"], "draft_id": did, "content_hash": r["content_hash"], "run": run,
+            "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
+            "why": whys[e["id"]], "changed": ch, "material": bool(set(ch) & MATERIAL),
+            "checks": {"gate": "ok", "scans": f"none of {n_scans} find it, run again at issue (pipeline {checks_commit})",
+                       "open_gold_items": "none", "blind_read": reads[did]},
+        })
+    return out, lines, refused
 
 
 def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None):
@@ -155,6 +227,7 @@ def main():
     ap.add_argument("--gold", nargs="*", default=[os.path.join(HERE, "gold-ctgov.json")])
     ap.add_argument("--allow", default=os.path.join(HERE, "issue-allow.json"))
     ap.add_argument("--studies", help="the run's registry entries (studies.jsonl.gz): needed for ClinicalTrials.gov drafts")
+    ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     nrr = load_module("nrr", os.path.join(a.format, "nrr.py"))
@@ -185,8 +258,16 @@ def main():
                                         and d["source"]["record_id"] not in (studies or {})]
     _, blocked = clear.issuable([d["id"] for d in batch], {d["id"]: d for d in batch}, hits, clear.load_allow(a.allow),
                                 clear.open_sources(a.gold))
-    out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
-                                a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES))
+    if a.correct:
+        whys = json.load(open(a.correct))
+        current = {}
+        for e in ledger:
+            current[e["id"]] = json.load(open(record_path(a.store, e["id"])))
+        out, lines, refused = correct(batch, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, a.date, a.run,
+                                      a.checks_commit, blocked, len(scans.NAMES))
+    else:
+        out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
+                                    a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES))
     missing = sorted(issuable - set(drafts))
     print(f"{len(issuable)} cleared: {len(out)} issued, {len(refused)} refused, {len(missing)} not in the records given")
     for did, why in sorted(refused.items()):
@@ -206,7 +287,15 @@ def main():
         return 1 if refused or missing else 0
     for r in out:
         p = record_path(a.store, r["id"])
-        if os.path.exists(p):
+        if a.correct:
+            # the version it replaces is kept as published, byte for byte
+            keep = os.path.join(a.store, "versions", f"{int(r['id'][2:12]) // SHARD:07d}", r["id"], f"v{r['version'] - 1}.json")
+            if os.path.exists(keep):
+                sys.exit(f"refused: {keep} exists; a kept version is never written twice")
+            os.makedirs(os.path.dirname(keep), exist_ok=True)
+            with open(p, "rb") as src_fh, open(keep, "wb") as fh:
+                fh.write(src_fh.read())
+        elif os.path.exists(p):
             sys.exit(f"refused: {p} exists; an ID is never written twice")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as fh:

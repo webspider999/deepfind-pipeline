@@ -178,3 +178,47 @@ def test_figures_for_a_run_that_differ_from_its_files_are_refused_before_anythin
                        capture_output=True, text=True)
     assert p.returncode != 0 and "other figures than its files: trials_read" in p.stderr
     assert not (store / "records").exists() and not (store / "ledger" / "issued.jsonl").exists()
+
+
+def test_a_correction_issues_the_next_version_keeps_the_first_and_says_what_changed(tmp_path):
+    # round 5 (6 Dec 2026): version 2 of the listed records; the replaced version is kept byte for byte
+    store = tmp_path / "store"
+    (store / "ledger").mkdir(parents=True)
+    (store / "ledger" / "reserved.json").write_text(json.dumps({"reserved": RESERVED}))
+    v1 = draft(1, "NCT90000001")
+    recs, lines, refused = run([v1])
+    assert not refused
+    r1 = recs[0]
+    f = store / "records" / "0000000" / (r1["id"] + ".json")
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(r1, ensure_ascii=False, indent=2) + "\n")
+    (store / "ledger" / "issued.jsonl").write_text(json.dumps(lines[0]) + "\n")
+    v2 = draft(2, "NCT90000001")
+    v2["summary"] = v2["summary"].replace("trial", "test trial", 1)
+    v2["content_hash"] = nrr.content_hash(v2)
+    (tmp_path / "recs.jsonl").write_text(json.dumps(v2) + "\n")
+    (tmp_path / "iss.json").write_text(json.dumps({"issuable": [v2["id"]]}))
+    (tmp_path / "gate.jsonl").write_text(json.dumps({"id": v2["id"], "content_hash": gate.reading_hash(v2),
+                                                     "model": "claude-opus-5-5", "brief": "v5", "verdict": "ok"}) + "\n")
+    (tmp_path / "reads.json").write_text(json.dumps({v2["id"]: {"verdict": "ok", "agent": "A-93"}}))
+    (tmp_path / "why.json").write_text(json.dumps({r1["id"]: "its first line named no phase (test)"}))
+    (tmp_path / "studies.jsonl").write_text(json.dumps(study("NCT90000001")) + "\n")
+    first = f.read_bytes()
+    cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
+           "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
+           "--gate-ledger", str(tmp_path / "gate.jsonl"), "--reads", str(tmp_path / "reads.json"), "--run", "2",
+           "--checks-commit", "6b85ce0", "--date", "2026-12-06", "--studies", str(tmp_path / "studies.jsonl"),
+           "--correct", str(tmp_path / "why.json")]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr + p.stdout
+    now = json.loads(f.read_text())
+    assert now["id"] == r1["id"] and now["version"] == 2 and now["dates"]["updated"] == "2026-12-06"
+    assert now["dates"]["added"] == r1["dates"]["added"]
+    kept = store / "versions" / "0000000" / r1["id"] / "v1.json"
+    assert kept.read_bytes() == first
+    line = json.loads((store / "ledger" / "issued.jsonl").read_text().splitlines()[-1])
+    assert line["event"] == "corrected" and line["version"] == 2 and line["changed"] == ["summary"]
+    assert line["material"] is False and line["why"] == "its first line named no phase (test)"
+    # the same correction again: the kept version is never written twice
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    assert p.returncode != 0

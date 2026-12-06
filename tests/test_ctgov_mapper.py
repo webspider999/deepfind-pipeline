@@ -214,7 +214,11 @@ def test_registered_in_advance():
 
 
 def test_run_end_to_end(tmp_path):
-    studies = [study(protocolSection__identificationModule={"nctId": f"NCT0000000{i}"}) for i in range(1, 6)]
+    # each its own drug: four trials of one drug stopped alike would read as one decision across trials (mapper 0.13)
+    studies = [study(protocolSection__identificationModule={"nctId": f"NCT0000000{i}"},
+                     protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": f"Testdrug-{i}"},
+                                                                                {"type": "DRUG", "name": "Placebo"}]})
+               for i in range(1, 6)]
     studies[3]["protocolSection"]["statusModule"]["overallStatus"] = "SUSPENDED"
     sp = tmp_path / "studies.jsonl"
     sp.write_text("".join(json.dumps(s) + "\n" for s in studies))
@@ -254,8 +258,8 @@ def test_fix1_comparator_is_not_the_treatment():
         interventions=[{"type": "DEVICE", "name": "Testdressing-A", "armGroupLabels": ["Dressing A"]},
                        {"type": "DEVICE", "name": "Testdressing-B", "armGroupLabels": ["Dressing B"]}]))
     r, _ = m(s, labels=["Business or Administrative"])
-    assert "Testdressing-B" not in r["summary"] and "Testdressing-B" not in r["claim"]
-    assert "Testdressing-A" in r["claim"]
+    # mapper 0.13 (L-ctgov-7): the comparator is named as what it was compared with, never as a treatment tested
+    assert "Testdressing-B" not in r["summary"] and "Testdressing-A, compared with Testdressing-B, meets" in r["claim"]
     assert "experimental arms" in r["source"]["changes"]
 
 
@@ -301,7 +305,9 @@ def test_fix6_one_more_is_singular():
     r, _ = m(s)
     assert r["tested_on"]["description"] == "Conditions listed in the registry: Test Condition; Second Condition; Third Condition"
     r, _ = m(study(protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": n} for n in ("Testa", "Testb", "Testc", "Testd")]}))
-    assert "(and 1 more intervention)" in r["claim"]
+    # mapper 0.13 (L-ctgov-20): the claim names every treatment where it reads in 300 characters; the count stays singular
+    assert "Testa, Testb, Testc and Testd meets" in r["claim"]     # no arms in the entry: not called a combination
+    assert mapper._listing(["Testa", "Testb", "Testc", "Testd"], 3, 100, "interventions").endswith("(and 1 more intervention)")
 
 
 def test_fix7_draft_id_is_stable_and_from_the_nct_number():
@@ -792,7 +798,7 @@ def test_fix05_names_and_measures_end_cleanly_and_open_brackets_close():
         ("Drug arm", "EXPERIMENTAL"), interventions=[{"type": "DRUG", "name": "eicosapentaenoic acid (EPA),", "armGroupLabels": ["Drug arm"]},
                                                      {"type": "DRUG", "name": "Densiron [(F6H8)", "armGroupLabels": ["Drug arm"]}]))
     r, _ = m(s, labels=["Business or Administrative"])
-    assert named(r).startswith("eicosapentaenoic acid (EPA) and Densiron [(F6H8)] meets")
+    assert named(r).startswith("the combination of eicosapentaenoic acid (EPA) and Densiron [(F6H8)] meets")
     # the registry's own mismatch is left as written, never "repaired" by guessing
     from ctgov.mapper import balanced
     assert balanced("Overall response rate (complete clinical response [CCR) and partial response [PR])") == \
@@ -1403,7 +1409,11 @@ def test_v010_the_sentence_says_what_was_measured_and_whose_reading():
     long = "Phase II: Percentage of Participants Achieving a Test Reduction in Test Volume From Baseline at Week 24 by Test Imaging"
     r, w = m(study(protocolSection__outcomesModule={"primaryOutcomes": [{"measure": long}]}))
     assert w is None and "measuring Percentage of Participants Achieving a Test Reduction in Test Volume" in r["summary"]
-    assert "Phase II:" not in r["summary"] and "…" not in r["summary"]
+    # mapper 0.13 (L-ctgov-46): the cut says it is one, so the head never reads as the whole outcome
+    assert "Phase II:" not in r["summary"] and "measuring Percentage of Participants Achieving a Test Reduction in Test Volume…," in r["summary"]
+    # and a stop reason cut inside a bracket gains no bracket of DeepFind's (L-ctgov-59, DF000000016879)
+    assert mapper._cut_words("Unacceptable toxicity (nasopharynx necrosis and massive hemorrhage)", 50, verbatim=True) == \
+        "Unacceptable toxicity (nasopharynx necrosis…"    # and never ends on "and…" (scan reason_dangling)
 
 
 def test_v010_a_factorial_trial_names_every_factor_and_is_held_when_it_counts():
@@ -1572,7 +1582,7 @@ def test_v010_posted_results_and_the_registry_summary_are_carried():
         "unitOfMeasure": "points", "groups": [{"id": "OG000", "title": "Testdrug-A"}, {"id": "OG001", "title": "Placebo"}],
         "classes": [{"categories": [{"measurements": [{"groupId": "OG000", "value": "-1.2"}, {"groupId": "OG001", "value": "-1.4"}]}]}]}]}}
     r, w = m(s)
-    assert w is None and 'Posted result for the first primary outcome ("Change in Test Score"; points): Testdrug-A: -1.2; Placebo: -1.4.' in r["outcome"]["description"]
+    assert w is None and 'Posted result for the primary outcome the claim names ("Change in Test Score"; points): Testdrug-A: -1.2; Placebo: -1.4.' in r["outcome"]["description"]  # mapper 0.13
     assert r["source"]["original_labels"]["briefSummary"].startswith("This test study asks")
 
 
@@ -1673,7 +1683,7 @@ def test_v0101_the_treatment_the_title_names_comes_first():
               protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": n} for n in
                                                                           ("Testcopper", "Testcopper gluconate", "Testsulfiram", "Testamine")]})
     r, w = m(s, labels=["Business or Administrative"])
-    assert w is None and named(r).startswith("Testcopper, Testsulfiram and Testcopper gluconate (and 1 more intervention) meets")
+    assert w is None and named(r).startswith("Testcopper, Testsulfiram, Testcopper gluconate and Testamine meets")   # mapper 0.13: all named
 
 
 def test_v0101_dose_levels_and_forms_of_one_treatment_are_one():
@@ -1751,7 +1761,8 @@ def test_v0101_posted_results_skip_the_baseline_row_and_say_what_they_count():
         "classes": [{"title": "Pre-Intervention", "categories": [{"measurements": [{"groupId": "OG000", "value": ".5"}, {"groupId": "OG001", "value": "1.2"}]}]},
                     {"title": "Post-Intervention", "categories": [{"measurements": [{"groupId": "OG000", "value": "1.07"}, {"groupId": "OG001", "value": "NA"}]}]}]}]}}
     r, w = m(s)
-    assert ('Posted result for the first primary outcome ("Test Pain Score"; mean; units on a scale; row "Post-Intervention"): '
+    # mapper 0.13 (L-ctgov-65): the only posted primary outcome is not the one the claim names, and the record says so
+    assert ('Posted result for the first primary outcome, which is not the outcome the claim names ("Test Pain Score"; mean; units on a scale; row "Post-Intervention"): '
             'Control (n=28): 1.07; Testdrug-A (n=35): not estimable (NA in the registry).') in r["outcome"]["description"]
     s["resultsSection"]["outcomeMeasuresModule"]["outcomeMeasures"][0]["denoms"][0]["counts"] = [{"groupId": "OG000", "value": "0"}, {"groupId": "OG001", "value": "0"}]
     r, w = m(s)
@@ -1768,7 +1779,9 @@ def test_v0101_a_sentence_drops_what_a_reader_can_spare_before_it_cuts_a_name():
                    protocolSection__conditionsModule={"conditions": conds},
                    protocolSection__outcomesModule={"primaryOutcomes": [{"measure": "Recurrence-free Survival"}]}),
              labels=["Insufficient Enrolment"])
-    assert w is None and "Internal Radiation Therapy (and 2 more interventions) meets" in r["claim"]
+    # mapper 0.13 (L-ctgov-20): every treatment named, as one combination
+    assert w is None and "Internal Radiation Therapy, Testamide and Testoxin meets" in r["claim"]
+    assert "the combination of" not in r["claim"]                    # the entry has no arms to show it
     # mapper 0.11: the title stays whole; what is given up first is the enrolment, then the long wording of whose reading it
     # is, then the stop reason's later words (the outcome keeps them all)
     long_why = ("The sponsor decided to stop the study after a review of the programme, because recruitment had been much slower "
@@ -1916,7 +1929,7 @@ def test_v011_a_cut_stop_reason_keeps_the_words_its_reading_rests_on():
             "from all participating test sites in the test countries, due to futility")
     assert mapper._cut_reason(long, 60, "futility").startswith("\u2026") and "futility" in mapper._cut_reason(long, 60, "futility")
     assert len(mapper._cut_reason(long, 60, "futility")) <= 60
-    assert mapper._cut_reason(long, 60, None) == mapper._cut_words(long, 60)
+    assert mapper._cut_reason(long, 60, None) == mapper._cut_words(long, 60, verbatim=True)   # mapper 0.13: a quote is verbatim
     assert mapper._cut_reason("Short reason, futility", 60, "futility") == "Short reason, futility"
     # NCT00856661 "The recruitment into DIAS4 has been stopped as the result of DIAS 3 indicates ...": the name as a word
     t = "The recruitment into TESTS4 has been stopped as the result of TESTS 3 indicates that the study is unlikely to reach its endpoint"
@@ -2061,3 +2074,110 @@ def test_v012_harm_in_one_group_or_the_placebo_arm_is_not_counted_against_the_tr
                labels=["Safety and Side Effects"])
     assert r is None and "control arm" in why
     assert mapper.signals.efficacy_failure("Effects of testdrug was not obvious and showed adverse reaction obviously")
+
+
+def test_one_drugs_trials_stopped_alike_read_as_one_decision_across_trials(tmp_path):
+    # mapper 0.13 (round 5; L-ctgov-66): the ancrod trials NCT00141011 and NCT00300196, one sponsor, both "Futility", both
+    # ended 2008-12, counted against their claims each on its own; the format never counts evidence from outside a trial,
+    # so each is read as resting on it, unclear, with the other trial named (made-up data below)
+    studies = [study(protocolSection__identificationModule={"nctId": f"NCT0000001{i}", "briefTitle": f"Testdrug-Z study {i} (TEST DATA)",
+                                                            "organization": {"fullName": "Test Sponsor (TEST DATA)"}},
+                     protocolSection__armsInterventionsModule={"interventions": [{"type": "DRUG", "name": "Testdrug-Z"},
+                                                                                {"type": "DRUG", "name": "Placebo"}]},
+                     protocolSection__statusModule={"overallStatus": "TERMINATED", "whyStopped": "Futility",
+                                                    "studyFirstSubmitDate": "2015-01-10",
+                                                    "startDateStruct": {"date": "2015-03-01", "type": "ACTUAL"},
+                                                    "completionDateStruct": {"date": "2017-06", "type": "ACTUAL"}})
+               for i in (1, 2)]
+    sp = tmp_path / "studies.jsonl"
+    sp.write_text("".join(json.dumps(s) + "\n" for s in studies))
+    lp = tmp_path / "labels.jsonl"
+    lp.write_text("".join(json.dumps({"nct": f"NCT0000001{i}", "labels": ["Negative"], "scores": {"Negative": 0.95}}) + "\n" for i in (1, 2)))
+    lp.with_suffix(".model.json").write_text(json.dumps({"model": "test/model", "revision": "0" * 40, "multi_label": False,
+                                                         "threshold": 0.5, "labels": ["Negative"]}))
+    out = tmp_path / "out"
+    assert run.main(["--studies", str(sp), "--labels", str(lp), "--out", str(out), "--sample", "1"]) == 0
+    recs = [json.loads(l) for l in gzip.open(out / "records.jsonl.gz", "rt")]
+    assert len(recs) == 2
+    for r in recs:
+        other = "NCT00000012" if r["source"]["record_id"] == "NCT00000011" else "NCT00000011"
+        assert r["counts_against_claim"] == "unclear" and r["stop_reasons"] == ["Another Study"]
+        assert r["stop_reasons_by"] == mapper.RULES and other in r["outcome"]["description"]
+        assert "which DeepFind reads as resting on evidence from outside this trial" in r["summary"]
+        assert nrr.validate(r) == ([], [])
+
+
+def test_treatments_one_arm_gives_together_are_named_as_a_combination():
+    # mapper 0.13 (L-ctgov-61): "X and Y meets" read either as one combined treatment or as each on its own; the arms say
+    # (DF000000002717's kind). Only an arm that gives both makes it "the combination of"; separate arms keep their words.
+    together = study(protocolSection__armsInterventionsModule=arms(
+        ("Combo arm", "EXPERIMENTAL"), interventions=[{"type": "DRUG", "name": "Testamab", "armGroupLabels": ["Combo arm"]},
+                                                      {"type": "DRUG", "name": "Testanib", "armGroupLabels": ["Combo arm"]}]))
+    r, w = m(together)
+    assert w is None and named(r).startswith("the combination of Testamab and Testanib meets")
+    apart = study(protocolSection__armsInterventionsModule=arms(
+        ("A arm", "EXPERIMENTAL"), ("B arm", "EXPERIMENTAL"), ("Placebo arm", "PLACEBO_COMPARATOR"),
+        interventions=[{"type": "DRUG", "name": "Testamab", "armGroupLabels": ["A arm"]},
+                       {"type": "DRUG", "name": "Testanib", "armGroupLabels": ["B arm"]},
+                       {"type": "DRUG", "name": "Placebo", "armGroupLabels": ["Placebo arm"]}]))
+    r, w = m(apart, labels=["Business or Administrative"])       # a comparison counting against would be held
+    assert w is None and "the combination of" not in r["claim"] and "(each in arms of its own)" in r["claim"]
+
+
+def test_a_safety_stop_read_as_resting_on_outside_evidence_keeps_its_safety_claim():
+    # mapper 0.13 (round 5): the XL999 trials (NCT00277290 and four more, one sponsor, "cardiac toxicities") became unclear
+    # and their claim turned into an efficacy claim; the claim stays the one the stop speaks to
+    s = study(protocolSection__statusModule={"overallStatus": "TERMINATED", "whyStopped": "Cardiac toxicity (test text)",
+                                             "completionDateStruct": {"date": "2017-06", "type": "ACTUAL"}})
+    r, w = mapper.map_study(s, ["Safety and Side Effects"], labelled_by=BY, retrieved="2026-12-06", added="2026-12-06",
+                            scores={"Safety and Side Effects": 0.95}, outside_evidence="another trial of the same drug (test)")
+    assert w is None and r["counts_against_claim"] == "unclear" and r["stop_reasons"] == ["Another Study"]
+    assert r["claim"].endswith("can be used safely as tested.")
+
+
+def test_a_stop_in_one_cohort_scopes_the_claim_to_its_arm():
+    # mapper 0.13 (round 5): DF000000010477 (NCT01266018) "Lack of efficacy in Cohort 2; slow enrollment in Cohort 1"
+    s = study(protocolSection__statusModule={"overallStatus": "TERMINATED", "whyStopped": "Lack of efficacy in Cohort 2 (test text)"},
+              protocolSection__armsInterventionsModule=arms(
+                  ("Cohort 1: Test Sensitive", "EXPERIMENTAL"), ("Cohort 2: Test Refractory", "EXPERIMENTAL"),
+                  interventions=[{"type": "DRUG", "name": "Testdrug-A", "armGroupLabels": ["Cohort 1: Test Sensitive",
+                                                                                         "Cohort 2: Test Refractory"]}]))
+    r, w = m(s)
+    assert w is None and 'in its arm "Cohort 2: Test Refractory", Testdrug-A meets' in r["claim"]
+
+
+def test_twins_are_told_apart_by_enrolment_and_official_title_before_their_number():
+    # mapper 0.13 (round 5, L-ctgov-61): the 851B gel trials NCT00117884 and NCT00312286 shared title and claim
+    s = study(protocolSection__identificationModule={"nctId": "NCT00000001", "briefTitle": "Testgel for Test Condition",
+                                                     "officialTitle": "A Randomized Dose Response Study of Testgel (TEST DATA)"})
+    r, w = mapper.map_study(s, ["Negative"], labelled_by=BY, retrieved="2026-12-06", added="2026-12-06",
+                            scores={"Negative": 0.95}, name_entry=True)
+    assert w is None and "(412 enrolled)" in r["summary"] and "registry entry NCT" not in r["summary"]
+    assert r["claim"].startswith('In the trial "A Randomized Dose Response Study of Testgel (TEST DATA)", ')
+    r, w = mapper.map_study(s, ["Negative"], labelled_by=BY, retrieved="2026-12-06", added="2026-12-06",
+                            scores={"Negative": 0.95}, name_entry="number")
+    assert "(registry entry NCT00000001)." in r["summary"] and '(registry entry NCT00000001), ' in r["claim"]
+
+
+def test_a_safety_claim_without_a_posted_safety_outcome_shows_the_adverse_event_table():
+    # mapper 0.13 (L-ctgov-19): DF000000010380 (NCT01179737) showed nothing of its posted results
+    s = study(hasResults=True, protocolSection__statusModule={"overallStatus": "TERMINATED", "whyStopped": "Serious adverse event (test text)"})
+    s["resultsSection"] = {"adverseEventsModule": {"eventGroups": [
+        {"title": "Testdrug-A", "seriousNumAffected": 3, "seriousNumAtRisk": 10},
+        {"title": "Placebo", "seriousNumAffected": 1, "seriousNumAtRisk": 9}]}}
+    r, w = m(s, labels=["Safety and Side Effects"])
+    assert w is None and "Posted result for serious adverse events" in r["outcome"]["description"]
+    assert "Testdrug-A: 3 of 10; Placebo: 1 of 9." in r["outcome"]["description"]
+
+
+def test_poor_tolerability_is_harm():
+    # mapper 0.13 (L-ctgov-55): DF000000022408 "Poor tolerability of medication and no preliminary efficacy"
+    s = study(protocolSection__statusModule={"overallStatus": "TERMINATED", "whyStopped": "Poor tolerability and no preliminary efficacy (test)"})
+    r, w = m(s)
+    assert w is None and "Safety and Side Effects" in r["stop_reasons"] and "Negative" in r["stop_reasons"]
+
+
+def test_a_change_from_baseline_row_is_a_result():
+    # mapper 0.13: DF000000021923 (NCT04537299) rows "Baseline to Day 2" were skipped as baseline, so nothing was shown
+    assert not mapper.BASELINE_ROW.search("Baseline to Day 2") and not mapper.BASELINE_ROW.search("Change from baseline")
+    assert mapper.BASELINE_ROW.search("Baseline") and mapper.BASELINE_ROW.search("Pre-treatment")

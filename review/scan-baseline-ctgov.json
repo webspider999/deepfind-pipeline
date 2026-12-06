@@ -1,6 +1,6 @@
 {
- "run": "47190096579",
- "records": 30321,
+ "run": "mapper 0.13 re-map of run 47190096579",
+ "records": 30320,
  "counts": {
   "shared_sentence": 0,
   "open_bracket": 1,
@@ -9,42 +9,84 @@
   "cut_headline": 0,
   "backticks": 0,
   "internal_words": 0,
-  "measure_missing": 1034,
-  "reason_cut_early": 110,
+  "measure_missing": 995,
+  "reason_cut_early": 111,
   "trailing_tag": 0,
   "numbers_as_words": 0,
   "false_tail": 0,
   "result_cut": 7,
-  "measure_cut_silent": 254,
-  "title_altered": 37,
-  "procedure_as_base": 43,
-  "reason_dangling": 3691,
-  "no_condition": 10091,
-  "groups_hidden": 639,
-  "groups_overlap": 269,
-  "reason_cut_front": 100,
-  "no_treatment": 7335,
-  "harm_unread": 56,
-  "quote_cut": 1271,
-  "quote_not_verbatim": 129,
-  "sentence_dropped": 225,
-  "qualifier_dropped": 143,
-  "measure_cut": 217,
-  "title_cut": 272,
-  "efficacy_on_safety_only": 142,
-  "result_other_outcome": 253,
-  "results_not_shown": 125,
-  "treatments_hidden": 115,
-  "phase_missing": 5279,
-  "plural_meets": 5926,
-  "entry_tail": 53,
-  "stop_on_another_trial": 147,
-  "head_to_head": 96,
-  "measure_cut_unmarked": 314,
-  "harm_measure_met": 34,
-  "operation_in_safety": 26,
+  "measure_cut_silent": 5,
+  "title_altered": 28,
+  "procedure_as_base": 48,
+  "reason_dangling": 647,
+  "no_condition": 9970,
+  "groups_hidden": 222,
+  "groups_overlap": 301,
+  "reason_cut_front": 104,
+  "no_treatment": 7304,
+  "harm_unread": 25,
+  "quote_cut": 1365,
+  "quote_not_verbatim": 0,
+  "sentence_dropped": 236,
+  "qualifier_dropped": 144,
+  "measure_cut": 558,
+  "title_cut": 268,
+  "efficacy_on_safety_only": 97,
+  "result_other_outcome": 0,
+  "results_not_shown": 115,
+  "treatments_hidden": 2,
+  "phase_missing": 4590,
+  "plural_meets": 1401,
+  "entry_tail": 37,
+  "stop_on_another_trial": 0,
+  "head_to_head": 16,
+  "measure_cut_unmarked": 10,
+  "harm_measure_met": 25,
+  "operation_in_safety": 4,
   "combination_split": 152,
-  "measure_one_of_several": 287
+  "measure_one_of_several": 219
  },
- "about": "Scan counts of the last accepted run (ClinicalTrials.gov mapper 0.12, run 47190096579, with its registry entries). Every run's gate fails if any scan counts more than this: a rise is a new instance of a found class. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it."
+ "about": "Scan counts of the last accepted run (ClinicalTrials.gov mapper 0.13; until its run replaces it, the 0.13 re-map of run 47190096579, which the run must equal). Every run's gate fails if any scan counts more than this: a rise is a new instance of a found class. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it. Raised at mapper 0.13 (round 5, 6 Dec 2026), each for the reason in raised_at_0_13.",
+ "raised_at_0_13": {
+  "reason_cut_early": {
+   "was": 110,
+   "now": 111,
+   "why": "the first line now gives room to the phase, the measure and its one-of-N note before the quote's later words (round 5 order); +1"
+  },
+  "procedure_as_base": {
+   "was": 43,
+   "now": 48,
+   "why": "claims name every treatment (L-ctgov-20), so procedures once hidden behind \"and N more\" in an \"added to\" base now show"
+  },
+  "groups_overlap": {
+   "was": 269,
+   "now": 301,
+   "why": "posted results show up to 8 groups (L-ctgov-51); registries list total groups beside their parts, so sums exceed enrolment more often"
+  },
+  "reason_cut_front": {
+   "was": 100,
+   "now": 104,
+   "why": "as reason_cut_early: the phase and the measure take room the quote's opening words had"
+  },
+  "quote_cut": {
+   "was": 1271,
+   "now": 1365,
+   "why": "as reason_cut_early: 94 more first lines keep the phase, the measure, the one-of-N note or the enrolment and cut the quote (marked …); 0.12 dropped those silently"
+  },
+  "sentence_dropped": {
+   "was": 225,
+   "now": 236,
+   "why": "as quote_cut"
+  },
+  "qualifier_dropped": {
+   "was": 143,
+   "now": 144,
+   "why": "as quote_cut; +1"
+  },
+  "measure_cut": {
+   "was": 217,
+   "now": 558,
+   "why": "a measure's head is now marked as cut (…, L-ctgov-46): measure_cut_silent fell from 254 to 5 and these moved here"
+  }
+ }
 }

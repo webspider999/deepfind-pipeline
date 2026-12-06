@@ -453,6 +453,8 @@ _HARM = re.compile(
     r"\b(toxicit\w*|toxic|hepatotox\w*|cardiotox\w*|nephrotox\w*|neurotox\w*)\b|\b(adverse|serious) (events?|reactions?|effects?)\b|\b(SAEs?|SUSARs?)\b"
     r"|\bsafety (concerns?|issues?|signals?|reasons?|findings?|problems?|risks?|events?)\b|\b(deaths?|died|fatal\w*|mortality|morbidity|life-threatening)\b"
     r"|\bside[- ]effects?\b|\b(intoleran\w*|poorly tolerated|not tolerated)\b|\bdose[- ]limiting\b|\b(harm|harmful|unsafe)\b"
+    # mapper 0.13 (L-ctgov-55): DF000000022408 "Poor tolerability of medication and no preliminary efficacy"
+    r"|\bpoor(ly)? tolerab\w*|\bunacceptable tolerab\w*|\btolerability (issues?|concerns?|problems?)\b"
     r"|\b(complications?|bleeding|haemorrhage|hemorrhage|thrombo\w*|embolism|hepatic injury|liver injury)\b", re.I)
 
 

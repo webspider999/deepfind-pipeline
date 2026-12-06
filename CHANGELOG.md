@@ -2,6 +2,66 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5: ClinicalTrials.gov mapper 0.13, every known-problem class it can fix (Web, 10:22: "finish everything")
+
+Measured on the 240 issued records re-mapped from run 47190096579's own registry entries (0.12 re-maps them exactly):
+records with a known problem 156 → 98; the classes that may make an answer wrong 49 → 3 (2 efficacy counts on trials
+that registered no efficacy outcome, 1 futility count on a trial that measured mainly safety: both kinds need a reading,
+not a rule). Every other class still listed is a cut or a choice in the 300-character first line (format 0.1 freezes
+the length): the stop reason's later words (42), the measure's detail (46), the title (3), the phase (26), the one-of-N
+note (16).
+
+- **Outside evidence read across the registry** (`ctgov/outside.py`, the class's own `outside_evidence`, one definition
+  for the mapper and the class): a stop counting against its claim that names a decision beyond the trial, or that other
+  entries show may be one decision about the drug (same reason, same organisation within six months, a regulator's
+  demand, an extension stopped for lack of efficacy), is read by DeepFind's named rules as Another Study, `unclear`,
+  with the evidence named in the outcome; the claim stays the one the stop speaks to. A reason naming this trial's own
+  data is never outside (gold NCT00994214, BIM 23A760). Re-map: 312 counts move yes → unclear, 47 of them issued (the
+  whole class). Tests: `test_one_drugs_trials_stopped_alike_read_as_one_decision_across_trials` (ancrod,
+  NCT00141011/NCT00300196), `test_a_safety_stop_read_as_resting_on_outside_evidence_keeps_its_safety_claim` (XL999).
+- **Harm with a lack of effect keeps both** (L-ctgov-55): "Poor tolerability … and no preliminary efficacy"
+  (DF000000022408) and 15 more; `signals` reads poor or unacceptable tolerability as harm. Test: `test_poor_tolerability_is_harm`.
+- **Every treatment named** (L-ctgov-20, 1,118 claims; 10 issued): no "(and N more interventions)" where the claim reads
+  in 300 characters. **"the combination of"** (L-ctgov-61) where one arm gives every claimed treatment, or a single-group
+  entry lists no arms (DF000000002717). Tests: `test_treatments_one_arm_gives_together_are_named_as_a_combination`,
+  `test_fix6_one_more_is_singular`.
+- **What a head-to-head trial compared with** (L-ctgov-7, 2,257 claims; 5 issued): ", compared with <what only the other
+  arms give>," where a randomised trial has no placebo, sham or untreated arm (DF000000016685 against sterile strips);
+  never a named control, a measuring arm or a study procedure. Test: `test_fix1_comparator_is_not_the_treatment`.
+- **An operation given with the drugs** (L-ctgov-45, 20 claims; 5 issued): a safety stop of the drugs names the
+  operation or radiation as given with them (DF000000002814).
+- **A cohort's stop scoped to its arm**: "Lack of efficacy in Cohort 2" scopes the claim, 'in its arm "Cohort 2:
+  Refractory Disease",' (DF000000010477; a person's finding, now a scan). Test: `test_a_stop_in_one_cohort_scopes_the_claim_to_its_arm`.
+- **Twins** (L-ctgov-61): two entries with one title and treatment are told apart by the enrolment and the official title,
+  and only where those are the same too by the registry number; claims are compared as well as first lines (851B gel,
+  DF000000000777/DF000000002329). Test: `test_twins_are_told_apart_by_enrolment_and_official_title_before_their_number`.
+- **Posted results** (L-ctgov-65, L-ctgov-19, L-ctgov-51): the result shown is for the outcome the claim names, and says
+  so, or says it is not (253 records showed another outcome's result unlabelled); a safety claim with no posted safety
+  outcome shows the adverse-event table (DF000000010380); up to 8 groups and 10 rows; "Baseline to Day 2" and "change from
+  baseline" rows are results, not the baseline (DF000000021923). Tests: `test_a_safety_claim_without_a_posted_safety_outcome_shows_the_adverse_event_table`,
+  `test_a_change_from_baseline_row_is_a_result`.
+- **The first line** (L-ctgov-61, L-ctgov-64, L-ctgov-46, L-ctgov-59): the phase is named (phase_not_named 43 → 26
+  issued; 5,279 → 4,589 in the run); "(one of N primary outcomes)" after a measure that is one of several; a measure's
+  head is marked as cut (measure_cut_silent 254 → 5); a quote is cut without adding a bracket (quote_not_verbatim 129 →
+  0) and never ends on a word that only leads into the next (reason_dangling 3,691 → 647); "(registry entry NCT…)" only
+  for twins. The fit gives back what it gave up most-needed first, each tried while everything less needed is still given
+  up, then lets the stop reason and the title grow into what room is left (0.12 gave back in a fixed list, so the
+  enrolment came back while the quote stayed cut). Order, least needed first: the longer wordings of whose reading it
+  is, the enrolment, the quote past 140, the measure's detail, the quote past 90, the one-of-N note, the quote past 60,
+  the phase, the measure, then the title. A first version kept the phase before the measure; it dropped 196 measures
+  (L-sent-1), so the phase now goes first.
+- **Scans and classes follow the wording** (`review/known_problems.py`, `review/scans.py`): plural_meets reads "the
+  combination of", "(each in arms of its own)", ", compared with" and quoted names (5,926 → 1,401); the measure checks
+  leave out the one-of-N note; posted_result_not_shown asks whether the registry holds numbers to show; the cohort and
+  shared-claim classes are scans now, not named lists. Baseline raised for 8 scans, each with its reason
+  (`raised_at_0_13` in `review/scan-baseline-ctgov.json`); examples rewritten from the 0.13 re-map, with the class each
+  lost example left for. Gold: 82 of 82 hold; 3 items reworded to 0.13's claim (each says why), 7 open items fixed, 6 open
+  items re-pointed to the scan that now covers them or say why none does.
+- **Version 2** (`review/issue.py --correct why.json`): a cleared draft of an issued source record becomes its next
+  version under the same checks; the version it replaces is kept byte for byte under `versions/`; the ledger line says
+  "corrected", why, which fields changed and whether any is one a reader concludes from. Test:
+  `test_a_correction_issues_the_next_version_keeps_the_first_and_says_what_changed`.
+
 ## 2026-12-06, later: the eighth blind read's pipeline items (A-92; Web, 00:58 Toronto: "go ahead")
 
 - **DF000000009507 relisted** (my mistake): the seventh-read withdrawal said it had moved to
