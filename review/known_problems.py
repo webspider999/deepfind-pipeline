@@ -472,7 +472,7 @@ def main():
                  "reading of the record confirms it (answer_if_confirmed): the format says evidence from outside a trial "
                  "never counts against its claim. The record itself still carries its first answer, which the format's "
                  "validator works out from the classifier's stop reasons. Version 2 of each listed record says what the "
-                 "reading found; where the stop rests on another trial or the programme, it records that as the format "
+                 "reading found; where the stop rests on another trial or the programme, it records that as format "
                  "0.1.3 lets DeepFind's named rules do (the stop reason Another Study, replacing the classifier's, with "
                  "the evidence named in the outcome), which the validator works out as unclear. This file is also served at https://deepfind.com/known-problems.json. withdrawn_listings "
                  "gives every listing found wrong and taken out, with why. lesson is an ID in DeepFind's internal lesson "
