@@ -26,6 +26,8 @@ Every fix is logged here: the issue, the evidence, the change, the test that gua
   the classifier's stop reasons and gave `yes`, so "by the format's own rule" was not true of the validator (A-91's
   first finding); version 2 records a confirmed reading by DeepFind's named rules (format 0.1.3). 48 records.
   Test: `test_the_two_classes_that_change_the_answer_say_so` (dropping the answer passed every test).
+- **The format checkout moved to v0.1.3 (ce6ba93)** in all four workflows; 0.1.3 changed no field (id-check reads as the
+  lookup does; the spec's path for outside evidence).
 - **Same-day registration** is registered in advance ("on or before", as the format says): a test holds it (A-91: `<`
   for `<=` passed every test).
 

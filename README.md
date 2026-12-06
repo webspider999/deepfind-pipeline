@@ -144,7 +144,7 @@ check has caught may ship again.
 
 ```
 pip install -r requirements.txt pytest==9.2.0
-git clone https://github.com/webspider999/negative-result-record   # the validator (CI checks out v0.1.2, 9baa6de)
+git clone https://github.com/webspider999/negative-result-record   # the validator (CI checks out v0.1.3, ce6ba93)
 pytest -q
 ```
 
