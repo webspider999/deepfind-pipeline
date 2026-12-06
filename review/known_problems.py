@@ -400,17 +400,24 @@ def c_combination(r, ctx):
     return bool(TOGETHER.search(text))
 
 
+SINGULAR = re.compile(r" (meets this|shows a benefit)")   # every singular verb the claim templates use (A-95, 6 Dec 2026:
+                                                          # " shows a benefit" was missed, so five records went unlisted)
+
+
 @cls("two_treatments_read_as_one", "L-ctgov-61", "exact",
-     "The claim joins two treatments with a singular verb (\"X and Y meets\"), so it can read as one combined treatment "
-     "or as each on its own; the registry's arms say which was given.")
+     "The claim joins two treatments with a singular verb (\"X and Y meets\", \"X and Y shows\"), so it can read as one "
+     "combined treatment or as each on its own; the registry's arms say which was given.")
 def c_plural(r, ctx):
     c = r["claim"]
-    fs = c.split(" meets this")[0].split('", ', 1)[-1]
+    m = SINGULAR.search(c)
+    if not m:
+        return False
+    fs = c[:m.start()].split('", ', 1)[-1]
     if fs.startswith("the combination of ") or "(each in arms of its own)" in fs:   # mapper 0.13 says which
         return False
     fs = re.sub(r'^in its arm "[^"]*", ', "", fs)                                          # mapper 0.13's cohort scope
     fs = re.sub(r'"[^"]*"', "X", fs.split(" added to ")[0].split(", compared with ")[0])   # a quoted name is one name
-    return " meets this trial" in c and bool(re.search(r" and |, ", fs))
+    return bool(re.search(r" and |, ", fs))
 
 
 @cls("registry_entry_named_in_the_sentence", "L-ctgov-61", "exact",
@@ -462,6 +469,35 @@ NAMED = {  # findings read by a person, a blind read or the gate that no scan ab
         "as outside evidence unless the reason names this trial's own committee, analysis or data (6 Dec 2026), and the "
         "format says evidence from outside a trial never counts against its claim, so the record's answer is unclear, "
         "not yes.", "read by a person or a blind read", "unclear"),
+    # the gate under brief v5.1 held these on grounds brief v5.2 did not change, and v5.2 passed them: the hold stands
+    # (L-ctgov-74)
+    "how_the_treatment_was_given_not_said": ("L-ctgov-74", ["DF000000014454"],
+        "The claim names the treatment as \"V404 (Methotrexate)\" and the record never says it was a sustained-release "
+        "methotrexate implant placed in the eye (the registry's arms: \"Sustained intravitreal delivery of methotrexate "
+        "(0.6 mg)\" and \"(2.3 mg)\"), so its safety stop can read as one about methotrexate however it is given.",
+        "read by the model check", None),
+    "pilot_with_no_bar_read_as_failing_its_outcome": ("L-ctgov-74", ["DF000000014842"],
+        "Counts against its claim on the stop reason \"Unfavorable results\" alone, in a single-group pilot with no "
+        "comparator that posted no results: the registry does not say which result was unfavourable, so the record cannot "
+        "show that the allograft failed on the range of movement its claim names: the record's answer is unclear, not yes.",
+        "read by the model check", "unclear"),
+    # blind reads A-94 and A-95, 6 Dec 2026: what the version-2 candidates were held for, in records the scans miss
+    "background_drugs_named_as_tested": ("L-ctgov-75", ["DF000000012514"],
+        "The claim names abiraterone acetate, BEZ235 and prednisone as what \"can be used safely as tested\", but the "
+        "registry's arm escalated BEZ235 on fixed standard doses of abiraterone and prednisone (\"to determine the maximum "
+        "tolerated dose (MTD) of BEZ235 given in combination with continuous fixed doses of Abiraterone Acetate and "
+        "prednisone\"), so the dose-limiting toxicities its stop reason names bear on BEZ235 added to them, not on each "
+        "drug.", "read by a person or a blind read", None),
+    "supportive_drug_named_and_sequence_read_as_together": ("L-ctgov-75", ["DF000000006791"],
+        "The claim names pegfilgrastim (a G-CSF, by the registry's other names for it) among what \"can be used safely as "
+        "tested\" and calls the regimen a combination; the registry's arm gave doxorubicin and cyclophosphamide in cycles "
+        "1 to 4, then paclitaxel and gemcitabine in cycles 5 to 8, with bevacizumab from cycle 5, and the reason given for "
+        "this record's version 2 says the treatments were given together.", "read by a person or a blind read", None),
+    "posted_zeros_beside_a_toxicity_stop": ("L-ctgov-75", ["DF000000015230"],
+        "The posted result shown is the phase I count of dose-limiting toxicities, 0 at each of four doses (the registry's "
+        "second primary outcome, the first about safety), beside a stop for \"Interim analysis - toxicity\": a reader can "
+        "take the zeros as no toxicity, which the stop reason contradicts; the zeros count dose-limiting toxicities in the "
+        "phase I dose finding only.", "read by a person or a blind read", None),
 }
 
 
@@ -546,9 +582,9 @@ def main():
                  "gives every listing found wrong and taken out, with why; left_with_a_new_version every record that left a "
                  "class with a new version of it, which the class no longer finds. lesson is an ID in DeepFind's internal "
                  "lesson banks; says is complete without it. A listed record whose problem a new version of DeepFind's mapper "
-                 "fixes gets that version once it passes every check, its earlier version kept at its own address; DeepFind "
-                 "publishes only records that count against their claim, so no new version says unclear. Until then read a "
-                 "listed record with its problem in mind. A record not listed has no known problem, which is not proof it "
+                 "fixes gets that version once it passes every check, its earlier version kept at its own address; A listed "
+                 "record whose answer a reading confirms is unclear gets a version 2 that says unclear, with the reason (Web, "
+                 "6 Dec 2026). Until then read a listed record with its problem in mind. A record not listed has no known problem, which is not proof it "
                  "has none.",
         "made_by": "deepfind-pipeline review/known_problems.py",
         "records_with_a_known_problem": len(allids),

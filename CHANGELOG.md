@@ -2,6 +2,17 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, evening: known problems after the ninth blind read (A-95)
+
+| Issue | Evidence | Change | Test | Effect |
+|---|---|---|---|---|
+| `two_treatments_read_as_one` says "a singular verb" but read only " meets this trial" | A-95: DF000000006597 (NCT00671112) "Everolimus and Bortezomib shows a benefit", 009798, 010671, 015909, 022020 unlisted | `SINGULAR`: " meets this" and " shows a benefit", every singular verb the claim templates use | `test_the_plural_class_reads_every_singular_verb_the_claims_use` | 8 listed, was 3 |
+| A hold by the gate under brief v5.1, on grounds v5.2 did not change, dropped when v5.2 passed the record | DF000000014454 (NCT02125266, how the methotrexate was given), DF000000014842 (NCT02361814, a pilot with no bar, answer unclear) | listed by name, "read by the model check" (L-ctgov-74: a hold stands over a pass) | `test_what_a_check_held_stays_listed_when_a_later_run_passed_it` | 2 listed; 7 records' answer may be `unclear`, was 6 |
+| What the version-2 candidates were held for, in records the scans miss | A-94, A-95: DF000000012514 (BEZ235 escalated on fixed abiraterone and prednisone), DF000000006791 (pegfilgrastim named as tested; a sequence called a combination), DF000000015230 (phase I zero DLTs beside a toxicity stop) | listed by name (L-ctgov-75); a class for background and supportive drugs waits for mapper 0.13.3 | the same test | 3 listed |
+| The file's `about` said no version 2 says unclear | Web, 6 Dec 2026, about 17:45: a listed record whose answer a reading confirms is unclear gets a version 2 that says so | `about` follows | the store's approved docs | none |
+
+Known problems: 117 of 240, was 109.
+
 ## 2026-12-06, round 5: ClinicalTrials.gov mapper 0.13.2 and the first version 2s
 
 - **Issued:** 66 version 2s from run 47687318381 (mapper 0.13.1; the gate passed: the 12 records of the 24 trials stopped

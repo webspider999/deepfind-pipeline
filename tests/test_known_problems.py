@@ -168,3 +168,26 @@ def test_a_development_stop_is_outside_unless_the_trials_own_committee_or_data_i
     assert kp.stated_outside(rec("Development of XL999 was stopped due to cardiac toxicities in the subjects"))
     assert not kp.stated_outside(rec("Study was terminated due to cardiac toxicities in the subjects"))
     assert not kp.stated_outside(rec("The DSMB recommended stopping; development of X was halted"))
+
+
+def test_the_plural_class_reads_every_singular_verb_the_claims_use():
+    # A-95, 6 Dec 2026: the class says "a singular verb" but its scan read only " meets this trial", so DF000000006597
+    # (NCT00671112, "Everolimus and Bortezomib shows a benefit") and four more went unlisted
+    ctx = kp.Ctx({})
+    for verb in ("shows a benefit (this trial's primary outcomes measure only safety).",
+                 "meets this trial's primary outcome: Response."):
+        assert kp.c_plural(rec("NCT1", "x", claim=f'In the trial "T", Everolimus and Bortezomib {verb}'), ctx), verb
+        assert kp.c_plural(rec("NCT1", "x", claim=f'In the trial "T", A, B and C {verb}'), ctx), verb
+        assert not kp.c_plural(rec("NCT1", "x", claim=f'In the trial "T", Everolimus {verb}'), ctx), verb
+        assert not kp.c_plural(rec("NCT1", "x", claim=f'In the trial "T", the combination of A and B {verb}'), ctx), verb
+    # a plural verb is not this class's: "can be used safely" reads for one treatment or several alike
+    assert not kp.c_plural(rec("NCT1", "x", claim='In the trial "T", A and B can be used safely as tested.'), ctx)
+    # every singular verb the issued claims use is one the class reads (the claims' templates: meets, shows)
+    assert kp.SINGULAR.pattern == r" (meets this|shows a benefit)"
+
+
+def test_what_a_check_held_stays_listed_when_a_later_run_passed_it():
+    # L-ctgov-74: the gate under brief v5.1 held DF000000014454 (NCT02125266) and DF000000014842 (NCT02361814) on grounds
+    # brief v5.2 did not change, and v5.2 passed them; A-94 and A-95 read DF000000012514, 6791 and 15230 (L-ctgov-75)
+    named = {i for (_, ids, _, _, _) in kp.NAMED.values() for i in ids}
+    assert {"DF000000014454", "DF000000014842", "DF000000012514", "DF000000006791", "DF000000015230"} <= named
