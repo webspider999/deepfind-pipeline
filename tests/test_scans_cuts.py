@@ -275,3 +275,20 @@ def test_every_scan_keeps_finding_its_examples_and_a_class_scan_changes_only_wit
     assert gs.check_examples(two, ["quote_cut", "title_cut"], moved, {"NCT1": r}, {"title_cut": ["DF1", "DF9"],
                                                                                     "quote_cut": ["DF1"]}, {"DF1", "DF9"})
     assert gs.check_examples(good, ["quote_cut", "new_scan"], [], {}, {}, set())            # a scan with neither
+
+
+def test_the_baseline_compares_only_the_trials_it_was_counted_over():
+    # L-check-38 (6 Dec 2026): run 47679219428 (mapper 0.13.1, the code of the accepted re-map) failed its gate on rises of
+    # 1 to 5, from the 24 trials the registry stopped after the baseline's fetch; a rise among the baseline's own trials
+    # still fails, and the new trials' hits are named apart
+    from review.scans import compare
+    rec = lambda i, nct: {"id": i, "source": {"record_id": nct}}
+    records = [rec("DF900000000001", "NCT00000001"), rec("DF900000000002", "NCT00000002"), rec("DF900000099999", "NCT09999999")]
+    base = {"run": "b", "counts": {"quote_cut": 1}, "trials": ["NCT00000001", "NCT00000002"]}
+    risen, lines = compare({"quote_cut": 2}, {"quote_cut": ["DF900000000001", "DF900000099999"]}, records, base)
+    assert risen == [] and "quote_cut 1" in lines[0]
+    risen, _ = compare({"quote_cut": 2}, {"quote_cut": ["DF900000000001", "DF900000000002"]}, records, base)
+    assert risen == ["quote_cut 2 (was 1)"]
+    # a baseline that names no trials compares every record, as before
+    risen, _ = compare({"quote_cut": 2}, {"quote_cut": ["DF900000000001", "DF900000099999"]}, records, {"counts": {"quote_cut": 1}})
+    assert risen == ["quote_cut 2 (was 1)"]

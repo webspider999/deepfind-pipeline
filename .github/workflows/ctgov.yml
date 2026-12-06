@@ -83,16 +83,20 @@ jobs:
         # pass, or the run stops here and writes no records. The log names trials and expectations only, never record text.
         env:
           LIMIT: ${{ steps.lim.outputs.limit }}
+        # L-check-38 (6 Dec 2026): a failed gate no longer throws the run away unread. Its output is still encrypted, with
+        # gate.json saying it failed; review/issue.py refuses every record of such a run, and the last step fails the job.
         run: |
-          set -euo pipefail
-          python -I review/remap.py --repo . --run data --studies work/studies.jsonl --out /tmp/remap.json
+          set -uo pipefail
+          ok=true
+          python -I review/remap.py --repo . --run data --studies work/studies.jsonl --out /tmp/remap.json || ok=false
           if [ "$LIMIT" = "0" ]; then MISSING=""; else MISSING="--allow-missing"; fi
-          python -I review/gold.py --gold review/gold-ctgov.json --remap /tmp/remap.json --quiet $MISSING
+          python -I review/gold.py --gold review/gold-ctgov.json --remap /tmp/remap.json --quiet $MISSING || ok=false
           # every scan runs, with the registry entries, and none may rise above the last accepted run (A-88: 14 of 23 scans ran nowhere)
-          python -I review/scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl --baseline review/scan-baseline-ctgov.json --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail
+          python -I review/scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl --baseline review/scan-baseline-ctgov.json --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail || ok=false
           # every open gold item's own class scan still finds its record (lesson audit fix round, 5 Dec 2026)
-          python -I review/gold_scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl
+          python -I review/gold_scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl || ok=false
           rm -f /tmp/remap.json
+          printf '{"passed": %s}\n' "$ok" | tee data/ctgov/gate.json /tmp/gate.json
       - name: Encrypt the output and commit only the encrypted files to run-output
         env:
           TOKEN: ${{ github.token }}
@@ -118,6 +122,10 @@ jobs:
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
           if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
           git add runs
-          git commit -qm "Encrypted output of ctgov run $ID [skip ci]"
+          GATE="gate passed"; grep -q '"passed": true' /tmp/gate.json || GATE="GATE FAILED: no record of it may be issued"
+          git commit -qm "Encrypted output of ctgov run $ID ($GATE) [skip ci]"
           git push -q origin HEAD:run-output
-          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc ($GATE)"
+      - name: Fail the run if its gate failed
+        run: |
+          grep -q '"passed": true' /tmp/gate.json

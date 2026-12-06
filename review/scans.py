@@ -375,14 +375,35 @@ def main():
               f"gate: {len(zero)} scans at zero")
     risen = []
     if baseline is not None:
-        # every scan runs on every run and none may rise above the last accepted run's count (L-check-10; A-88: 14 of
-        # 23 scans ran in no workflow); a scan with no baseline yet counts from zero
-        risen = [f"{n} {c} (was {baseline.get('counts', {}).get(n, 0)})" for n, c in counts.items()
-                 if c > baseline.get("counts", {}).get(n, 0)]
-        print(("SCANS ROSE: " + ", ".join(risen)) if risen else f"no scan rose above {baseline.get('run', 'the baseline')}")
+        risen, lines = compare(counts, hits, records, baseline)
+        for x in lines:
+            print(x)
     if write:
-        json.dump({"run": write.split("/")[-1], "records": len(records), "counts": counts}, open(write, "w"), indent=1)
+        json.dump({"run": write.split("/")[-1], "records": len(records), "counts": counts,
+                   "trials": sorted({r["source"].get("record_id") for r in records})}, open(write, "w"), indent=1)
     return 1 if broken or risen else 0
+
+
+def compare(counts, hits, records, baseline):
+    """Every scan runs on every run and none may rise above the last accepted run's count (L-check-10; A-88: 14 of 23
+    scans ran in no workflow); a scan with no baseline yet counts from zero. When the baseline names the trials it was
+    counted over ("trials"), only records of those trials are compared (L-check-38, 6 Dec 2026: run 47679219428 failed
+    on rises of 1 to 5 that came with the 24 trials the registry stopped since the baseline's fetch); records of trials new
+    to the registry are counted and named apart, and every scan still blocks their first ID (issuable.py).
+    Returns (risen, report lines)."""
+    known = set(baseline.get("trials") or [])
+    base = baseline.get("counts", {})
+    lines = []
+    now = counts
+    if known:
+        new = {r["id"] for r in records if r["source"].get("record_id") not in known}
+        now = {n: sum(1 for i in hits.get(n, []) if i not in new) for n in counts}
+        fresh = {n: sum(1 for i in hits.get(n, []) if i in new) for n in counts}
+        lines.append(f"{len(new)} records of trials the baseline did not hold; scans finding them: "
+                     + (", ".join(f"{n} {c}" for n, c in fresh.items() if c) or "none"))
+    risen = [f"{n} {c} (was {base.get(n, 0)})" for n, c in now.items() if c > base.get(n, 0)]
+    lines.append(("SCANS ROSE: " + ", ".join(risen)) if risen else f"no scan rose above {baseline.get('run', 'the baseline')}")
+    return risen, lines
 
 
 if __name__ == "__main__":

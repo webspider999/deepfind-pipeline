@@ -211,6 +211,17 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
     return out, lines, refused
 
 
+def gate_failed(paths):
+    """The records files whose run's gate failed (L-check-38): since 6 Dec 2026 a run whose gate fails is still encrypted,
+    with gate.json beside its records saying so. A run from before has no gate.json and was kept only if its gate passed."""
+    out = []
+    for f in paths:
+        g = os.path.join(os.path.dirname(os.path.abspath(f)), "gate.json")
+        if os.path.isfile(g) and json.load(open(g)).get("passed") is not True:
+            out.append(g)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--format", required=True, help="checkout of negative-result-record (nrr.py)")
@@ -230,6 +241,9 @@ def main():
     ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    failed = gate_failed(a.records)
+    if failed:
+        sys.exit("refused: the run's own gate failed (" + ", ".join(failed) + "); no record of that run may be issued")
     nrr = load_module("nrr", os.path.join(a.format, "nrr.py"))
     gate = load_module("gate", os.path.join(HERE, "gate.py"))
     drafts = {}

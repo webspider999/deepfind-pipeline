@@ -222,3 +222,16 @@ def test_a_correction_issues_the_next_version_keeps_the_first_and_says_what_chan
     # the same correction again: the kept version is never written twice
     p = subprocess.run(cmd, capture_output=True, text=True)
     assert p.returncode != 0
+
+
+def test_no_record_of_a_run_whose_gate_failed_is_issued(tmp_path):
+    # L-check-38 (6 Dec 2026): a run whose gate fails is now encrypted and kept to be read, with gate.json saying so
+    from review.issue import gate_failed
+    run = tmp_path / "ctgov"
+    run.mkdir()
+    (run / "records.jsonl.gz").write_bytes(b"")
+    assert gate_failed([str(run / "records.jsonl.gz")]) == []          # before 6 Dec: no gate.json, kept only if passed
+    (run / "gate.json").write_text('{"passed": true}\n')
+    assert gate_failed([str(run / "records.jsonl.gz")]) == []
+    (run / "gate.json").write_text('{"passed": false}\n')
+    assert gate_failed([str(run / "records.jsonl.gz")]) == [str(run / "gate.json")]

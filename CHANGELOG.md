@@ -2,6 +2,22 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5, the run's gate: scans compared over the baseline's own trials (L-check-38)
+
+- **Found:** run 47679219428 (mapper 0.13.1, commit 78912ec, the code of the accepted re-map) failed its gate on rises of 1
+  to 5 in eight scans (no_condition 9,983 against 9,978; stop_on_another_trial 51 against 50). It fetched 46,323 trials and
+  made 30,331 records; the re-map the baseline was counted on had 46,299 and 30,319, fetched 3 Dec. Same code, so the
+  rises came with the 24 trials the registry stopped since. The gate then threw the run away unencrypted, so it could not
+  be read.
+- **Change:** `review/scan-baseline-ctgov.json` names the 30,319 trials it was counted over; `scans.compare()` compares
+  only records of those trials and names the records of new trials, with the scans that find them, apart (every scan
+  still blocks their first ID in `issuable.py`). The run's gate no longer stops before encryption: `gate.json` in the
+  encrypted output says whether it passed, the commit message says so, the last step fails the job, and
+  `review/issue.py` refuses every record of a run whose gate failed.
+- **Tests:** `test_the_baseline_compares_only_the_trials_it_was_counted_over`,
+  `test_no_record_of_a_run_whose_gate_failed_is_issued`; the workflow parsed, the gate's shell tried both ways.
+- **Effect:** the re-map against the new baseline: 0 records of new trials, no scan rose. The run is dispatched again.
+
 ## 2026-12-06, round 5, later: mapper 0.13.1, after the blind read A-93 (Web, 11:46: "only 91. Fix the 79 and check")
 
 A-93 read all 175 version-2 candidates of 0.13 and 90 sampled records against their registry entries (seed 20261206).
