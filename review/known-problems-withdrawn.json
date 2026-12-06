@@ -1,11 +1,61 @@
 {
- "about": "Listings found wrong after they were published, each with why. review/known_problems.py carries them into the store's known-problems.json (withdrawn_listings), and the store lets a listed record leave a class only with its version 2 or an entry here.",
+ "about": "Listings found wrong after they were published, each with why and who found it (read by DeepFind's build, read by a blind read, or read by a person). review/known_problems.py carries them into the store's known-problems.json (withdrawn_listings), and the store lets a listed record leave a class only with its version 2 or an entry here; a sentence here saying a record is listed in another class is checked against that class.",
  "withdrawn": [
   {
    "class": "efficacy_claim_on_a_safety_only_trial",
-   "ids": ["DF000000006597", "DF000000008537", "DF000000009507", "DF000000009798", "DF000000010089", "DF000000015812", "DF000000015909", "DF000000016976", "DF000000019110", "DF000000023184", "DF000000023766", "DF000000024057"],
-   "reason": "Each registered an outcome about whether the drug works as a secondary outcome (a response rate, progression-free survival, a disease activity score), so its stop for lack of efficacy may rest on its own result: the class now holds only trials that registered no such outcome. DF000000009507, DF000000015909 and DF000000024057 are listed under stop_may_rest_on_another_trial instead.",
-   "found_by": "DeepFind's reading of the 15 registry entries after its seventh blind read",
+   "ids": [
+    "DF000000006597",
+    "DF000000008537",
+    "DF000000009507",
+    "DF000000009798",
+    "DF000000010089",
+    "DF000000015812",
+    "DF000000015909",
+    "DF000000016976",
+    "DF000000019110",
+    "DF000000023184",
+    "DF000000023766",
+    "DF000000024057"
+   ],
+   "reason": "Each registered an outcome about whether the drug works as a secondary outcome (a response rate, progression-free survival, a disease activity score), so its stop for lack of efficacy may rest on its own result: the class now holds only trials that registered no such outcome. DF000000009507, DF000000015909 and DF000000024057 are listed under stop_may_rest_on_another_trial instead (DF000000009507 from 6 Dec 2026, after the eighth blind read found it in no class).",
+   "found_by": "read by DeepFind's build",
+   "date": "2026-12-06"
+  },
+  {
+   "class": "stop_may_rest_on_another_trial",
+   "ids": [
+    "DF000000003008",
+    "DF000000021341"
+   ],
+   "reason": "Each was matched only through other trials of its drug whose registry entries give no stop reason; a trial that gives no reason says nothing of a decision about the drug.",
+   "found_by": "read by a blind read",
+   "date": "2026-12-06"
+  },
+  {
+   "class": "stop_may_rest_on_another_trial",
+   "ids": [
+    "DF000000006791"
+   ],
+   "reason": "Matched through a trial of another drug: the two share only paclitaxel, given beside each tested drug, and the reason \"drug toxicity\", and ended more than two years apart.",
+   "found_by": "read by a blind read",
+   "date": "2026-12-06"
+  },
+  {
+   "class": "operation_named_in_a_safety_claim",
+   "ids": [
+    "DF000000002038"
+   ],
+   "reason": "The transplant is the whole treatment tested, with no drug beside it, so a stop for safety is the operation's own.",
+   "found_by": "read by a blind read",
+   "date": "2026-12-06"
+  },
+  {
+   "class": "operation_named_in_a_safety_claim",
+   "ids": [
+    "DF000000003687"
+   ],
+   "reason": "Its stop names the chemoradiotherapy's toxicity itself, so the stop is not read as the operation's by mistake.",
+   "found_by": "read by a blind read",
    "date": "2026-12-06"
   }
  ]

@@ -2,6 +2,30 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, later: the eighth blind read's pipeline items (A-92; Web, 00:58 Toronto: "go ahead")
+
+- **DF000000009507 relisted** (my mistake): the seventh-read withdrawal said it had moved to
+  `stop_may_rest_on_another_trial`; the tightened rule had dropped it (basiliximab is tested by ten organisations), so it
+  showed no known problem anywhere. A new path in the class lists extensions of earlier trials stopped for lack of
+  efficacy (`extension_stopped_for_efficacy`: "in subjects who completed previous basiliximab studies"), which also
+  lists DF000000016491. A corrected withdrawal now replaces its published words instead of standing beside them, and
+  the store checks every "listed under … instead".
+- **`stop_may_rest_on_another_trial` against its own words**: stops naming the sponsor's or company's decision in other
+  words ("terminated by the Sponsor", "decided to terminate", "voluntarily terminated") are listed (DF000000016976,
+  020468, 023378); the same-reason path reads a drug few organisations test, word for word the same reason, or a
+  shortened copy within six months (`same_reason`), so "drug toxicity" no longer joins two trials that share only
+  paclitaxel years apart (DF000000006791 withdrawn); common openings ("the study was terminated due to") are never a
+  matching key; a trial that gives no stop reason is never a match (DF000000003008, 021341 withdrawn). 45 → 47.
+- **`operation_named_in_a_safety_claim`** needs a drug beside the operation and a stop that does not name the operation
+  itself (DF000000002038, 003687 withdrawn). 7 → 5.
+- **No class quotes another trial**: the examples ("Incidence of Grade 3-4 Esophagitis", "gemcitabine, cisplatin and
+  therapeutic conventional surgery", "lopinavir/ritonavir with atazanavir, NCT00420355") showed on other trials' pages.
+- 156 of 240 listed; 49 whose answer may be wrong (47 + 3, one in both); 6 withdrawals in 5 entries.
+- Tests the eighth read showed missing: `test_the_eighth_reads_programme_cases` (sponsor wordings, a common drug years
+  apart, empty reasons, a drug three organisations test, an extension), `test_the_operation_class_needs_…`,
+  `test_no_class_quotes_another_trials_words`, `test_every_open_gold_item_stays_until_it_is_closed` (deleting one
+  passed), and "rows" in the groups scan's test.
+
 ## 2026-12-06: the seventh blind read's pipeline items (A-91; Web, 21:46: "go")
 
 - **`stop_may_rest_on_another_trial` widened to its own definition** (`review/known_problems.py`, `same_programme`): the

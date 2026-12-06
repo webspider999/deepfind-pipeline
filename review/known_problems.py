@@ -84,11 +84,19 @@ GENERIC = re.compile(r"^(?:the )?(?:study |trial )?(?:was |has been |is )?(?:sto
                      r"(?:interim )?futility analysis)$")
 
 
+# an opening every kind of stop shares is never a programme's own words (A-92: "the study was terminated due to " matched
+# an itacitinib trial to a corticosteroid one)
+GENERIC_OPENING = re.compile(r"^(?:the )?(?:study|trial|protocol)? ?(?:was |has been |is )?(?:stopped|terminated|withdrawn|halted|"
+                             r"discontinued|closed)(?: early| prematurely)?(?: due to| because of| for| based on)?(?: the| a| an)? ?")
+
+
 def text_keys(w):
     t = norm_text(w)
     if len(t) < 12 or GENERIC.match(t):
         return []
-    return [t] + ([t[:32]] if len(t) >= 32 else [])     # a typo or a shortened copy of one programme's text still matches
+    rest = GENERIC_OPENING.sub("", t)
+    # a typo or a shortened copy of one programme's text still matches, by its own words past any common opening
+    return [t] + ([rest[:32]] if len(rest) >= 32 else [])
 
 
 STOPPED = {"TERMINATED", "WITHDRAWN", "SUSPENDED"}
@@ -154,23 +162,29 @@ def same_programme(r, ctx) -> list:
             w = ended(s)
             if o == nct or not w or abs((w[0] - when[0]) * 12 + w[1] - when[1]) > WINDOW:
                 continue
-            reason = s["protocolSection"].get("statusModule", {}).get("whyStopped") or ""
-            if REGULATOR.search(reason) or (own_drug and who and org(s) == who and not RUNNING.search(reason)):
+            reason = (s["protocolSection"].get("statusModule", {}).get("whyStopped") or "").strip()
+            # a trial that gives no reason says nothing of a decision (A-92: DF000000021341, DF000000003008 matched only so)
+            if REGULATOR.search(reason) or (own_drug and who and org(s) == who and reason and not RUNNING.search(reason)):
                 out.add(o)
     return sorted(out)
 
 
 OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)|(?:other|another|separate|parallel|sister|parent|"
                      r"related|companion) (?:stud|trial)|(?:sponsor|company|corporate|business)(?:'s)? decision|all (?:ongoing |other )?"
-                     r"(?:stud|trial)|across (?:the )?(?:stud|trial))")
+                     r"(?:stud|trial)|across (?:the )?(?:stud|trial)|(?:terminated|stopped|discontinued|withdrawn|halted) by the "
+                     r"(?:sponsor|company)|(?:sponsor|company) (?:has )?(?:decided|chose|elected) to|decided to (?:terminate|stop|"
+                     r"discontinue|end)|voluntar(?:y|ily) (?:terminat|stop|discontinu|withdr)|(?:terminat|stop|discontinu)\w* "
+                     r"(?:the \w+ )?voluntarily)")
 
 
 @cls("stop_may_rest_on_another_trial", "L-ctgov-62", "flagged",
      "Counts against its claim on a stop that may rest on another trial of the same drug or on the programme's decision, "
-     "not on this trial's own result: its stop names the programme, the sponsor's decision or other trials; or another "
-     "trial of the same drug gives the same uncommon stop reason; or, within six months of it, the same organisation "
+     "not on this trial's own result: its stop names the programme, the sponsor's or company's decision or other trials; "
+     "or, within six months of it, another trial of the same drug, one few organisations test, gives the same uncommon "
+     "stop reason; or, within six months of it, the same organisation "
      "stopped another trial of the same drug, one few organisations test, for a reason that is not about running the "
-     "trial, or anyone stopped a trial of it naming a regulator or a market withdrawal. The format says evidence from outside a trial never "
+     "trial, or anyone stopped a trial of it naming a regulator or a market withdrawal; or it extends earlier trials of the "
+     "drug and stopped for lack of efficacy. The format says evidence from outside a trial never "
      "counts against its claim, so if the stop rests on such evidence the record's answer is unclear, not yes.", answer="unclear")
 def c_programme(r, ctx):
     if r["counts_against_claim"] != "yes":
@@ -180,7 +194,47 @@ def c_programme(r, ctx):
     nct = r["source"]["record_id"]
     mine = names(ctx.studies.get(nct))
     others = set().union(*[ctx.by_text.get(k, set()) for k in text_keys(why(r))]) - {nct}
-    return any(mine & names(ctx.studies.get(o)) for o in others) or bool(same_programme(r, ctx))
+    return bool(same_reason(r, ctx, others)) or bool(same_programme(r, ctx)) or extension_stopped_for_efficacy(r, ctx)
+
+
+def same_reason(r, ctx, others) -> list:
+    """Other trials giving the same uncommon stop reason that read as one decision about the drug (A-92: a 2010
+    chemotherapy-and-bevacizumab trial was matched to a 2013 dovitinib trial by "Drug toxicity" and paclitaxel):
+    word for word the same reason and a drug few organisations test (the six bardoxolone methyl trials stopped on
+    "IDMC recommendation for safety concerns", a year apart by their completion dates); word for word the same long
+    reason and any treatment in common ("Extreme toxicity of Pertuzumab and Erlotinib combination"); or a shortened copy,
+    ended within WINDOW months, sharing a drug few organisations test."""
+    me = ctx.studies.get(r["source"]["record_id"])
+    when = ended(me)
+    claim = r["claim"].lower()
+    mine = names(me)
+    own = {n for n in mine if len(ctx.orgs_by_name.get(n, ())) <= SINGLE_SPONSOR
+           and re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", claim)}
+    text = norm_text(why(r))
+    out = []
+    for o in sorted(others):
+        s = ctx.studies.get(o)
+        theirs = names(s)
+        same = norm_text(s["protocolSection"].get("statusModule", {}).get("whyStopped") or "") == text
+        w = ended(s)
+        near = bool(when and w and abs((w[0] - when[0]) * 12 + w[1] - when[1]) <= WINDOW)
+        if (same and own & theirs) or (same and len(text) >= 40 and mine & theirs) or (near and own & theirs):
+            out.append(o)
+    return out
+
+
+EXTENSION = re.compile(r"(?i)\b(?:open[- ]label extension|extension (?:study|trial|phase)|roll-?over|continuation (?:study|trial)|"
+                       r"(?:who|that) (?:have |had )?completed (?:a |the |an )?(?:previous|prior|parent|earlier|preceding|"
+                       r"lead-in|core)\b|completed (?:previous|prior|earlier) [\w-]+ stud)")
+
+
+def extension_stopped_for_efficacy(r, ctx) -> bool:
+    """An extension of earlier trials stopped for lack of efficacy: its verdict on efficacy rests on the parent trials
+    (A-92: DF000000009507, basiliximab maintenance "in subjects who completed previous basiliximab studies")."""
+    s = (ctx.studies.get(r["source"]["record_id"]) or {}).get("protocolSection", {})
+    text = " ".join([s.get("identificationModule", {}).get(k) or "" for k in ("briefTitle", "officialTitle")] +
+                    [s.get("descriptionModule", {}).get("briefSummary") or ""])
+    return "Negative" in (r.get("stop_reasons") or []) and bool(EXTENSION.search(text))
 
 
 SAFETY_ONLY_NOTE = re.compile(r"primary outcomes measure only (?:safety and drug levels in the body|safety|drug levels in the body)")
@@ -341,8 +395,8 @@ TOGETHER = re.compile(r"(?i)\bin combination\b|\bcombined with\b|\bco-?administ|
 # 5 Dec 2026, the lesson audit's fix round: every open gold item names a scan for its own class, and three of the
 # L-ctgov-45 classes (the gate's escapes, found by the blind audits A-65 and A-66) had none
 @cls("harm_measure_as_an_outcome_met", "L-ctgov-45", "flagged",
-     "The claim says a treatment 'meets' a primary outcome that measures harm or safety (\"Incidence of Grade 3-4 "
-     "Esophagitis\"), or the trial measured mainly safety; a stop then says nothing about whether the treatment works.")
+     "The claim says a treatment 'meets' a primary outcome that measures harm or safety, or the trial measured mainly "
+     "safety; a stop then says nothing about whether the treatment works.")
 def c_harm_measure(r, ctx):
     c, s = r["claim"], r["summary"]
     if r.get("counts_against_claim") != "yes" or " meets this trial" not in c:
@@ -353,20 +407,24 @@ def c_harm_measure(r, ctx):
 
 
 @cls("operation_named_in_a_safety_claim", "L-ctgov-45", "flagged",
-     "The safety claim names an operation or radiation as one of the treatments tested (\"gemcitabine, cisplatin and "
-     "therapeutic conventional surgery can be used safely\"), so a stop for the drugs' toxicity reads as the operation's.")
+     "The safety claim names an operation or radiation as one of the treatments tested beside drugs, so a stop for the "
+     "drugs' toxicity reads as the operation's.")
 def c_operation(r, ctx):
     c = r["claim"]
     if r.get("counts_against_claim") != "yes" or " can be used safely" not in c:
         return False
     front = c.split(" can be used safely")[0].split('", ', 1)[-1].lower()
-    return any(e.get("type") == "method" and OPERATION.search(e.get("name") or "") and (e.get("name") or "").lower() in front
-               for e in r.get("entities", []))
+    ops = [e for e in r.get("entities", []) if e.get("type") == "method" and OPERATION.search(e.get("name") or "")
+           and (e.get("name") or "").lower() in front]
+    drugs = [e for e in r.get("entities", []) if e.get("type") in ("drug", "biological") and
+             (e.get("name") or "").lower() in front]
+    # A-92: DF000000002038 tests the transplant alone; DF000000003687's stop names chemoradiotherapy's toxicity itself
+    return bool(ops and drugs) and not OPERATION.search(why(r))
 
 
 @cls("combination_read_as_separate_arms", "L-ctgov-45", "flagged",
-     "The record says the treatments were given in arms of their own, but the registry describes them given together "
-     "(lopinavir/ritonavir with atazanavir, NCT00420355): what was tested is the combination.")
+     "The record says the treatments were given in arms of their own, but the registry describes them given together: "
+     "what was tested is the combination.")
 def c_combination(r, ctx):
     if "(each in arms of its own)" not in r["claim"]:
         return False
@@ -457,7 +515,12 @@ def main():
     withdrawn = list(prev.get("withdrawn_listings", []))
     given = json.load(open(a.withdrawn, encoding="utf-8"))["withdrawn"] if os.path.exists(a.withdrawn) else []
     for w in given:
-        if w not in withdrawn:
+        # the same withdrawal (class and IDs) corrected in its words replaces the published one, never stands beside it
+        # (A-92: a withdrawal's false sentence had to be corrected, not left next to the true one)
+        same = [i for i, x in enumerate(withdrawn) if (x["class"], sorted(x["ids"])) == (w["class"], sorted(w["ids"]))]
+        if same:
+            withdrawn[same[0]] = w
+        else:
             withdrawn.append(w)
     gone = {(k, i) for k, c in prev["classes"].items() for i in c["ids"]} - \
         {(k, i) for k, c in out.items() for i in c["ids"]}

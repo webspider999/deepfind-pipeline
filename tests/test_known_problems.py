@@ -1,5 +1,6 @@
 """review/known_problems.py: the classes listed in the store's known-problems.json (5 Dec 2026). Made-up records shaped
 like issued ones; the real cases are in comments."""
+import re
 import sys
 from pathlib import Path
 
@@ -31,7 +32,8 @@ def test_a_programme_stop_shared_by_trials_of_one_drug_is_flagged_and_a_common_r
     text = "Hepatic Safety Signal Identified."
     ctx = kp.Ctx({"NCT1": study("NCT1", text, ["TAK-559 and metformin"]), "NCT2": study("NCT2", text, ["TAK-559"]),
                   "NCT3": study("NCT3", "Lack of efficacy", ["drugA"]), "NCT4": study("NCT4", "Lack of efficacy", ["drugA"])})
-    assert kp.c_programme(rec("NCT1", text), ctx)
+    # the claim names the drug tested, as the real records' claims do (A-92: the match reads the treatment the claim names)
+    assert kp.c_programme(rec("NCT1", text, claim='In the trial "T", TAK-559 added to metformin can be used safely.'), ctx)
     assert not kp.c_programme(rec("NCT3", "Lack of efficacy"), ctx)          # 122 trials say it: says nothing about whose
     assert not kp.c_programme(rec("NCT1", text, counts="unclear"), ctx)       # only records that count against are listed
     # "Development of XL999 was stopped" (NCT00277316) names the programme itself
@@ -106,3 +108,75 @@ def test_every_class_says_what_a_reader_may_get_wrong_and_where_it_comes_from():
         assert c["lesson"].startswith("L-") and c["kind"] in ("exact", "flagged") and len(c["says"]) > 40, key
     for key, (lesson, ids, says) in kp.NAMED.items():
         assert lesson.startswith("L-") and ids and all(i.startswith("DF0") for i in ids) and says, key
+
+
+def test_the_eighth_reads_programme_cases():
+    # A-92: stops naming the sponsor's decision in other words were missed (DF000000016976 NCT02882321, DF000000020468
+    # NCT03884517, DF000000023378 NCT05694247); a short common reason matched trials of other drugs years apart
+    # (DF000000006791 NCT00679029, "drug toxicity", through paclitaxel); trials giving no reason counted as matches
+    # (DF000000021341, DF000000003008); an extension of earlier trials stopped for lack of efficacy was missed
+    # (DF000000009507 NCT01061996, basiliximab maintenance). Made-up names and dates.
+    for words in ("The study was terminated by the Sponsor for apparent lack of effectiveness.",
+                  "Considering the safety risk, it is decided to terminate the test voluntarily",
+                  "The study was voluntarily terminated by the sponsor following emerging safety findings",
+                  "The programme was stopped"):
+        assert kp.OUTSIDE.search(words), words
+    ctx = kp.Ctx({
+        "NCT1": study("NCT1", "drug toxicity", ["paclitaxel", "drugq"], org="Univ", ended="2010-11"),
+        "NCT2": study("NCT2", "Drug toxicity", ["paclitaxel", "drugp"], org="Pharma", ended="2013-02"),
+        **{f"NCT{9 + i}": study(f"NCT{9 + i}", "x", ["paclitaxel"], org=f"O{i}") for i in range(4)},
+        "NCT3": study("NCT3", "Futility", ["drugs"], org="S Co", ended="2015-03"),
+        "NCT4": study("NCT4", "", ["drugs"], org="S Co", ended="2015-02"),
+        # a drug exactly three organisations test is still one sponsor's (A-92: SINGLE_SPONSOR 3 -> 1 passed every test)
+        "NCT5": study("NCT5", "Lack of efficacy", ["drugt"], org="T Co", ended="2016-05"),
+        "NCT6": study("NCT6", "Adverse events seen", ["drugt"], org="T Co", ended="2016-03"),
+        "NCT7": study("NCT7", "x", ["drugt"], org="U"), "NCT8": study("NCT8", "x", ["drugt"], org="V")})
+    claim = 'In the trial "T", {} shows a benefit.'
+    assert not kp.c_programme(rec("NCT1", "drug toxicity", claim=claim.format("drugq added to paclitaxel")), ctx)
+    assert not kp.c_programme(rec("NCT3", "Futility", claim=claim.format("drugs")), ctx)
+    assert kp.c_programme(rec("NCT5", "Lack of efficacy", claim=claim.format("drugt")), ctx)
+    ext = {"protocolSection": {"identificationModule": {"nctId": "NCT20", "organization": {"fullName": "C"},
+                                                        "briefTitle": "Drug B maintenance in subjects who completed "
+                                                                      "previous drug B studies"},
+                               "statusModule": {"whyStopped": "lack of efficacy", "overallStatus": "TERMINATED"},
+                               "armsInterventionsModule": {"interventions": [{"name": "drugb"}]}, "designModule": {},
+                               "outcomesModule": {}}}
+    r = rec("NCT20", "lack of efficacy", claim=claim.format("drugb"))
+    r["stop_reasons"] = ["Negative"]
+    assert kp.c_programme(r, kp.Ctx({"NCT20": ext}))
+
+
+def test_the_operation_class_needs_a_drug_beside_the_operation_and_a_stop_that_does_not_name_it():
+    # A-92: DF000000002038 (NCT00297193) tests a transplant alone; DF000000003687 (NCT00402883) stopped on
+    # "bevacizumab and chemoradiotherapy toxicity". Made-up names.
+    claim = 'In the trial "T", {} can be used safely.'
+    def r_(front, why, ents):
+        x = rec("NCT1", why, claim=claim.format(front))
+        x["entities"] = ents
+        return x
+    surg = {"type": "method", "name": "conventional surgery"}
+    drug = {"type": "drug", "name": "drugx"}
+    assert kp.c_operation(r_("drugx and conventional surgery", "Toxicity of drugx", [surg, drug]), kp.Ctx({}))
+    assert not kp.c_operation(r_("conventional surgery", "Toxicity", [surg]), kp.Ctx({}))
+    assert not kp.c_operation(r_("drugx and conventional surgery", "drugx and radiotherapy toxicity", [surg, drug]),
+                              kp.Ctx({}))
+
+
+def test_no_class_quotes_another_trials_words():
+    # A-92: "Incidence of Grade 3-4 Esophagitis" and "gemcitabine, cisplatin and therapeutic conventional surgery" showed on
+    # the pages of other trials, where a model may take them for that trial's
+    for key, c in kp.CLASSES.items():
+        assert not re.search(r"NCT\d{8}|Esophagitis|gemcitabine|lopinavir", c["says"]), key
+
+
+def test_every_open_gold_item_stays_until_it_is_closed():
+    # A-92: deleting an open gold item (NCT00420355) passed every test and gold_scans; an item leaves the open list only by
+    # being closed (status changed), never by being deleted
+    import json, os
+    g = json.load(open(os.path.join(os.path.dirname(__file__), "..", "review", "gold-ctgov.json"), encoding="utf-8"))
+    ncts = {i["nct"] for i in g["items"]}
+    for n in ("NCT00082212 NCT00102791 NCT00120289 NCT00277316 NCT00300885 NCT00420355 NCT00526890 NCT00550498 "
+              "NCT00562016 NCT00762684 NCT00762957 NCT00890097 NCT00900549 NCT00905398 NCT00930020 NCT00991887 "
+              "NCT01032915 NCT01230827 NCT01319539 NCT01416181 NCT01601873 NCT01611662 NCT01640249 NCT02310763 "
+              "NCT02510911 NCT02952586 NCT03030131 NCT03387267").split():
+        assert n in ncts, n

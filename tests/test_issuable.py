@@ -89,6 +89,9 @@ def test_a_first_line_naming_no_condition_is_found():
 def test_hidden_groups_and_groups_that_add_up_past_enrolment_are_found():
     # NCT01640249 LY3006072: "(and 2 more groups)" hid 6 of 6 with side effects on 40 mg
     assert "groups_hidden" in hits(rec(outcome="Posted: A (n=5) 1; B (n=5) 2 (and 2 more groups)."))
+    # A-92: the scan without "rows" passed every test; registries post rows and categories as well as groups
+    assert "groups_hidden" in hits(rec(outcome="Posted: A 1; B 2 (and 3 more rows)."))
+    assert "groups_hidden" in hits(rec(outcome="Posted: A 1; B 2 (and 4 more categories)."))
     # NCT02310763 domagrozumab: 80 + 78 + 76 shown for 121 enrolled (dose periods, not arms)
     assert "groups_overlap" in hits(rec(enrolled=121, outcome="Posted: 5 mg (n=80) 66; 20 mg (n=78) 57; 40 mg (n=76) 59."))
     assert "groups_overlap" not in hits(rec(enrolled=121, outcome="Posted: A (n=60) 6; B (n=61) 5."))
