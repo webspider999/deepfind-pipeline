@@ -453,7 +453,15 @@ NAMED = {  # findings read by a person, a blind read or the gate that no scan ab
     "posted_group_named_by_its_starting_dose": ("L-ctgov-74", ["DF000000012611"],
         "Its posted result names the group as the registry does (\"Desipramine HCl 25 mg\"), but every patient started at "
         "25 mg and the dose was raised weekly over 6 weeks, up to 450 mg or the most each could take, so the result is "
-        "not for a 25 mg dose."),
+        "not for a 25 mg dose.", "read by the model check", None),
+    # Web, 6 Dec 2026 ("Trial's own unless it says otherwise"): blind read A-93 had withdrawn this listing; Web's rule
+    # lists it again, by name, since a scan never overturns a reading (main(): withdrawn pairs stay out of scan classes)
+    "stop_names_the_drugs_development_stopped": ("L-ctgov-62", ["DF000000001747"],
+        "Counts against its claim on a stop whose reason says the drug's development was stopped (\"Development of XL999 "
+        "was stopped due to cardiac toxicities in the subjects\"): a decision beyond this trial. DeepFind reads such a stop "
+        "as outside evidence unless the reason names this trial's own committee, analysis or data (6 Dec 2026), and the "
+        "format says evidence from outside a trial never counts against its claim, so the record's answer is unclear, "
+        "not yes.", "read by a person or a blind read", "unclear"),
 }
 
 
@@ -484,23 +492,28 @@ def main():
     missing = [r["id"] for r in issued if r["source"]["record_id"] not in ctx.studies]
     if missing:
         sys.exit(f"the run holds no registry entry for {len(missing)} issued records: {missing[:5]}")
+    # a listing a reading withdrew stays out of its scan class: a scan never overturns a reading; a new reading lists it
+    # again by name (NAMED)
+    prev_path = os.path.join(a.store, "known-problems.json")
+    prev = json.load(open(prev_path, encoding="utf-8")) if os.path.exists(prev_path) else {"classes": {}}
+    given = json.load(open(a.withdrawn, encoding="utf-8"))["withdrawn"] if os.path.exists(a.withdrawn) else []
+    read_out = {(w["class"], i) for w in list(prev.get("withdrawn_listings", [])) + given for i in w["ids"]}
     out = collections.OrderedDict()
     for key, c in CLASSES.items():
-        ids = [r["id"] for r in issued if c["check"](r, ctx)]
+        ids = [r["id"] for r in issued if c["check"](r, ctx) and (key, r["id"]) not in read_out]
         if not ids:                                    # a class with no issued record says nothing here (A-90)
             continue
         out[key] = {"lesson": c["lesson"], "found_by": "scan, exact" if c["kind"] == "exact" else "scan, to be read",
                     "says": c["says"], "ids": ids}
         if c.get("answer"):
             out[key]["answer_if_confirmed"] = c["answer"]
-    for key, (lesson, ids, says) in NAMED.items():
-        out[key] = {"lesson": lesson, "found_by": "read by a person or a blind read", "says": says, "ids": ids}
+    for key, (lesson, ids, says, found_by, answer) in NAMED.items():
+        out[key] = {"lesson": lesson, "found_by": found_by, "says": says, "ids": ids}
+        if answer:
+            out[key]["answer_if_confirmed"] = answer
     # A listed record leaves a class only with its version 2 or by a withdrawal with its reason, kept in the file for good
     # (A-91 follow-up: 12 of the first 15 safety-only listings were wrong; the store refuses a pair that leaves silently)
-    prev_path = os.path.join(a.store, "known-problems.json")
-    prev = json.load(open(prev_path, encoding="utf-8")) if os.path.exists(prev_path) else {"classes": {}}
     withdrawn = list(prev.get("withdrawn_listings", []))
-    given = json.load(open(a.withdrawn, encoding="utf-8"))["withdrawn"] if os.path.exists(a.withdrawn) else []
     for w in given:
         # the same withdrawal (class and IDs) corrected in its words replaces the published one, never stands beside it
         # (A-92: a withdrawal's false sentence had to be corrected, not left next to the true one)

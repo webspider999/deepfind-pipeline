@@ -99,8 +99,11 @@ def test_mechanical_classes():
 def test_every_class_says_what_a_reader_may_get_wrong_and_where_it_comes_from():
     for key, c in kp.CLASSES.items():
         assert c["lesson"].startswith("L-") and c["kind"] in ("exact", "flagged") and len(c["says"]) > 40, key
-    for key, (lesson, ids, says) in kp.NAMED.items():
+    for key, (lesson, ids, says, found_by, answer) in kp.NAMED.items():
         assert lesson.startswith("L-") and ids and all(i.startswith("DF0") for i in ids) and says, key
+        # the store's vocabulary (tools/check_store.py FOUND_BY); an answer only with the store's words for it
+        assert found_by in ("read by a person or a blind read", "read by the model check"), key
+        assert answer in (None, "unclear") and (answer is None or "the record's answer is unclear, not yes" in says), key
 
 
 def test_an_extension_stopped_for_lack_of_efficacy_is_listed_unless_its_reason_names_its_own_part():
