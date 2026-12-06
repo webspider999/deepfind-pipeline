@@ -21,6 +21,8 @@ Every fix is logged here: the issue, the evidence, the change, the test that gua
 - **No class quotes another trial**: the examples ("Incidence of Grade 3-4 Esophagitis", "gemcitabine, cisplatin and
   therapeutic conventional surgery", "lopinavir/ritonavir with atazanavir, NCT00420355") showed on other trials' pages.
 - 156 of 240 listed; 49 whose answer may be wrong (47 + 3, one in both); 6 withdrawals in 5 entries.
+- The format checkout moved to v0.1.4 (4ba0775) in all four workflows (the validator enforces the spec's named-rules
+  form; no issued record changes).
 - Tests the eighth read showed missing: `test_the_eighth_reads_programme_cases` (sponsor wordings, a common drug years
   apart, empty reasons, a drug three organisations test, an extension), `test_the_operation_class_needs_…`,
   `test_no_class_quotes_another_trials_words`, `test_every_open_gold_item_stays_until_it_is_closed` (deleting one
