@@ -24,8 +24,9 @@ Known problems: 117 of 240, was 109.
 - **Mapper 0.13.2 (Web, 6 Dec: "Trial's own unless it says otherwise"):** a stop that names the drug's development, the
   programme, every trial or a regulator is outside evidence unless it names this trial's own committee, analysis, data or
   part; its people alone ("cardiac toxicities in the subjects") do not show whose data the decision rested on. Re-map of
-  run 47687318381: exactly one record changes, NCT00277316 (DF000000001747), `yes` to `unclear`; gold 82 of 82, no scan
-  rose. Its gold item now expects `unclear`.
+  run 47687318381 (its 46,323 trials with a stop reason, mapper 0.13.1 at 78912ec against 0.13.2; repeated on 6 Dec,
+  evening, after A-95 found it unchecked): exactly one record changes, NCT00277316 (DF000000001747), `yes` to `unclear`;
+  gold 82 of 82, no scan rose. Its gold item now expects `unclear`.
 - **Known problems:** a record leaves a class with a new version the class no longer finds, kept in
   `left_with_a_new_version` (the store's history check holds that it came in the same push); the file's about text no
   longer says version 2 records `unclear` answers; `posted_group_named_by_its_starting_dose` lists DF000000012611 (the
@@ -56,8 +57,9 @@ Known problems: 117 of 240, was 109.
 ## 2026-12-06, round 5, the run's gate: scans compared over the baseline's own trials (L-check-38)
 
 - **Found:** run 47679219428 (mapper 0.13.1, commit 78912ec, the code of the accepted re-map) failed its gate on rises of 1
-  to 5 in eight scans (no_condition 9,983 against 9,978; stop_on_another_trial 51 against 50). It fetched 46,323 trials and
-  made 30,331 records; the re-map the baseline was counted on had 46,299 and 30,319, fetched 3 Dec. Same code, so the
+  to 5 in eight scans (no_condition 9,983 against 9,978; stop_on_another_trial 51 against 50). Of the trials it fetched,
+  46,323 gave a stop reason, and it made 30,331 records; the re-map the baseline was counted on had 46,299 and 30,319,
+  fetched 3 Dec. Same code, so the
   rises came with the 24 trials the registry stopped since. The gate then threw the run away unencrypted, so it could not
   be read.
 - **Change:** `review/scan-baseline-ctgov.json` names the 30,319 trials it was counted over; `scans.compare()` compares
