@@ -44,13 +44,13 @@ def test_a_stop_is_listed_on_what_its_own_reason_names_never_on_other_trials_sto
                   "Company decision taken in light of demands by certain national health authorities"):
         assert kp.c_programme(rec("NCT9", words), kp.Ctx({})), words
     # who stopped it is not on what (A-93: IACS-010759, CorNeat KPro, BAT8003), and the trial's own committee, analysis,
-    # data, part or people are its own (ravulizumab's IDMC, SABRE's "data collected", XL999's "subjects", AFFINITY's Part 1)
+    # data or part are its own (ravulizumab's IDMC, SABRE's "data collected", AFFINITY's Part 1); its people alone no longer
+    # make a named development stop its own (Web, 6 Dec 2026: XL999's "subjects", see the test below)
     for words in ("The study was terminated by the Sponsor for apparent lack of effectiveness.",
                   "Considering the safety risk, it is decided to terminate the test voluntarily",
                   "The study was voluntarily terminated by the sponsor following emerging safety findings",
                   "The IDMC recommended the study be discontinued due to lack of efficacy",
                   "Based on data collected, the combination appeared to be poorly tolerated",
-                  "Development of XL999 was stopped due to cardiac toxicities in the subjects",
                   "Part 1 of the study did not meet its primary endpoint; the programme was stopped"):
         assert not kp.c_programme(rec("NCT9", words), kp.Ctx({})), words
     # the trial's own acronym or study code is the trial itself (A-93: PASSPORT, 251PP301)
@@ -155,3 +155,13 @@ def test_every_open_gold_item_stays_until_it_is_closed():
               "NCT01032915 NCT01230827 NCT01319539 NCT01416181 NCT01601873 NCT01611662 NCT01640249 NCT02310763 "
               "NCT02510911 NCT02952586 NCT03030131 NCT03387267").split():
         assert n in ncts, n
+
+
+def test_a_development_stop_is_outside_unless_the_trials_own_committee_or_data_is_named():
+    # Web, 6 Dec 2026 ("Trial's own unless it says otherwise"); NCT00277316 (DF000000001747): "Development of XL999 was
+    # stopped due to cardiac toxicities in the subjects" names the drug's development stopped; "the subjects" does not show
+    # whose data the decision rested on. The same trial's own stop with its own people stays its own.
+    rec = lambda w: {"counts_against_claim": "yes", "source": {"original_labels": {"whyStopped": w}}}
+    assert kp.stated_outside(rec("Development of XL999 was stopped due to cardiac toxicities in the subjects"))
+    assert not kp.stated_outside(rec("Study was terminated due to cardiac toxicities in the subjects"))
+    assert not kp.stated_outside(rec("The DSMB recommended stopping; development of X was halted"))

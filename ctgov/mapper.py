@@ -24,9 +24,9 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13.1"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13.2"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
-RULES = "rules:deepfind-ctgov@0.13.1"
+RULES = "rules:deepfind-ctgov@0.13.2"
 STUDY_URL = "https://clinicaltrials.gov/study/"
 SUMMARY_MAX = 300
 

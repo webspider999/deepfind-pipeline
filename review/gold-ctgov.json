@@ -910,13 +910,13 @@
    "found_by": "A-86, A-88; Web, 5 Dec 2026",
    "note": "'Development of XL999 was stopped': the programme's decision, one of six XL999 trials with the same stop; issued",
    "expect": {
-    "counts": "yes"
+    "counts": "unclear"
    },
    "class_scans": [
     "stop_on_another_trial"
    ],
    "fixed_by": "mapper 0.13 (round 5)",
-   "changed": "mapper 0.13.1 (A-93, a blind read with the registry entries open): TAK-559's hepatic safety signal and XL999's cardiac toxicities \"in the subjects\" were seen in these trials among the rest; reading the other trials of the drug as the evidence left it counting nowhere, so each counts its own"
+   "changed": "mapper 0.13.1 (A-93, a blind read with the registry entries open): TAK-559's hepatic safety signal and XL999's cardiac toxicities \"in the subjects\" were seen in these trials among the rest; reading the other trials of the drug as the evidence left it counting nowhere, so each counts its own Then mapper 0.13.2 (Web, 6 Dec 2026, \"Trial's own unless it says otherwise\": a stop naming the drug's development stopped is outside evidence unless it names this trial's own committee, analysis or data; \"in the subjects\" does not): unclear."
   },
   {
    "nct": "NCT03088735",

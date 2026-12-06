@@ -142,6 +142,17 @@ def own_names(study) -> list:
     return [x for x in out if len(x) >= 4]
 
 
+# Web, 6 Dec 2026 ("Trial's own unless it says otherwise"): a stop that names the programme, the drug's development, every
+# trial or a regulator is outside evidence unless the reason shows this trial's own committee, analysis or data; its
+# people alone ("cardiac toxicities in the subjects", NCT00277316) do not show whose data the decision rested on
+OWN_PEOPLE = re.compile(r"(?i)\b(?:the|these) (?:subjects|patients|participants)\b|\bthe first \w+ (?:patients|subjects|"
+                        r"participants)\b|\bpatients? enrolled\b")
+
+
+def _own_beyond_people(w: str) -> bool:
+    return any(not OWN_PEOPLE.fullmatch(m.group(0)) for m in OWN_EVIDENCE.finditer(w))
+
+
 def stated_outside(r, study=None):
     """Mapper 0.13.1 (A-93): the evidence beyond the trial that a stop counting against its claim names in its own reason
     (another or a parent study, the programme or the drug's development stopped, every trial of the drug, a regulator's
@@ -157,7 +168,8 @@ def stated_outside(r, study=None):
     if not m:
         return None
     named_other = OTHER_STUDY.search(w) and not any(n.lower() in w.lower() for n in own_names(study))
-    if not named_other and (OWN_EVIDENCE.search(w) or any(n.lower() in w.lower() for n in own_names(study))):
+    own = _own_beyond_people(w) if not OTHER_STUDY.search(w) else OWN_EVIDENCE.search(w)
+    if not named_other and (own or any(n.lower() in w.lower() for n in own_names(study))):
         return None
     return f"its stop reason names evidence or a decision beyond this trial (\"{m.group(0).strip()}\")"
 
@@ -436,7 +448,13 @@ def c_shared_claim(r, ctx):
     return SHARED[r["claim"]] > 1
 
 
-NAMED = {}  # findings read by a person or a blind read that no scan above covers: (lesson, IDs, says)
+NAMED = {  # findings read by a person, a blind read or the gate that no scan above covers: (lesson, IDs, says)
+    # the gate under brief v5.2, 6 Dec 2026: the posted group carries the starting dose, every patient's dose was raised
+    "posted_group_named_by_its_starting_dose": ("L-ctgov-74", ["DF000000012611"],
+        "Its posted result names the group as the registry does (\"Desipramine HCl 25 mg\"), but every patient started at "
+        "25 mg and the dose was raised weekly over 6 weeks, up to 450 mg or the most each could take, so the result is "
+        "not for a 25 mg dose."),
+}
 
 
 def load_run(run):
@@ -494,6 +512,14 @@ def main():
     gone = {(k, i) for k, c in prev["classes"].items() for i in c["ids"]} - \
         {(k, i) for k, c in out.items() for i in c["ids"]}
     allowed = {(w["class"], i) for w in withdrawn for i in w["ids"]}
+    # round 5 (6 Dec 2026): a record also leaves a class with a new version that the class no longer finds; the store's
+    # check_history.py holds that the new version came in the same push, and the move is kept here for good
+    left = list(prev.get("left_with_a_new_version", []))
+    version = {r["id"]: r["version"] for r in issued}
+    moved = sorted(x for x in gone - allowed if version.get(x[1], 1) > 1)
+    have = {(x["class"], x["id"], x["version"]) for x in left}
+    left += [{"class": k, "id": i, "version": version[i]} for k, i in moved if (k, i, version[i]) not in have]
+    allowed |= set(moved)
     silent = sorted(gone - allowed)
     if silent:
         sys.exit(f"{len(silent)} listed records would leave their class with no withdrawal and its reason: {silent[:5]}")
@@ -503,14 +529,14 @@ def main():
                  "found, and, where the class may make the record's answer wrong, the answer the format gives if a "
                  "reading of the record confirms it (answer_if_confirmed): the format says evidence from outside a trial "
                  "never counts against its claim. The record itself still carries its first answer, which the format's "
-                 "validator works out from the classifier's stop reasons. Version 2 of each listed record says what the "
-                 "reading found; where the stop rests on another trial or the programme, it records that as format "
-                 "0.1.3 lets DeepFind's named rules do (the stop reason Another Study, replacing the classifier's, with "
-                 "the evidence named in the outcome), which the validator works out as unclear. This file is also served at https://deepfind.com/known-problems.json. withdrawn_listings "
-                 "gives every listing found wrong and taken out, with why. lesson is an ID in DeepFind's internal lesson "
-                 "banks; says is complete without it. Every listed record gets version 2 once serving earlier versions is built; until then read a listed "
-                 "record with its problem in mind. A record not listed has no known problem, which is not proof it has "
-                 "none.",
+                 "validator works out from the classifier's stop reasons. This file is also served at https://deepfind.com/known-problems.json. withdrawn_listings "
+                 "gives every listing found wrong and taken out, with why; left_with_a_new_version every record that left a "
+                 "class with a new version of it, which the class no longer finds. lesson is an ID in DeepFind's internal "
+                 "lesson banks; says is complete without it. A listed record whose problem a new version of DeepFind's mapper "
+                 "fixes gets that version once it passes every check, its earlier version kept at its own address; DeepFind "
+                 "publishes only records that count against their claim, so no new version says unclear. Until then read a "
+                 "listed record with its problem in mind. A record not listed has no known problem, which is not proof it "
+                 "has none.",
         "made_by": "deepfind-pipeline review/known_problems.py",
         "records_with_a_known_problem": len(allids),
         "issued": len(issued),
@@ -518,6 +544,8 @@ def main():
     }
     if withdrawn:
         doc["withdrawn_listings"] = withdrawn
+    if left:
+        doc["left_with_a_new_version"] = left
     json.dump(doc, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     open(a.out, "a").write("\n")
     for k, v in out.items():

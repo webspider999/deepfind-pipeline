@@ -2,6 +2,26 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5: ClinicalTrials.gov mapper 0.13.2 and the first version 2s
+
+- **Issued:** 66 version 2s from run 47687318381 (mapper 0.13.1; the gate passed: the 12 records of the 24 trials stopped
+  since the baseline's fetch named apart, no scan rose; the run equals the re-map but for 3 registry entries updated on
+  4 Dec). Each passed the gate (Opus 5.5, brief v5.2), every scan and gold item, and blind read A-94; each reason it
+  publishes was read blind too (6 rewritten from A-94's notes). 10 of the 76 clean candidates stay at version 1: A-94 or
+  the gate found them misleading (L-ctgov-73), and DF000000012611 because the gate holds its first version for a posted
+  group named by its starting dose, which version 2 keeps.
+- **Mapper 0.13.2 (Web, 6 Dec: "Trial's own unless it says otherwise"):** a stop that names the drug's development, the
+  programme, every trial or a regulator is outside evidence unless it names this trial's own committee, analysis, data or
+  part; its people alone ("cardiac toxicities in the subjects") do not show whose data the decision rested on. Re-map of
+  run 47687318381: exactly one record changes, NCT00277316 (DF000000001747), `yes` to `unclear`; gold 82 of 82, no scan
+  rose. Its gold item now expects `unclear`.
+- **Known problems:** a record leaves a class with a new version the class no longer finds, kept in
+  `left_with_a_new_version` (the store's history check holds that it came in the same push); the file's about text no
+  longer says version 2 records `unclear` answers; `posted_group_named_by_its_starting_dose` lists DF000000012611 (the
+  gate, L-ctgov-74).
+- **Tests:** `test_a_development_stop_is_outside_unless_the_trials_own_committee_or_data_is_named`; the A-93 test's XL999
+  case follows Web's rule.
+
 ## 2026-12-06, round 5: gate brief v5.2, whose evidence a stop rests on (Web, 14:xx Toronto: "Trial's own unless it says otherwise")
 
 - **Found:** the gate under brief v5.1 held 61 of the 240 live records; 44 of those holds were the one sign v5.1 still
