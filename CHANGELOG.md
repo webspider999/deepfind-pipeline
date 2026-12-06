@@ -2,6 +2,33 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06: the seventh blind read's pipeline items (A-91; Web, 21:46: "go")
+
+- **`stop_may_rest_on_another_trial` widened to its own definition** (`review/known_problems.py`, `same_programme`): the
+  ancrod trials (NCT00141011, NCT00300196, both "Futility", one sponsor, both ended 2008-12), 851B gel, plasmin, TAC-101 and
+  GTX-102 were left out because a common stop reason never matched. Now also: within six months, the same organisation
+  stopped another trial of the same drug, one at most three organisations test, for a reason not about running the trial
+  (accrual, funding, supply); or anyone stopped a trial of it naming a market withdrawal or health authorities' demands
+  (rimonabant, NCT00603109, beside Sanofi's trials stopped on such demands in 2009). Measured on run 47190096579 and read
+  match by match before keeping: 23 → 45 issued records. A first version (any shared treatment, same organisation)
+  flagged 36 more; reading them showed common drugs given beside the tested one (cisplatin, rituximab, cyclophosphamide)
+  at large centres, so only a treatment few organisations test matches, and a regulator's procedural notes do not.
+  Test: `test_one_sponsors_drug_stopped_twice_in_months_is_one_decision_whatever_the_words`.
+- **`efficacy_claim_on_a_safety_only_trial` narrowed**: reading the 15 listed entries showed 12 registered an efficacy
+  outcome as a secondary outcome (response rate, PFS, DAS28, "efficacy of hydroxyurea"), so their stop may rest on
+  their own result and `yes` can stand; the class now holds only trials with no efficacy outcome at all (3), by the
+  mapper's own outcome tests, and is flagged, to be read, not exact (an investigator's own observation is not outside
+  evidence). The 12 leave the class through `review/known-problems-withdrawn.json`, carried into the store's
+  `withdrawn_listings` with the reason; the tool refuses any listing that would leave silently. Test:
+  `test_the_safety_only_class_matches_every_phrase_the_mapper_writes_and_only_trials_with_no_efficacy_measure`.
+- **The answer field says what it is**: `answer_if_confirmed` (was `answer_by_the_format`): the answer the format gives
+  if a reading confirms the stop rests on outside evidence. The format's validator works the record's answer out from
+  the classifier's stop reasons and gave `yes`, so "by the format's own rule" was not true of the validator (A-91's
+  first finding); version 2 records a confirmed reading by DeepFind's named rules (format 0.1.3). 48 records.
+  Test: `test_the_two_classes_that_change_the_answer_say_so` (dropping the answer passed every test).
+- **Same-day registration** is registered in advance ("on or before", as the format says): a test holds it (A-91: `<`
+  for `<=` passed every test).
+
 ## 2026-12-05, late night: format v0.1.2
 
 - The format checkout moved to v0.1.2 (9baa6de) in all four workflows that check records with it. 0.1.2 changed no field:

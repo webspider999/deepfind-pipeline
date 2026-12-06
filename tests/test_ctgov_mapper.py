@@ -206,6 +206,7 @@ def test_long_names_still_fit_one_sentence():
 def test_registered_in_advance():
     f = mapper._registered_in_advance
     assert f("2015-01-10", "2015-03-01") is True
+    assert f("2019-03-15", "2019-03-15") is True      # submitted on the start day: on or before (A-91: "<" passed every test)
     assert f("2015-04-10", "2015-03-01") is False
     assert f("2015-01-10", "2015-03") is True
     assert f("2015-03-10", "2015-03") is None

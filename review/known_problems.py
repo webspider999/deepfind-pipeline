@@ -19,6 +19,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from ctgov import mapper  # noqa: E402  the mapper's own outcome tests, so the class and the claim agree
+
 ELL = "…"
 CLASSES = collections.OrderedDict()
 
@@ -88,13 +91,73 @@ def text_keys(w):
     return [t] + ([t[:32]] if len(t) >= 32 else [])     # a typo or a shortened copy of one programme's text still matches
 
 
+STOPPED = {"TERMINATED", "WITHDRAWN", "SUSPENDED"}
+WINDOW = 6          # months: trials of one drug and sponsor stopped this close together read as one decision (A-91)
+
+
+def org(study):
+    return norm_text(((study or {}).get("protocolSection", {}).get("identificationModule", {}).get("organization") or {})
+                     .get("fullName") or "")
+
+
+def ended(study):
+    """(year, month) the registry gives the trial's completion (or primary completion), or None"""
+    sm = (study or {}).get("protocolSection", {}).get("statusModule", {})
+    d = (sm.get("completionDateStruct") or sm.get("primaryCompletionDateStruct") or {}).get("date") or ""
+    m = re.match(r"(\d{4})-(\d{2})", d)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
 class Ctx:
     def __init__(self, studies):
         self.studies = studies
         self.by_text = collections.defaultdict(set)
+        self.stopped_by_name = collections.defaultdict(set)
+        self.orgs_by_name = collections.defaultdict(set)
         for nct, s in studies.items():
-            for k in text_keys(s["protocolSection"].get("statusModule", {}).get("whyStopped") or ""):
+            sm = s["protocolSection"].get("statusModule", {})
+            for k in text_keys(sm.get("whyStopped") or ""):
                 self.by_text[k].add(nct)
+            for n in names(s):
+                self.orgs_by_name[n].add(org(s))
+                if sm.get("overallStatus") in STOPPED:
+                    self.stopped_by_name[n].add(nct)
+
+
+# A stop for running reasons says nothing of a decision about the drug; one naming a regulator or a market withdrawal does.
+RUNNING = re.compile(r"(?i)accru|enrol|recruit|fund|budget|supply|manufactur|logistic|staff|investigator|\bPI\b|no (?:patients|"
+                     r"participants|subjects)|eligib")
+REGULATOR = re.compile(r"(?i)(?:withdrawn|removed) from the market|market withdrawal|demands? (?:by|of) (?:certain )?(?:national )?"
+                       r"health authorit|suspen\w+ (?:of )?(?:its |the )?(?:marketing|licen[cs]e|authori[sz]ation)|"
+                       r"\b(?:EMEA|EMA|FDA)\b\W+(?:\w+\W+){0,4}(?:suspen|withdr)\w*")
+SINGLE_SPONSOR = 3   # a treatment named by trials of at most this many organisations is one sponsor's drug, not a common one
+
+
+def same_programme(r, ctx) -> list:
+    """Other stopped trials of the treatment the record's claim names, ended within WINDOW months of it, that read as one
+    decision about the drug (seventh blind read, A-91: the two ancrod trials, both "Futility" and both ended 2008-12, were
+    left out because "Futility" alone is common): by the same organisation, of a drug few organisations test, stopped for
+    a reason that is not about running the trial; or by anyone, stopped naming a regulator or a market withdrawal
+    (rimonabant, 2008-09). Common treatments given beside it (cisplatin, rituximab) never match."""
+    nct = r["source"]["record_id"]
+    me = ctx.studies.get(nct)
+    when, who = ended(me), org(me)
+    if not when:
+        return []
+    claim = r["claim"].lower()
+    tested = {n for n in names(me) if re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", claim)}
+    out = set()
+    for n in tested:
+        own_drug = len(ctx.orgs_by_name.get(n, ())) <= SINGLE_SPONSOR
+        for o in ctx.stopped_by_name.get(n, ()):
+            s = ctx.studies[o]
+            w = ended(s)
+            if o == nct or not w or abs((w[0] - when[0]) * 12 + w[1] - when[1]) > WINDOW:
+                continue
+            reason = s["protocolSection"].get("statusModule", {}).get("whyStopped") or ""
+            if REGULATOR.search(reason) or (own_drug and who and org(s) == who and not RUNNING.search(reason)):
+                out.add(o)
+    return sorted(out)
 
 
 OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)|(?:other|another|separate|parallel|sister|parent|"
@@ -103,9 +166,12 @@ OUTSIDE = re.compile(r"(?i)\b(program(?:me)?s?\b|development (?:of|program|plan)
 
 
 @cls("stop_may_rest_on_another_trial", "L-ctgov-62", "flagged",
-     "Counts against its claim on a stop that may rest on another trial of the same drug or the programme's decision "
-     "(the same stop reason on other trials of that drug, or a stop naming the programme). The format says evidence "
-     "from outside a trial never counts against its claim, so such a record should be unclear.", answer="unclear")
+     "Counts against its claim on a stop that may rest on another trial of the same drug or on the programme's decision, "
+     "not on this trial's own result: its stop names the programme, the sponsor's decision or other trials; or another "
+     "trial of the same drug gives the same uncommon stop reason; or, within six months of it, the same organisation "
+     "stopped another trial of the same drug, one few organisations test, for a reason that is not about running the "
+     "trial, or anyone stopped a trial of it naming a regulator or a market withdrawal. The format says evidence from outside a trial never "
+     "counts against its claim, so if the stop rests on such evidence the record's answer is unclear, not yes.", answer="unclear")
 def c_programme(r, ctx):
     if r["counts_against_claim"] != "yes":
         return False
@@ -114,15 +180,30 @@ def c_programme(r, ctx):
     nct = r["source"]["record_id"]
     mine = names(ctx.studies.get(nct))
     others = set().union(*[ctx.by_text.get(k, set()) for k in text_keys(why(r))]) - {nct}
-    return any(mine & names(ctx.studies.get(o)) for o in others)
+    return any(mine & names(ctx.studies.get(o)) for o in others) or bool(same_programme(r, ctx))
 
 
-@cls("efficacy_claim_on_a_safety_only_trial", "L-ctgov-63", "exact",
-     "Counts an efficacy stop against a trial whose primary outcomes measure only safety or drug levels, so the trial "
-     "itself could not show whether the drug works; the record should be unclear.", answer="unclear")
+SAFETY_ONLY_NOTE = re.compile(r"primary outcomes measure only (?:safety and drug levels in the body|safety|drug levels in the body)")
+
+
+def efficacy_measures(study) -> list:
+    """the trial's registered outcomes, primary and secondary, that are about whether it works, by the mapper's own tests"""
+    om = (study or {}).get("protocolSection", {}).get("outcomesModule", {})
+    ms = [o.get("measure") or "" for k in ("primaryOutcomes", "secondaryOutcomes") for o in om.get(k, [])]
+    return [m for m in ms if m and not mapper._is_safety(m) and not mapper._is_pk(m)]
+
+
+@cls("efficacy_claim_on_a_safety_only_trial", "L-ctgov-63", "flagged",
+     "Counts an efficacy stop against a trial that registered no outcome about whether the drug works, primary or "
+     "secondary (only safety or drug levels): nothing it was registered to measure could show it, so the judgment behind "
+     "its stop may rest on another study (an extension's parent study, the programme) or on what its own investigators "
+     "saw. The format says evidence from outside a trial never counts against its claim, so if the stop rests on another "
+     "study the record's answer is unclear, not yes.", answer="unclear")
 def c_safety_only(r, ctx):
-    return r["counts_against_claim"] == "yes" and bool(
-        re.search(r"primary outcomes measure only (?:safety|drug levels|safety and drug levels)", r["claim"]))
+    # A-91 follow-up, 6 Dec 2026: 12 of the first 15 registered efficacy as a secondary outcome (response rate, PFS,
+    # DAS28), so their stop may rest on their own result; only a trial with no efficacy measure at all is in this class
+    return (r["counts_against_claim"] == "yes" and bool(SAFETY_ONLY_NOTE.search(r["claim"]))
+            and not efficacy_measures(ctx.studies.get(r["source"]["record_id"])))
 
 
 @cls("posted_result_for_another_outcome", "L-ctgov-65", "flagged",
@@ -345,6 +426,8 @@ def main():
     ap.add_argument("--store", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--withdrawn", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                        "known-problems-withdrawn.json"))
     a = ap.parse_args()
     issued = []
     for root, _, files in os.walk(os.path.join(a.store, "records")):
@@ -364,15 +447,36 @@ def main():
         out[key] = {"lesson": c["lesson"], "found_by": "scan, exact" if c["kind"] == "exact" else "scan, to be read",
                     "says": c["says"], "ids": ids}
         if c.get("answer"):
-            out[key]["answer_by_the_format"] = c["answer"]
+            out[key]["answer_if_confirmed"] = c["answer"]
     for key, (lesson, ids, says) in NAMED.items():
         out[key] = {"lesson": lesson, "found_by": "read by a person or a blind read", "says": says, "ids": ids}
+    # A listed record leaves a class only with its version 2 or by a withdrawal with its reason, kept in the file for good
+    # (A-91 follow-up: 12 of the first 15 safety-only listings were wrong; the store refuses a pair that leaves silently)
+    prev_path = os.path.join(a.store, "known-problems.json")
+    prev = json.load(open(prev_path, encoding="utf-8")) if os.path.exists(prev_path) else {"classes": {}}
+    withdrawn = list(prev.get("withdrawn_listings", []))
+    given = json.load(open(a.withdrawn, encoding="utf-8"))["withdrawn"] if os.path.exists(a.withdrawn) else []
+    for w in given:
+        if w not in withdrawn:
+            withdrawn.append(w)
+    gone = {(k, i) for k, c in prev["classes"].items() for i in c["ids"]} - \
+        {(k, i) for k, c in out.items() for i in c["ids"]}
+    allowed = {(w["class"], i) for w in withdrawn for i in w["ids"]}
+    silent = sorted(gone - allowed)
+    if silent:
+        sys.exit(f"{len(silent)} listed records would leave their class with no withdrawal and its reason: {silent[:5]}")
     allids = sorted({i for v in out.values() for i in v["ids"]})
     doc = {
         "about": "Issued DeepFind records with a known problem, by class: what a reader may get wrong (says), how it was "
-                 "found, and, where the class makes the record's answer wrong, the answer the format's own rule gives "
-                 "(answer_by_the_format). lesson is an ID in DeepFind's internal lesson banks; says is complete without "
-                 "it. Every listed record gets version 2 once serving earlier versions is built; until then read a listed "
+                 "found, and, where the class may make the record's answer wrong, the answer the format gives if a "
+                 "reading of the record confirms it (answer_if_confirmed): the format says evidence from outside a trial "
+                 "never counts against its claim. The record itself still carries its first answer, which the format's "
+                 "validator works out from the classifier's stop reasons. Version 2 of each listed record says what the "
+                 "reading found; where the stop rests on another trial or the programme, it records that as the format "
+                 "0.1.3 lets DeepFind's named rules do (the stop reason Another Study, replacing the classifier's, with "
+                 "the evidence named in the outcome), which the validator works out as unclear. This file is also served at https://deepfind.com/known-problems.json. withdrawn_listings "
+                 "gives every listing found wrong and taken out, with why. lesson is an ID in DeepFind's internal lesson "
+                 "banks; says is complete without it. Every listed record gets version 2 once serving earlier versions is built; until then read a listed "
                  "record with its problem in mind. A record not listed has no known problem, which is not proof it has "
                  "none.",
         "made_by": "deepfind-pipeline review/known_problems.py",
@@ -380,6 +484,8 @@ def main():
         "issued": len(issued),
         "classes": out,
     }
+    if withdrawn:
+        doc["withdrawn_listings"] = withdrawn
     json.dump(doc, open(a.out, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     open(a.out, "a").write("\n")
     for k, v in out.items():
