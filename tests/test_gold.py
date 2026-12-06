@@ -58,3 +58,12 @@ def test_the_gold_set_and_the_gate_brief_keep_the_formats_outside_evidence_rule(
     gold = json.load(open(Path(__file__).resolve().parents[1] / "review" / "gold-ctgov.json"))["items"]
     held = [g for g in gold if "outside an attempt" in g.get("spec", "") and g["expect"] == {"counts": "unclear"}]
     assert len([g for g in held if g.get("status") != "open"]) >= 4
+
+
+def test_the_gate_brief_reads_whose_evidence_from_what_the_stop_names():
+    # Web, 6 Dec 2026 ("Trial's own unless it says otherwise"): brief v5.1 still taught the same-stop-on-other-trials sign
+    # that blind read A-93 disproved, and the gate held 44 live records on it (L-ctgov-71)
+    brief = (Path(__file__).resolve().parents[1] / "review" / "checker-brief.md").read_text()
+    rule = brief.split("**A stop that rests on another study.**")[1].split("\n- **")[0]
+    assert "unless it names evidence or a decision beyond this trial" in rule
+    assert "Signs of a programme's stop: the same stop reason" not in rule and "is not by itself a sign" in rule

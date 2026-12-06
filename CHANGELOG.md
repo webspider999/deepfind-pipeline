@@ -2,6 +2,18 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-06, round 5: gate brief v5.2, whose evidence a stop rests on (Web, 14:xx Toronto: "Trial's own unless it says otherwise")
+
+- **Found:** the gate under brief v5.1 held 61 of the 240 live records; 44 of those holds were the one sign v5.1 still
+  taught, "the same stop reason on several trials of one drug" or a small or short trial, which blind read A-93 (registry
+  entries open) had found wrong or circular; 13 of the 44 carried no known-problem note. On the version-2 batch it held 9
+  more on the same sign.
+- **Decision (Web):** a stop reason is the trial's own evidence unless it names evidence or a decision beyond the trial
+  (another or a parent trial, the programme or development stopped, every trial of the drug, a regulator, a market
+  withdrawal; or an extension stopped for lack of efficacy naming nothing of its own): mapper 0.13.1's rule.
+- **Change:** `review/checker-brief.md` v5.2 says so; the version change re-checks every record.
+- **Tests:** `test_the_gate_brief_reads_whose_evidence_from_what_the_stop_names`.
+
 ## 2026-12-06, round 5: the gate reads its brief's point version (L-check-39)
 
 - **Found:** `review/gate.py` refused `review/checker-brief.md`, titled "(v5.1)" since f195d0d: `brief_version` read

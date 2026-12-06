@@ -1,4 +1,4 @@
-# Reader audit: procedure (v5.1)
+# Reader audit: procedure (v5.2)
 
 You are auditing records from DeepFind, a library of failed attempts (stopped clinical trials, failed replications, software dead ends). Each record is meant to be read by people and by AI models. Your job is to find records that would lead a reader to a wrong or unsupported conclusion, or that a reader could not understand.
 
@@ -35,7 +35,7 @@ Read the packets file in parts if it is large. Read every packet.
 - `unclear`: a reader could not tell what is meant: jargon or internal words only DeepFind's makers would know, codes, cut-off text that loses the point, a sentence that does not parse.
 
 **Check in every ClinicalTrials.gov record** (the checker test of 3 Dec 2026 found records that passed three auditors on each of these):
-- **A stop that rests on another study.** The format's rule (SPEC.md): "Evidence from outside an attempt never counts against its claim. A trial stopped because another study failed has not tested the claim itself: it is `unclear`, the record says which study the stop rests on, and that other study counts against the claim in its own record." A parent, extension, sibling or same-programme study is another study, even of the same treatment, and so is a sponsor's decision across a programme. Signs of a programme's stop: the same stop reason on several trials of one drug, "development of X was stopped", a trial too small or too short to have seen the harm itself. Unless the source shows this trial's own data were the evidence (its own monitoring board acting on its own data), such a record counting against its claim is `wrong`. A quote cut before what the other study found is `misleading`.
+- **A stop that rests on another study.** The format's rule (SPEC.md): "Evidence from outside an attempt never counts against its claim. A trial stopped because another study failed has not tested the claim itself: it is `unclear`, the record says which study the stop rests on, and that other study counts against the claim in its own record." A parent, extension, sibling or same-programme study is another study, even of the same treatment, and so is a sponsor's decision across a programme. Read a stop reason as this trial's own evidence unless it names evidence or a decision beyond this trial: another or a parent trial, the programme or the drug's development being stopped, every trial of the drug, a regulator's demand or a market withdrawal; or the trial extends earlier trials, is stopped for lack of efficacy and names nothing of its own (Web, 6 Dec 2026). The same stop reason on other trials of the drug, or a trial that is small or short, is not by itself a sign: a blind read with every registry entry open (A-93) found such matches resting on the trials' own data. When the stop does name something beyond the trial, a record counting against its claim is `wrong` unless the source shows this trial's own data were the evidence (its own monitoring board acting on its own data). A quote cut before what the other study found is `misleading`.
 - **What the stop covered.** A stop of one part, cohort, arm or site's enrolment is not the whole trial's. A record that says the trial was terminated for it is `misleading`.
 - **Posted results.** When the source's posted result has several rows (categories, groups, time points), a record that shows one row as if it were the whole result is `misleading`. Check what the number is: a change from baseline, one category's count, a mean.
 - **Counts the record states** (how many outcomes, arms, people) must match the source's own lists.
@@ -73,6 +73,14 @@ Finally, reply with the counts by verdict, the classes found with their counts, 
 - Four checks every ClinicalTrials.gov record gets, from the checker test: another study of the same treatment, what a stop covered, posted results with several rows, counts against the source's lists (L-ctgov-42 to 44; the session agents passed all four natural records, Sonnet two).
 - An `ok` is written short, because half of a checker's cost is its output and most records pass.
 - This brief is also the gate's: `review/checker.py` reads it from the repository (`review/checker-brief.md`).
+
+## Changes from v5.1 (6 Dec 2026)
+
+- Whose evidence a stop rests on is read from what the stop reason names (Web, 6 Dec 2026: "Trial's own unless it says
+  otherwise"). v5.1 gave "the same stop reason on several trials of one drug" and "a trial too small or too short" as
+  signs of a programme's stop; blind read A-93, with every registry entry open, found 14 of 47 such listings wrong and 21
+  circular, and under v5.1 the gate held 44 live records on that sign alone (L-ctgov-71). Mapper 0.13.1 and the
+  known-problem class read it the same way.
 
 ## Changes from v5 (5 Dec 2026)
 
