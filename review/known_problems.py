@@ -583,7 +583,7 @@ def main():
                  "class with a new version of it, which the class no longer finds. lesson is an ID in DeepFind's internal "
                  "lesson banks; says is complete without it. A listed record whose problem a new version of DeepFind's mapper "
                  "fixes gets that version once it passes every check, its earlier version kept at its own address. A listed "
-                 "record whose answer a reading confirms is unclear gets a version 2 that says unclear, with the reason (Web, "
+                 "record whose answer a reading confirms is unclear gets a new version that says unclear, with the reason (Web, "
                  "6 Dec 2026). Until then read a listed record with its problem in mind. A record not listed has no known problem, which is not proof it "
                  "has none.",
         "made_by": "deepfind-pipeline review/known_problems.py",
