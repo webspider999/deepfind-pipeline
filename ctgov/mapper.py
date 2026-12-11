@@ -24,7 +24,7 @@ import re
 from . import signals
 from .nrr_import import nrr
 
-MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13.2"
+MAPPER = "DeepFind ClinicalTrials.gov mapper 0.13.3"
 # Mapper 0.7 (Day 7 review): fixed rules on the registry's text may replace the classifier's reading; they are named so.
 RULES = "rules:deepfind-ctgov@0.13.2"
 STUDY_URL = "https://clinicaltrials.gov/study/"
@@ -2307,8 +2307,11 @@ def map_study(study: dict, labels: list[str] | None, *, labelled_by: str, retrie
     named_m = re.search(r"primary outcome: (.+?)(?: \(and \d+ more primary outcomes?\))?\.?$", claim)
     want_posted = ("safety" if claim.rstrip(".").endswith("can be used safely as tested") else
                    named_m.group(1).strip().strip('"') if named_m else None)
+    # mapper 0.13.3 (the sweep of 10 Dec 2026): no full stop after a quoted reason that already ends in one (61 issued
+    # records read 'Reason given in the registry: "....". ', DF000000022020, DF000000004463)
+    quoted_why = f"\"{why}\"" + ("" if re.search(r"[.!?]$", why or "") else ".")
     outcome = {"description": (
-        f"Overall status in the registry: {status}. Reason given in the registry: \"{why}\". "
+        f"Overall status in the registry: {status}. Reason given in the registry: {quoted_why} "
         f"Results posted on ClinicalTrials.gov: {'yes' if has_results else 'no'}"
         + (", with no participants analysed for the first primary outcome" if has_results and _none_analysed(study) else "") + "."
         + (f" {_results_text(study, want_posted)}" if has_results and _results_text(study, want_posted) else "")

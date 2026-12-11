@@ -2219,3 +2219,14 @@ def test_v0131_the_reader_audit_a93_cases():
     r, w = m(s)
     q = re.search(r'reason given: "([^"]*)"', r["summary"]).group(1)
     assert w is None and ("IDMC" in q or "\u2026" not in q), q
+
+
+def test_v0133_no_full_stop_after_a_quoted_reason_that_ends_in_one():
+    # the sweep of 10 Dec 2026: 61 issued records read 'Reason given in the registry: "....". ' (DF000000022020,
+    # DF000000004463); test text, not a registry entry
+    r, _ = m(study(protocolSection__statusModule__whyStopped="Futility at interim analysis (test text)."))
+    assert 'Reason given in the registry: "Futility at interim analysis (test text)." Results posted' in r["outcome"]["description"]
+    r, _ = m(study())
+    assert 'Reason given in the registry: "Futility at interim analysis (test text)". Results posted' in r["outcome"]["description"]
+    r, _ = m(study(protocolSection__statusModule__whyStopped="Was it futile (test text)?"))
+    assert '"Was it futile (test text)?" Results' in r["outcome"]["description"]

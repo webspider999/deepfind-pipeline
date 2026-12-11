@@ -177,6 +177,7 @@
   "title_altered": "found nothing in the mapper 0.13.1 re-map of run 47190096579: mapper 0.13 fixed the class, a twin's claim names its official title, which the scan reads as its own (L-ctgov-61); held by its tests",
   "quote_not_verbatim": "found nothing in the mapper 0.13.1 re-map of run 47190096579: mapper 0.13 fixed the class, quotes are cut without adding a bracket (L-ctgov-59); held by its tests",
   "result_other_outcome": "found nothing in the mapper 0.13.1 re-map of run 47190096579: mapper 0.13 fixed the class, a posted result says which outcome it is for (L-ctgov-65); held by its tests",
-  "results_not_shown": "found nothing in the mapper 0.13.1 re-map of run 47190096579: mapper 0.13 fixed the class, posted results are shown where the registry holds numbers (L-ctgov-19); held by its tests"
+  "results_not_shown": "found nothing in the mapper 0.13.1 re-map of run 47190096579: mapper 0.13 fixed the class, posted results are shown where the registry holds numbers (L-ctgov-19); held by its tests",
+  "quoted_double_stop": "mapper 0.13.3 writes no such quote (10,175 records of run 47687318381, mapper 0.13.1, had one); held by its tests"
  }
 }

@@ -292,3 +292,11 @@ def test_the_baseline_compares_only_the_trials_it_was_counted_over():
     # a baseline that names no trials compares every record, as before
     risen, _ = compare({"quote_cut": 2}, {"quote_cut": ["DF900000000001", "DF900000099999"]}, records, {"counts": {"quote_cut": 1}})
     assert risen == ["quote_cut 2 (was 1)"]
+
+
+def test_a_quoted_reason_with_a_second_full_stop_is_found():
+    # mapper 0.13.3: DF000000022020, DF000000004463 read 'Reason given in the registry: "....". '
+    assert "quoted_double_stop" in found(rec(posted='Overall status in the registry: TERMINATED. Reason given in the '
+                                                    'registry: "Lack of efficacy.". Results posted on ClinicalTrials.gov: no.'))
+    assert "quoted_double_stop" not in found(rec(posted='Overall status in the registry: TERMINATED. Reason given in the '
+                                                        'registry: "Lack of efficacy." Results posted on ClinicalTrials.gov: no.'))

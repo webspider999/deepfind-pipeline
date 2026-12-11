@@ -7,6 +7,7 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
   shared_sentence    two records with one summary (mapper 0.5)
   open_bracket       a bracket DeepFind's text leaves open (mapper 0.5, FORRT 0.3)
   double_stop        ".." outside a quoted source text (mapper 0.4)
+  quoted_double_stop a quote ending in its own stop followed by another, in what happened (mapper 0.13.3)
   part_tag           a treatment named with a registry part, group or arm tag (mapper 0.9.2, 0.9.3)
   cut_headline       a summary that stops mid-phrase on an ellipsis (design check of v153, item 3)
   backticks          code marks shown as typed (design check of v153, item 5)
@@ -183,6 +184,9 @@ def scan(records, studies=None):
                 break
         if re.search(r"(?<!\.)\.\.(?!\.)", re.sub(r'"[^"]*"', "", s + " " + c)):
             hits["double_stop"].append(rid)
+        # mapper 0.13.3: a quote that ends in its own stop followed by another ('"Lack of efficacy.". '), in what happened
+        if re.search(r'[.!?]"\.(\s|$)', (r.get("outcome") or {}).get("description") or ""):
+            hits["quoted_double_stop"].append(rid)
         if r["source"]["name"] == "ClinicalTrials.gov":
             for e in r.get("entities", []):
                 m = TAG.match((e.get("name") or "").strip()) if e.get("type") != "condition" else None
@@ -315,7 +319,7 @@ def scan(records, studies=None):
     return hits
 
 
-NAMES = ("shared_sentence", "open_bracket", "double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
+NAMES = ("shared_sentence", "open_bracket", "double_stop", "quoted_double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
          "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut",
          "measure_cut_silent", "title_altered", "procedure_as_base", "reason_dangling", "no_condition", "groups_hidden",
          "groups_overlap", "reason_cut_front", "no_treatment", "harm_unread",

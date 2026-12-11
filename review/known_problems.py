@@ -493,6 +493,24 @@ NAMED = {  # findings read by a person, a blind read or the gate that no scan ab
         "tested\" and calls the regimen a combination; the registry's arm gave doxorubicin and cyclophosphamide in cycles "
         "1 to 4, then paclitaxel and gemcitabine in cycles 5 to 8, with bevacizumab from cycle 5, and the reason given for "
         "this record's version 2 says the treatments were given together.", "read by a person or a blind read", None),
+    # A-114 (a clinical-trials specialist with the registry entries open, 8 Dec 2026), read again against the registry on
+    # 11 Dec 2026 (Web, 10 Dec: unclear, as recommended): the stop reason sends the reader to the Detailed Description,
+    # which names the drug's development ended, the decision DF000000001747's class reads as outside evidence
+    "stop_points_to_the_drugs_development_ended": ("L-ctgov-62", ["DF000000011835", "DF000000012223", "DF000000012320"],
+        "Counts against its claim on a stop reason about potential liver safety concerns that sends the reader to the "
+        "registry's Detailed Description (\"See Detailed Description\"), which says that, on balance, the benefits of "
+        "fasiglifam (TAK-875) did not outweigh its potential risks and that Takeda decided to end the drug's development: "
+        "a decision beyond this trial, naming no committee, analysis or data of its own. DeepFind reads such a stop as "
+        "outside evidence unless the reason names this trial's own committee, analysis or data (6 Dec 2026), and the "
+        "format says evidence from outside a trial never counts against its claim, so the record's answer is unclear, "
+        "not yes.", "read by a person or a blind read", "unclear"),
+    # A-114 (8 Dec 2026): the fault background_drugs_named_as_tested lists for DF000000012514, in four more records
+    "fixed_dose_backbone_named_as_tested": ("L-ctgov-75", ["DF000000007858", "DF000000010671", "DF000000015909",
+                                                         "DF000000019304"],
+        "The claim names as tested a drug the trial gave at a fixed or standard dose while it searched for the dose of "
+        "another drug added to it (a dose-escalation design, by the registry's title, summary or arm), so the stop speaks "
+        "to the added drug given with that backbone, not to each drug the claim names; a search by the backbone's name "
+        "lists this record among its attempts.", "read by a person or a blind read", None),
     "posted_zeros_beside_a_toxicity_stop": ("L-ctgov-75", ["DF000000015230"],
         "The posted result shown is the phase I count of dose-limiting toxicities, 0 at each of four doses (the registry's "
         "second primary outcome, the first about safety), beside a stop for \"Interim analysis - toxicity\": a reader can "

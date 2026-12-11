@@ -191,3 +191,14 @@ def test_what_a_check_held_stays_listed_when_a_later_run_passed_it():
     # brief v5.2 did not change, and v5.2 passed them; A-94 and A-95 read DF000000012514, 6791 and 15230 (L-ctgov-75)
     named = {i for (_, ids, _, _, _) in kp.NAMED.values() for i in ids}
     assert {"DF000000014454", "DF000000014842", "DF000000012514", "DF000000006791", "DF000000015230"} <= named
+
+
+def test_a114_development_stop_and_fixed_backbones_are_listed_by_name():
+    # A-114 (8 Dec 2026), read again against the registry on 11 Dec 2026: the fasiglifam (TAK-875) records' stop reasons
+    # send the reader to the Detailed Description, which says Takeda ended the drug's development (NCT01549964,
+    # NCT01609582, NCT01647542); four claims name a fixed-dose backbone as tested
+    lesson, ids, says, found_by, answer = kp.NAMED["stop_points_to_the_drugs_development_ended"]
+    assert ids == ["DF000000011835", "DF000000012223", "DF000000012320"] and answer == "unclear"
+    assert "so the record's answer is unclear, not yes" in says
+    assert kp.NAMED["fixed_dose_backbone_named_as_tested"][1] == ["DF000000007858", "DF000000010671", "DF000000015909",
+                                                                   "DF000000019304"]

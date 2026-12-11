@@ -2,6 +2,16 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-11: ClinicalTrials.gov mapper 0.13.3, the quoted reason's full stop; A-114's two record classes listed
+
+| Issue | Evidence | Change | Test | Effect |
+|---|---|---|---|---|
+| A full stop after a quoted stop reason that already ends in one (`"Lack of efficacy.". `) | the site's sweep of 10 Dec 2026: 61 issued records, 66 places (DF000000022020, DF000000004463); 10,175 records of run 47687318381 | `outcome.description` adds no full stop after a quote ending in . ! or ?; scan `quoted_double_stop`, held at zero by the run's gate | `test_v0133_no_full_stop_after_a_quoted_reason_that_ends_in_one`, `test_a_quoted_reason_with_a_second_full_stop_is_found` | re-map of run 47687318381 (its 52k trials, 0.13.2 at ddb2a6c against 0.13.3): 10,175 records lose the second stop, nothing else changes but the mapper's name; of the 61 issued, 28 differ from their issued text by the stop alone, 33 also by 0.13.x changes still held |
+| The fasiglifam (TAK-875) records count yes on a stop whose Detailed Description says Takeda ended the drug's development | A-114 (8 Dec); read again on 11 Dec against NCT01549964, NCT01609582, NCT01647542 | `known_problems.NAMED["stop_points_to_the_drugs_development_ended"]`, answer `unclear` (Web, 10 Dec: as recommended) | `test_a114_development_stop_and_fixed_backbones_are_listed_by_name` | 3 listed; the run's fetch holds no Detailed Description, so the mapper cannot read it yet |
+| A fixed-dose backbone named as tested | A-114: DF000000007858, 010671, 015909, 019304 | `NAMED["fixed_dose_backbone_named_as_tested"]` | the same test | 4 listed |
+
+Known problems: 118 of 240, was 117; 10 whose answer is or may be `unclear`, was 7. `RULES` stays 0.13.2: no rule changed.
+
 ## 2026-12-06, evening: known problems after the ninth blind read (A-95)
 
 | Issue | Evidence | Change | Test | Effect |

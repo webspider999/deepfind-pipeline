@@ -92,7 +92,7 @@ jobs:
           if [ "$LIMIT" = "0" ]; then MISSING=""; else MISSING="--allow-missing"; fi
           python -I review/gold.py --gold review/gold-ctgov.json --remap /tmp/remap.json --quiet $MISSING || ok=false
           # every scan runs, with the registry entries, and none may rise above the last accepted run (A-88: 14 of 23 scans ran nowhere)
-          python -I review/scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl --baseline review/scan-baseline-ctgov.json --zero shared_sentence,double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail || ok=false
+          python -I review/scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl --baseline review/scan-baseline-ctgov.json --zero shared_sentence,double_stop,quoted_double_stop,part_tag,cut_headline,backticks,internal_words,trailing_tag,numbers_as_words,false_tail || ok=false
           # every open gold item's own class scan still finds its record (lesson audit fix round, 5 Dec 2026)
           python -I review/gold_scans.py data/ctgov/records.jsonl.gz --studies work/studies.jsonl || ok=false
           rm -f /tmp/remap.json
