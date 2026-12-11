@@ -505,12 +505,12 @@ NAMED = {  # findings read by a person, a blind read or the gate that no scan ab
         "format says evidence from outside a trial never counts against its claim, so the record's answer is unclear, "
         "not yes.", "read by a person or a blind read", "unclear"),
     # A-114 (8 Dec 2026): the fault background_drugs_named_as_tested lists for DF000000012514, in four more records
-    "fixed_dose_backbone_named_as_tested": ("L-ctgov-75", ["DF000000007858", "DF000000010671", "DF000000015909",
+    "dose_escalated_for_one_of_the_drugs_named": ("L-ctgov-75", ["DF000000007858", "DF000000010671", "DF000000015909",
                                                          "DF000000019304"],
-        "The claim names as tested a drug the trial gave at a fixed or standard dose while it searched for the dose of "
-        "another drug added to it (a dose-escalation design, by the registry's title, summary or arm), so the stop speaks "
-        "to the added drug given with that backbone, not to each drug the claim names; a search by the backbone's name "
-        "lists this record among its attempts.", "read by a person or a blind read", None),
+        "The claim names together drugs the trial gave together while it searched for the dose of only one of them (a "
+        "dose-escalation design, by the registry's title, summary or arms), so the stop speaks to that drug given with "
+        "the others, not to each drug the claim names on its own; a search by any of the other drugs' names lists this "
+        "record among its attempts.", "read by a person or a blind read", None),
     "posted_zeros_beside_a_toxicity_stop": ("L-ctgov-75", ["DF000000015230"],
         "The posted result shown is the phase I count of dose-limiting toxicities, 0 at each of four doses (the registry's "
         "second primary outcome, the first about safety), beside a stop for \"Interim analysis - toxicity\": a reader can "

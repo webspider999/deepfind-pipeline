@@ -200,5 +200,5 @@ def test_a114_development_stop_and_fixed_backbones_are_listed_by_name():
     lesson, ids, says, found_by, answer = kp.NAMED["stop_points_to_the_drugs_development_ended"]
     assert ids == ["DF000000011835", "DF000000012223", "DF000000012320"] and answer == "unclear"
     assert "so the record's answer is unclear, not yes" in says
-    assert kp.NAMED["fixed_dose_backbone_named_as_tested"][1] == ["DF000000007858", "DF000000010671", "DF000000015909",
+    assert kp.NAMED["dose_escalated_for_one_of_the_drugs_named"][1] == ["DF000000007858", "DF000000010671", "DF000000015909",
                                                                    "DF000000019304"]
