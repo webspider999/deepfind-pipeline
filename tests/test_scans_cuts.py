@@ -163,6 +163,12 @@ def test_a_stop_reason_cut_before_its_reason_words_is_found():
                                            posted=posted))
     assert "reason_cut_early" not in found(rec(reason="Independent Data Monitoring Committee recommendation to stop for "
                                                       "futility" + E, why=full, posted=posted))
+    # mapper 0.13.3 writes no full stop after a quote ending in one: the scan still reads the whole reason (run
+    # 48794612339's gate: reason_cut_early, result_cut and reason_cut_front lost their examples, L-11dec-6)
+    full2 = full + "."
+    posted2 = f'Overall status in the registry: TERMINATED. Reason given in the registry: "{full2}" Results posted on ClinicalTrials.gov: no.'
+    assert "reason_cut_early" in found(rec(reason="Independent Data Monitoring Committee recommendation to" + E, why=full2,
+                                           posted=posted2))
 
 
 def test_a_quote_in_their_words_that_holds_only_numbers_is_found():

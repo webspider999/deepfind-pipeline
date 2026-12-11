@@ -10,6 +10,8 @@ Every fix is logged here: the issue, the evidence, the change, the test that gua
 | The fasiglifam (TAK-875) records count yes on a stop whose Detailed Description says Takeda ended the drug's development | A-114 (8 Dec); read again on 11 Dec against NCT01549964, NCT01609582, NCT01647542 | `known_problems.NAMED["stop_points_to_the_drugs_development_ended"]`, answer `unclear` (Web, 10 Dec: as recommended) | `test_a114_development_stop_and_fixed_backbones_are_listed_by_name` | 3 listed; the run's fetch holds no Detailed Description, so the mapper cannot read it yet |
 | A claim naming together drugs of which the trial escalated only one (a fixed-dose backbone, A-114; reworded after A-126) | A-114: DF000000007858, 010671, 015909, 019304 | `NAMED["dose_escalated_for_one_of_the_drugs_named"]` | the same test | 4 listed |
 
+Run 48786620029's gate failed on `plural_meets` alone: A-95 had widened the scan (143e97a) after the baseline was counted, so the unchanged 0.13.1 records count 1606, not 1505; the baseline says so (`raised_at_0_13_3`, L-11dec-5). Run 48794612339's gate then failed on three scans' examples: `reason_cut_early` read the full reason from `outcome.description` by the old `"…". ` and lost every record whose reason ends in a stop; it reads `"…"` with or without the stop now (L-11dec-6: a change to a written form is searched for in every reader of it, scans first).
+
 Known problems: 118 of 240, was 117; 10 whose answer is or may be `unclear`, was 7. `RULES` stays 0.13.2: no rule changed.
 
 ## 2026-12-06, evening: known problems after the ninth blind read (A-95)

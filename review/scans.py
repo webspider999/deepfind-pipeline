@@ -198,7 +198,7 @@ def scan(records, studies=None):
             if bears and ((_get_outcomes(r) and ", measuring " not in s) or "what a model reads as" in s):
                 hits["measure_missing"].append(rid)
             q = re.search(r'reason given: "([^"]*)"', s)
-            full = re.search(r'Reason given in the registry: "(.*?)"\. ', r.get("outcome", {}).get("description", ""))
+            full = re.search(r'Reason given in the registry: "(.*?)"\.?(?:\s|$)', r.get("outcome", {}).get("description", ""))
             if bears and q and full and q.group(1).endswith("\u2026"):
                 kept = q.group(1).strip("\u2026").lower()
                 words = set(REASON_WORDS.findall(full.group(1).lower()))
