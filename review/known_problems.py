@@ -153,6 +153,39 @@ def _own_beyond_people(w: str) -> bool:
     return any(not OWN_PEOPLE.fullmatch(m.group(0)) for m in OWN_EVIDENCE.finditer(w))
 
 
+# mapper 0.13.4 (A-114, Web 11 Dec 2026): a stop reason that sends the reader to the Detailed Description ("(See Detailed
+# Description)", "Please see Detailed Description for termination reason.") is read with the part of it that gives the
+# stop: the paragraphs that name it, and the paragraph before one that begins by pointing back to it ("For this reason")
+POINTS_TO_DESCRIPTION = re.compile(r"(?i)\bsee\b[^.;]{0,25}\b(?:detailed|study)?\s*description\b|\bsee (?:the )?details below\b"
+                                   r"|\bsee below\b")
+STOP_WORDS = re.compile(r"(?i)\b(?:terminat|discontinu|stopp|halt|clos(?:e|ed|ing|ure)\b|withdr|cancel|ended\b|end (?:the|its)\b)")
+BACK_REFERENCE = re.compile(r"(?i)^\s*(?:for this reason|for these reasons|therefore|as a result|consequently|thus|hence|"
+                            r"accordingly)\b")
+
+
+def described_stop(study) -> str:
+    """the Detailed Description's paragraphs that give the stop, joined; empty when none names it"""
+    dd = (((study or {}).get("protocolSection") or {}).get("descriptionModule") or {}).get("detailedDescription") or ""
+    paras = [x.strip() for x in re.split(r"\n\s*\n", dd) if x.strip()]
+    keep = []
+    for i, x in enumerate(paras):
+        if STOP_WORDS.search(x):
+            if BACK_REFERENCE.search(x) and i and paras[i - 1] not in keep:
+                keep.append(paras[i - 1])
+            keep.append(x)
+    return " ".join(keep)
+
+
+def stop_text(r, study=None) -> tuple[str, bool]:
+    """the stop's own reason, and with it the Detailed Description's account of the stop when the reason points there"""
+    w = why(r)
+    if POINTS_TO_DESCRIPTION.search(w):
+        d = described_stop(study)
+        if d:
+            return w + " " + d, True
+    return w, False
+
+
 def stated_outside(r, study=None):
     """Mapper 0.13.1 (A-93): the evidence beyond the trial that a stop counting against its claim names in its own reason
     (another or a parent study, the programme or the drug's development stopped, every trial of the drug, a regulator's
@@ -163,7 +196,7 @@ def stated_outside(r, study=None):
     nowhere."""
     if r.get("counts_against_claim") != "yes":
         return None
-    w = why(r)
+    w, described = stop_text(r, study)
     m = OUTSIDE.search(w) or REGULATOR.search(w)
     if not m:
         return None
@@ -171,6 +204,9 @@ def stated_outside(r, study=None):
     own = _own_beyond_people(w) if not OTHER_STUDY.search(w) else OWN_EVIDENCE.search(w)
     if not named_other and (own or any(n.lower() in w.lower() for n in own_names(study))):
         return None
+    if described and m.start() >= len(why(r)):
+        return (f"its stop reason sends the reader to the registry's Detailed Description, which names evidence or a "
+                f"decision beyond this trial (\"{m.group(0).strip()}\")")
     return f"its stop reason names evidence or a decision beyond this trial (\"{m.group(0).strip()}\")"
 
 
@@ -561,7 +597,13 @@ def main():
                     "says": c["says"], "ids": ids}
         if c.get("answer"):
             out[key]["answer_if_confirmed"] = c["answer"]
+    current = {r["id"]: r for r in issued}
     for key, (lesson, ids, says, found_by, answer) in NAMED.items():
+        # a named record whose new version already gives the class's answer has left it (11 Dec 2026: the fasiglifam
+        # three's version saying unclear); its move is kept in left_with_a_new_version below
+        ids = [i for i in ids if not (answer and current.get(i, {}).get("counts_against_claim") == answer)]
+        if not ids:
+            continue
         out[key] = {"lesson": lesson, "found_by": found_by, "says": says, "ids": ids}
         if answer:
             out[key]["answer_if_confirmed"] = answer

@@ -2,6 +2,13 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-11, afternoon: ClinicalTrials.gov mapper 0.13.4, a stop reason that points to the Detailed Description
+
+| Issue | Evidence | Change | Test | Effect |
+|---|---|---|---|---|
+| A stop reason that sends the reader to the Detailed Description ("(See Detailed Description)") was read without it, so a stop the description puts beyond the trial counted yes | A-114 (8 Dec): the fasiglifam three (NCT01549964, NCT01609582, NCT01647542), whose Detailed Description ends with Takeda ending the drug's development; 83 trials point there in the 6 Dec run | the fetch keeps `detailedDescription`; `known_problems.stated_outside` (which the mapper's outside-evidence reading uses) reads the reason with the description's paragraphs that give the stop, and the one before a "For this reason" paragraph; the record says the reason sent the reader there. `RULES` 0.13.4 | `test_a_stop_reason_pointing_to_the_detailed_description_is_read_with_it`, `test_v0134_the_fetch_keeps_the_detailed_description`; gold items for the three | to be measured by the first run with descriptions (branch `mapper-0.13.4`) |
+| A named known-problem record whose new version already gives the class's answer stayed listed | the fasiglifam three once a version says unclear | `main()` drops it from the named class; the move is kept in `left_with_a_new_version` | `test_a_named_record_whose_new_version_gives_the_answer_leaves_the_class` | none yet |
+
 ## 2026-12-11: ClinicalTrials.gov mapper 0.13.3, the quoted reason's full stop; A-114's two record classes listed
 
 | Issue | Evidence | Change | Test | Effect |

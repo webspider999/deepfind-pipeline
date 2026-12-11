@@ -1027,6 +1027,36 @@
    },
    "note": "both arms gave azacitidine; magrolimab was added to it, against venetoclax with azacitidine or 7+3",
    "no_class_scan": "no scan: found by reading the registry entry (A-93); the draft is blocked by this item and read again at the next mapper"
+  },
+  {
+   "nct": "NCT01609582",
+   "lesson": "L-ctgov-62",
+   "found_by": "A-114 (8 Dec 2026), read against the registry on 11 Dec 2026; A-126 agreed",
+   "expect": {
+    "counts": "unclear",
+    "outcome_has": "sends the reader to the registry's Detailed Description"
+   },
+   "note": "the stop reason says \"(See Detailed Description)\", whose last paragraphs say Takeda ended fasiglifam's development (mapper 0.13.4)"
+  },
+  {
+   "nct": "NCT01549964",
+   "lesson": "L-ctgov-62",
+   "found_by": "A-114 (8 Dec 2026), read against the registry on 11 Dec 2026; A-126 agreed",
+   "expect": {
+    "counts": "unclear",
+    "outcome_has": "sends the reader to the registry's Detailed Description"
+   },
+   "note": "the stop reason says \"(See Detailed Description)\", whose last paragraphs say Takeda ended fasiglifam's development (mapper 0.13.4)"
+  },
+  {
+   "nct": "NCT01647542",
+   "lesson": "L-ctgov-62",
+   "found_by": "A-114 (8 Dec 2026), read against the registry on 11 Dec 2026; A-126 agreed",
+   "expect": {
+    "counts": "unclear",
+    "outcome_has": "sends the reader to the registry's Detailed Description"
+   },
+   "note": "the stop reason says \"(See Detailed Description)\", whose last paragraphs say Takeda ended fasiglifam's development (mapper 0.13.4)"
   }
  ]
 }

@@ -2230,3 +2230,9 @@ def test_v0133_no_full_stop_after_a_quoted_reason_that_ends_in_one():
     assert 'Reason given in the registry: "Futility at interim analysis (test text)". Results posted' in r["outcome"]["description"]
     r, _ = m(study(protocolSection__statusModule__whyStopped="Was it futile (test text)?"))
     assert '"Was it futile (test text)?" Results' in r["outcome"]["description"]
+
+
+def test_v0134_the_fetch_keeps_the_detailed_description():
+    # A-114: a stop reason may send the reader to the Detailed Description; the run must hold it for the mapper to read
+    from ctgov import fetch
+    assert "protocolSection.descriptionModule.detailedDescription" in fetch.FIELDS.split(",")

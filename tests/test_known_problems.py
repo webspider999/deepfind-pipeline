@@ -202,3 +202,29 @@ def test_a114_development_stop_and_fixed_backbones_are_listed_by_name():
     assert "so the record's answer is unclear, not yes" in says
     assert kp.NAMED["dose_escalated_for_one_of_the_drugs_named"][1] == ["DF000000007858", "DF000000010671", "DF000000015909",
                                                                    "DF000000019304"]
+
+
+def test_a_stop_reason_pointing_to_the_detailed_description_is_read_with_it():
+    # A-114 (8 Dec 2026), NCT01609582 and its two fasiglifam siblings: "Due to potential concerns about liver safety (See
+    # Detailed Description)", whose Detailed Description ends with the sponsor ending the drug's development. Test text.
+    rec = {"counts_against_claim": "yes", "source": {"original_labels": {"whyStopped": "Safety concerns (See Detailed Description)"}}}
+    study = lambda dd: {"protocolSection": {"identificationModule": {}, "descriptionModule": {"detailedDescription": dd}}}
+    plan = "The drug being tested in this study is Drug Q.\n\nParticipants take one tablet a day."
+    ended = plan + ("\n\nDue to safety concerns, the benefits of Drug Q do not outweigh its risks.\n\nFor this reason, the "
+                    "sponsor has decided to terminate the development of Drug Q.")
+    got = kp.stated_outside(rec, study(ended))
+    assert got and "sends the reader to the registry's Detailed Description" in got
+    # the protocol paragraphs ("in this study") are not read as the trial's own evidence: only the stop's paragraphs are
+    assert "in this study" not in kp.described_stop(study(ended))
+    # no pointer: the description is not read; a description naming the trial's own committee keeps the stop its own
+    assert kp.stated_outside({**rec, "source": {"original_labels": {"whyStopped": "Safety concerns"}}}, study(ended)) is None
+    own = plan + "\n\nThe DSMB recommended stopping the study; the sponsor terminated the development of Drug Q."
+    assert kp.stated_outside(rec, study(own)) is None
+
+
+def test_a_named_record_whose_new_version_gives_the_answer_leaves_the_class():
+    # 11 Dec 2026: a named class lists by ID; a record whose current version already carries the class's answer is not
+    # listed again (main() keeps the move in left_with_a_new_version)
+    import inspect
+    src = inspect.getsource(kp.main)
+    assert 'current.get(i, {}).get("counts_against_claim") == answer' in src

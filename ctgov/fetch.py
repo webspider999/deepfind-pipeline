@@ -22,6 +22,8 @@ FIELDS = ",".join([
     "protocolSection.statusModule",
     "protocolSection.conditionsModule",
     "protocolSection.descriptionModule.briefSummary",  # mapper 0.10: the registry's own summary, for readers and Kelp
+    # mapper 0.13.4 (A-114): a stop reason may send the reader here ("See Detailed Description"); 83 trials did on 6 Dec
+    "protocolSection.descriptionModule.detailedDescription",
     "protocolSection.designModule",
     "protocolSection.armsInterventionsModule",
     "protocolSection.outcomesModule",
