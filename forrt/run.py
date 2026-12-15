@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from .mapper import FLORA_NAME, MAPPER, field_lookup, fred_keys, map_flora_row, map_fred, report_kinds, telling_apart
+from .mapper import FLORA_NAME, MAPPER, field_lookup, fred_keys, map_flora_row, map_fred, report_kinds, shared_words, telling_apart
 from ctgov.nrr_import import nrr
 
 csv.field_size_limit(sys.maxsize)
@@ -76,9 +76,10 @@ def main(argv=None) -> int:
         pairs = set()
         for row in rows:
             pairs |= fred_keys(row)
+        shared = shared_words([r for r in frows if (r.get("type") or "").lower() == "replication"])   # FORRT mapper 0.8
         for row in frows:
             rec, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs, fields=fields,
-                                     kinds=kinds)
+                                     kinds=kinds, shared=shared)
             if rec is None:
                 reasons["FLoRA: " + why] += 1
                 left.append({"flora_id": row.get("id"), "type": row.get("type"), "reason": why})
@@ -112,7 +113,7 @@ def main(argv=None) -> int:
                 notes = ["DOI " + (row.get("doi_r") or row.get("url_r") or row.get("id")) for row in rws]
             for r, row, nt in zip(fl, rws, notes):
                 new, why = map_flora_row(row, retrieved=retrieved, added=added, release=fl_release, fred_pairs=pairs,
-                                         fields=fields, note=nt, kinds=kinds)
+                                         fields=fields, note=nt, kinds=kinds, shared=shared)
                 if new is None:
                     raise SystemExit(f"{row.get('id')} could not be told apart: {why}")
                 records[records.index(by_id[r["id"]])] = new

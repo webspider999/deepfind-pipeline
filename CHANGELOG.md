@@ -2,6 +2,59 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-15, Day 15: FORRT mapper 0.8.1, the reader audit's fix round
+
+The reader audit of 0.8 (A-127 to A-129: 93 records blind, calibration 3 of 3) failed the gate: 32 ok, 30 unclear, 25
+misleading, 6 wrong; 16 counting against and misleading or wrong. One fix round, cuts before patches. Lessons L-forrt-26 to 33.
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | A failed effect the original did not find (its own p above .05) said "did not hold" (L-forrt-26) | fe01678 (p = 0.12), fe02862 (p ≤ .25); 38 records | Held for a person, with the whole attempt; a claim of no effect stays when the replication found one | `test_v081_a_failed_effect_the_original_did_not_find_is_held` |
+| 2 | "Mixed" on an effect whose own figures replicated in direction (L-forrt-27) | fe01781 (β .47, p < .001; original .65) | Held for a person, any size (0.6.1 took only as large or larger) | `test_v061_a_mixed_code_whose_own_figures_replicate_the_effect_is_held` |
+| 3 | The original paper's words quoted for a different result, and 0.8 edited them: "(F[1,234] = 0.002, p = .97)" cut to read "was significant" (L-forrt-28, wrong) | fe02862, fe01022 (a manipulation check), fe04019 (a null) | Quoted in the claim only as they stand and only when they state one effect; never in the first line; a failed label without such words is held | `test_v08_a_fred_label_is_named_as_a_label_and_a_label_with_no_original_words_is_held`, `test_v08_the_original_papers_words_lead_only_when_they_are_one_whole_statement_of_an_effect` |
+| 4 | "Computational issues" said as "did not give the reported results"; a coder's summary as the authors' words (L-forrt-29) | FLORA-001445 ("30 of 32 claims reproduced"), FLORA-001454 | "met computational issues"; a source listing statements or tables is "FLoRA's own summary of the report" | `test_v081_a_reproductions_computational_issues_are_named_as_floras_category_and_a_coders_summary_as_floras` |
+| 5 | A conceptual or partial replication, or one of one experiment, read as of the whole paper (L-forrt-30) | FLORA-001113, FLORA-002439, "(Experiment 1)" | The first line and the method say which, from the report's own title (73 first lines) | `test_v081_a_conceptual_or_partial_replication_or_one_of_one_experiment_says_so` |
+| 6 | A quote FReD gives for many findings read as this effect's (L-forrt-31) | DF910000141333 | Said to be the report's words for N findings | `test_v081_a_quote_fred_gives_for_three_findings_is_the_reports_not_this_effects` |
+| 7 | A mixed result's quote cut to one side (L-forrt-32) | FLORA-000739 Rothstein | Whole or not at all (320 mixed first lines say "had a mixed result" without a quote) | `test_v081_a_mixed_result_is_quoted_whole_or_not_at_all` |
+| 8 | Author names read wrong from a leading comma or a "Jr." (L-forrt-33) | FLORA-002439 "Barlow and Back"; "McKelvie and Brattström" for three | Fixed | `test_v081_author_names_from_a_reference_with_a_leading_comma_or_a_jr` |
+
+Gold set: 26 items; 0.8.1 holds 26, 0.8 holds 13, 0.7 holds fewer. Effect on the stored fetch (re-map against 0.8): 1,900 →
+1,698 records (59 FReD rows held for an original p above .05, 34 for mixed but replicated, 147 for a label with no words that
+state it, 10 more with their attempt; counted in rows), 967 count against their claim, 729 `unclear`, 2 `no`; cut_headline 44
+→ 38; every other scan 0. Against the 0.7 run: 1,914 → 1,698, `yes` 1,211 → 967. Left to the checker before any ID: FReD labels
+in first lines of mixed records, first lines with no replicators, effect sizes on different scales, failure quotes cut short,
+and populations a replication changed without its title saying so. Not yet run on GitHub (Actions minutes spent until the
+billing reset); the run must match this re-map, and only then is the FORRT scan baseline lowered.
+
+## 2026-12-15, Day 15: FORRT mapper 0.8, the open lessons of loop run 1
+
+Every open FORRT lesson (L-forrt-4 to 9, 16 to 20) adopted or rejected against the 0.7 run (47190072516), re-mapped in the
+workspace on the same FReD and FLoRA 2026.11.2 files (the local 0.7 re-map matches the run but for `dates.added`). Lessons:
+the Deepfind.com project, `claude/loop/forrt-mapper.md` (Day 15 section, L-forrt-21 to 25, P-forrt-3).
+
+| # | Issue | Evidence | Change | Test |
+|---|---|---|---|---|
+| 1 | FLoRA's first line led with the paper's title, "its central finding did not hold", where only one study or measure was retested or the finding ran the other way (L-forrt-8, 16) | DF920000241582 Kleck (the replication found the association); DF920000103745 (only the behavioural study) | The replication's own words lead the line; the title whole, its main part, or left to the claim, never cut; claim "The original study's finding that the replication retested holds (…)" | `test_v08_a_flora_first_line_leads_with_the_replications_words_and_never_cuts_the_title` |
+| 2 | A FLoRA failure with none of the replication's words could only name the title | 13 records | Held for a person | `test_v08_a_flora_failure_with_none_of_the_replications_words_is_held` |
+| 3 | A project's conclusion or coding quoted as one study's result (L-forrt-21) | FLORA-000557 (Murphy et al. 2025, 25 studies); "Replication significant but effect sizes incompatible (z=2.71, p=0.003)" | Words FLoRA gives for 3 or more original papers, an abstract heading in a report on 3 or more, and a project's coding marks are not this study's words | `test_v08_words_given_for_three_original_studies_are_a_projects_not_this_studys`, `test_v08_a_projects_binary_indicator_is_a_note_not_anyones_words` |
+| 4 | The note filter dropped the authors' own words with "dataset", "coding" or a coder's bracket in them (L-forrt-22) | FLORA-002685, VAL-000386, REPL-001679, FLORA-001159 | Words FLoRA says are the report's own are kept unless a note's own marks are in them; a coder's bracket is cut off | `test_v08_words_from_the_report_are_the_authors_even_with_dataset_or_coding_in_them` |
+| 5 | "its conclusions did not hold up under robustness checks", counted `yes`, for FLoRA's "robustness challenges" (L-forrt-19); "as its authors report" for FLoRA's coding (L-forrt-17) | FLORA-002775 ("the results in the original paper are robust") | `unclear`, `unstable`: "robustness checks challenged its results, in a reproduction by …, as the FLoRA replication database codes it" (53 records) | `test_v08_robustness_challenges_is_unclear_and_named_as_floras_category` |
+| 6 | A FReD label led the first line as if it were the finding (L-forrt-9) | fe03198 "Stroop Task"; fe04574 "Google effects on memory" | "The finding FReD labels \"…\"", or the original paper's words when they are one whole statement of an effect; a failed label with none of the original paper's words is held | `test_v08_a_fred_label_is_named_as_a_label_and_a_label_with_no_original_words_is_held`, `test_v08_the_original_papers_words_lead_only_when_they_are_one_whole_statement_of_an_effect` |
+| 7 | FReD's own description names the wrong manipulation (L-forrt-20) | fe04720, fe04721 (the font study, described as the scrambled-sentence task) | Held by ID with the evidence (`SOURCE_ERRORS`) | `test_v08_a_fred_row_a_reader_found_misdescribed_is_held_with_the_evidence` |
+| 8 | A long FReD finding was cut before a shorter tail was tried (L-forrt-4) | cut_headline 76 | "as FReD codes it" with the names before the finding is cut | `test_v08_a_long_finding_keeps_who_did_the_work_with_a_shorter_tail_before_it_is_cut` |
+| 9 | The quote cutter did not know "unable to" (L-forrt-24) | "we were unable to replicate previous results, …" cut to its second clause | In `RESULT_WORDS` | `test_v08_the_title_stays_before_the_words_are_cut_below_140_characters` |
+| 10 | Names from a reference with no authors or a stray brace (L-forrt-25) | FLORA-000996 "(2010). Genome-wide …"; fe01115 "Thinking} 2024" | No name from a reference that starts with its year; a brace marks a broken name | `test_v08_a_reference_with_no_authors_names_no_one`, `test_v08_a_name_with_a_stray_brace_is_not_used` |
+
+Rejected as already fixed: L-forrt-5 (0.6), 6 (0.6), 7 (0.6), 18 (0.7); each has a gold item now.
+
+New: `review/gold-forrt.json` (16 items: 0.8 holds 16, 0.7 holds 5) and `review/remap_forrt.py`, which writes the re-map
+`review/gold.py` reads.
+
+Effect on the stored fetch (re-map against 0.7): 1,914 → 1,900 records (14 held: 13 FLoRA failures with none of the
+replication's words, 1 FReD source error), 1,144 count against their claim (was 1,211), 754 `unclear` (was 701), 2 `no`;
+1,200 first lines, 1,243 claims and 155 outcomes change; cut_headline 76 → 44; every other scan 0.
+Not yet run on GitHub: the pipeline's Actions minutes are spent until the billing cycle resets.
+
 ## 2026-12-11, afternoon: ClinicalTrials.gov mapper 0.13.4, a stop reason that points to the Detailed Description
 
 | Issue | Evidence | Change | Test | Effect |

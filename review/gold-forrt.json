@@ -1,0 +1,193 @@
+{
+ "about": "FORRT gold set (FORRT mapper 0.8 and 0.8.1, Day 15, 15 Dec 2026). Keys are FReD effect IDs and FLoRA IDs; review/remap_forrt.py writes the re-map review/gold.py reads. Every finding of a FORRT check goes in at once (Web, 3 Dec 2026).",
+ "items": [
+  {
+   "nct": "fe04720",
+   "lesson": "L-forrt-20",
+   "expect": {
+    "held": "FReD's own description of this effect is wrong"
+   }
+  },
+  {
+   "nct": "FLORA-002775",
+   "lesson": "L-forrt-19",
+   "expect": {
+    "counts": "unclear",
+    "summary_lacks": "did not hold"
+   }
+  },
+  {
+   "nct": "FLORA-002415",
+   "lesson": "L-forrt-16",
+   "expect": {
+    "summary_has": "failed to reproduce",
+    "summary_lacks": "central finding"
+   }
+  },
+  {
+   "nct": "FLORA-001037",
+   "lesson": "L-forrt-16",
+   "expect": {
+    "summary_has": "behavioural study",
+    "summary_lacks": "central finding"
+   }
+  },
+  {
+   "nct": "fe03198",
+   "lesson": "L-forrt-9, L-forrt-26",
+   "expect": {
+    "held": "original's own p-value"
+   }
+  },
+  {
+   "nct": "fe04574",
+   "lesson": "L-forrt-16, L-forrt-28",
+   "expect": {
+    "held": "only a label"
+   }
+  },
+  {
+   "nct": "FLORA-000557",
+   "lesson": "L-forrt-21",
+   "expect": {
+    "held": "holds none of the replication's words"
+   }
+  },
+  {
+   "nct": "FLORA-000509",
+   "lesson": "L-forrt-9",
+   "expect": {
+    "held": "holds none of the replication's words"
+   }
+  },
+  {
+   "nct": "fe02176",
+   "lesson": "L-forrt-6",
+   "expect": {
+    "held": "FReD codes it failed"
+   }
+  },
+  {
+   "nct": "FLORA-000018",
+   "lesson": "L-forrt-7",
+   "expect": {
+    "counts": "unclear"
+   }
+  },
+  {
+   "nct": "fe05458",
+   "lesson": "L-forrt-5",
+   "expect": {
+    "summary_lacks": " DV"
+   }
+  },
+  {
+   "nct": "FLORA-000356",
+   "lesson": "L-forrt-17",
+   "expect": {
+    "summary_lacks": "authors report"
+   }
+  },
+  {
+   "nct": "FLORA-000996",
+   "lesson": "L-forrt-13",
+   "expect": {
+    "claim_lacks": "(2010).",
+    "summary_has": "in Chinese Han population"
+   }
+  },
+  {
+   "nct": "fe01115",
+   "lesson": "L-forrt-13",
+   "expect": {
+    "summary_lacks": "}"
+   }
+  },
+  {
+   "nct": "FLORA-001159",
+   "lesson": "L-forrt-9",
+   "expect": {
+    "summary_has": "We fail to replicate the original effect",
+    "summary_lacks": "coded as replication failure"
+   }
+  },
+  {
+   "nct": "FLORA-002685",
+   "lesson": "L-forrt-9",
+   "expect": {
+    "summary_has": "The main finding was not replicated"
+   }
+  },
+  {
+   "nct": "fe01678",
+   "lesson": "L-forrt-26",
+   "expect": {
+    "held": "original's own p-value"
+   }
+  },
+  {
+   "nct": "fe02862",
+   "lesson": "L-forrt-26, L-forrt-28",
+   "expect": {
+    "held": "original's own p-value"
+   }
+  },
+  {
+   "nct": "fe01781",
+   "lesson": "L-forrt-27",
+   "expect": {
+    "held": "significant and in the original's direction"
+   }
+  },
+  {
+   "nct": "fe01022",
+   "lesson": "L-forrt-28",
+   "expect": {
+    "held": "only a label"
+   }
+  },
+  {
+   "nct": "fe04019",
+   "lesson": "L-forrt-28",
+   "expect": {
+    "held": "only a label"
+   }
+  },
+  {
+   "nct": "FLORA-001445",
+   "lesson": "L-forrt-29",
+   "expect": {
+    "summary_lacks": "did not give the reported results",
+    "outcome_has": "FLoRA's own summary of the report"
+   }
+  },
+  {
+   "nct": "FLORA-001454",
+   "lesson": "L-forrt-29",
+   "expect": {
+    "outcome_lacks": "The replication's authors write"
+   }
+  },
+  {
+   "nct": "FLORA-001113",
+   "lesson": "L-forrt-30",
+   "expect": {
+    "summary_has": "a partial replication"
+   }
+  },
+  {
+   "nct": "FLORA-002439",
+   "lesson": "L-forrt-30, L-forrt-33",
+   "expect": {
+    "summary_has": "a conceptual replication by Silic et al. 2018"
+   }
+  },
+  {
+   "nct": "FLORA-000739",
+   "lesson": "L-forrt-32",
+   "expect": {
+    "summary_lacks": "most of its original findings: (1…"
+   }
+  }
+ ]
+}
