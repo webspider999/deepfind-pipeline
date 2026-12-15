@@ -2,6 +2,21 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-15, Day 17: a checker for FReD and FLoRA records
+
+0.8.1 failed its blind read (A-131 to A-133), and the classes left need judgement record by record, so the checker reads FORRT
+records too. `review/checker-brief-forrt.md` v1 is written from the audit procedure (v6) and the two blind reads' classes:
+original nulls, "mixed" against this finding's own figures, scope, population, one-sided or cut quotes, coders' words,
+reproduction categories, source errors, labels. `checker.yml` takes the brief as an input (default unchanged).
+`review/score_checker_audit.py` scores a checker run against an audit's verdicts.
+
+Test (checker-test run 49461356206, Claude Opus 5.5, $8.39): the 176 records the two blind reads judged. Misleading or wrong
+passed: 0 of 65 (all 65 flagged misleading or wrong). Passes: 38, of which 36 the auditors judged ok and 2 unclear. The
+checker flagged 23 of the auditors' 66 ok as misleading or wrong; spot-read, most are real (reproductions counted as failures
+though they reproduced, FLORA-001538, FLORA-002749; a "mixed" effect that replicated, fe03469; success in the original's
+language counted as partial failure, FLORA-001229). New gap L-forrt-37: `effect()` does not read "t(1041) = -3.44", so the
+0.8.1 mixed-but-replicated rule missed fe03469 (one row in FReD; no other is affected).
+
 ## 2026-12-15, Day 15: FORRT mapper 0.8.1, the reader audit's fix round
 
 The reader audit of 0.8 (A-128 to A-130: 93 records blind, calibration 3 of 3) failed the gate: 32 ok, 30 unclear, 25

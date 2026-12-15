@@ -3,7 +3,7 @@ name: checker
 # claim or is unclear before any ID, with a Console workspace limit of $100 a month.
 # Reads encrypted packets from run-output (built in the review workspace by review/packets.py and review/gate.py select,
 # encrypted with the packets key held as the DEEPFIND_TEST_KEY secret), checks them through the Message Batches API at
-# half price with the brief in review/checker-brief.md, and commits only encrypted results to run-output.
+# half price with the brief in review/checker-brief.md (or the brief given, 15 Dec: review/checker-brief-forrt.md), and commits only encrypted results to run-output.
 # Two caps: the workspace's monthly limit, and review/checker.py, which sends only the records whose worst-case cost
 # fits under the cap given here and marks the rest "not checked".
 on:
@@ -18,6 +18,9 @@ on:
       cap_usd:
         description: "Hard cap for this run, in US dollars (at most 100)"
         default: "10"
+      brief:
+        description: "Checker brief in this repository (review/checker-brief-forrt.md for FReD and FLoRA records)"
+        default: "review/checker-brief.md"
 permissions:
   contents: write
 concurrency:
@@ -49,15 +52,17 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MODEL: ${{ inputs.model }}
           CAP: ${{ inputs.cap_usd }}
+          BRIEF: ${{ inputs.brief }}
         run: |
           set -euo pipefail
+          case "$BRIEF" in review/checker-brief*.md) test -f "$BRIEF" ;; *) echo "brief must be review/checker-brief*.md"; exit 1 ;; esac
           mkdir -p data/checker
           start=$(date +%s)
-          python review/checker.py --batch --max-wait 19800 --brief review/checker-brief.md \
+          python review/checker.py --batch --max-wait 19800 --brief "$BRIEF" \
             --packets $(cat /tmp/packets.txt) --model "$MODEL" --cap-usd "$CAP" \
             --spend-file data/checker/spend.json --out "data/checker/results_$MODEL.json" --log "data/checker/calls_$MODEL.jsonl"
           echo "{\"model\": \"$MODEL\", \"seconds\": $(( $(date +%s) - start ))}" >> data/checker/timing.jsonl
-          cp review/checker-brief.md data/checker/brief.md
+          cp "$BRIEF" data/checker/brief.md
           cat data/checker/spend.json
       - name: Encrypt the results and commit only the encrypted files to run-output
         if: always()
