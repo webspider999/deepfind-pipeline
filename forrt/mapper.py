@@ -15,7 +15,7 @@ replication of it, and codes the outcome the way the replication's own authors r
              challenges" counts as unclear and says what FLoRA's category says; a FReD label is named as FReD's label in the
              first line, and a label with none of the original paper's words is held; a FReD finding too long for the first line
              keeps who did the work with a shorter tail before it is cut; FReD rows a reader found misdescribed are held
-  0.8.1      (Day 15 reader audit, A-127 to A-129) a failed effect whose original was not significant is held; a mixed effect whose
+  0.8.1      (Day 15 reader audit, A-128 to A-130) a failed effect whose original was not significant is held; a mixed effect whose
              own figures replicated in direction is held; the original paper's words are quoted in a claim only as they stand and
              only when they state one effect, else a failed label is held; a reproduction's "computational issues" is named as
              FLoRA's category, and a coder's summary as FLoRA's; a conceptual or partial replication, or one of one experiment,
@@ -667,7 +667,7 @@ HELD_MIXED_REPLICATED = ("held for a person: FReD codes the replication report a
 
 
 def original_null_failed(row) -> bool:
-    """FORRT mapper 0.8.1 (A-127 to A-129, L-forrt-26): a failed code on an effect the original itself did not find (its own
+    """FORRT mapper 0.8.1 (A-128 to A-130, L-forrt-26): a failed code on an effect the original itself did not find (its own
     p above .05). A claim that is itself of no effect stays when the replication found one: that is what failed."""
     if (text(row.get("reported_success")) or "").lower() != "failed":
         return False

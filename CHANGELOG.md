@@ -4,8 +4,9 @@ Every fix is logged here: the issue, the evidence, the change, the test that gua
 
 ## 2026-12-15, Day 15: FORRT mapper 0.8.1, the reader audit's fix round
 
-The reader audit of 0.8 (A-127 to A-129: 93 records blind, calibration 3 of 3) failed the gate: 32 ok, 30 unclear, 25
+The reader audit of 0.8 (A-128 to A-130: 93 records blind, calibration 3 of 3) failed the gate: 32 ok, 30 unclear, 25
 misleading, 6 wrong; 16 counting against and misleading or wrong. One fix round, cuts before patches. Lessons L-forrt-26 to 33.
+(Commit e90becd's message calls the auditors A-127 to A-129; A-127 was already the records round's blind read of 11 Dec.)
 
 | # | Issue | Evidence | Change | Test |
 |---|---|---|---|---|

@@ -755,7 +755,7 @@ def test_v08_the_title_stays_before_the_words_are_cut_below_140_characters():
     assert rec["summary"].startswith('"How prevalent is test thinking') and "we were unable to replicate" in rec["summary"]
 
 
-# ----- FORRT mapper 0.8.1 (Day 15 reader audit, A-127 to A-129) -----
+# ----- FORRT mapper 0.8.1 (Day 15 reader audit, A-128 to A-130) -----
 
 def test_v081_a_failed_effect_the_original_did_not_find_is_held():
     # DF910000167814: "Drink intake was higher for blue cups with bevarage C", the original's own p = 0.12; fe02862 p ≤ .25
