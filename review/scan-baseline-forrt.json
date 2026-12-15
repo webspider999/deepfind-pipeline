@@ -1,12 +1,12 @@
 {
- "run": "47190072516",
- "records": 1914,
+ "run": "49451374298",
+ "records": 1698,
  "counts": {
   "shared_sentence": 0,
   "open_bracket": 0,
   "double_stop": 0,
   "part_tag": 0,
-  "cut_headline": 76,
+  "cut_headline": 38,
   "backticks": 0,
   "internal_words": 0,
   "measure_missing": 0,
@@ -41,5 +41,5 @@
   "harm_measure_met": 0,
   "operation_in_safety": 0
  },
- "about": "Scan counts of the last accepted run (FORRT mapper 0.7, run 47190072516). Every run's gate fails if any scan counts more than this. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it."
+ "about": "Scan counts of the last accepted run (FORRT mapper 0.8.1, run 49451374298). Every run's gate fails if any scan counts more than this. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it."
 }
