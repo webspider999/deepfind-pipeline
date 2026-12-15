@@ -23,8 +23,9 @@ Gold set: 26 items; 0.8.1 holds 26, 0.8 holds 13, 0.7 holds fewer. Effect on the
 state it, 10 more with their attempt; counted in rows), 967 count against their claim, 729 `unclear`, 2 `no`; cut_headline 44
 → 38; every other scan 0. Against the 0.7 run: 1,914 → 1,698, `yes` 1,211 → 967. Left to the checker before any ID: FReD labels
 in first lines of mixed records, first lines with no replicators, effect sizes on different scales, failure quotes cut short,
-and populations a replication changed without its title saying so. Not yet run on GitHub (Actions minutes spent until the
-billing reset); the run must match this re-map, and only then is the FORRT scan baseline lowered.
+and populations a replication changed without its title saying so. Run on GitHub on the push (run 49451374298): exactly the
+re-map's 1,698 records but for six fields OpenAlex classified differently at its fetch; gold 26 of 26; the FORRT scan baseline
+is that run's (cut_headline 38).
 
 ## 2026-12-15, Day 15: FORRT mapper 0.8, the open lessons of loop run 1
 
@@ -52,8 +53,8 @@ New: `review/gold-forrt.json` (16 items: 0.8 holds 16, 0.7 holds 5) and `review/
 
 Effect on the stored fetch (re-map against 0.7): 1,914 → 1,900 records (14 held: 13 FLoRA failures with none of the
 replication's words, 1 FReD source error), 1,144 count against their claim (was 1,211), 754 `unclear` (was 701), 2 `no`;
-1,200 first lines, 1,243 claims and 155 outcomes change; cut_headline 76 → 44; every other scan 0.
-Not yet run on GitHub: the pipeline's Actions minutes are spent until the billing cycle resets.
+1,200 first lines, 1,243 claims and 155 outcomes change; cut_headline 76 → 44; every other scan 0. Not run on its own:
+0.8.1 followed the same day.
 
 ## 2026-12-11, afternoon: ClinicalTrials.gov mapper 0.13.4, a stop reason that points to the Detailed Description
 
