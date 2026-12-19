@@ -1,16 +1,16 @@
-CC0 1.0 Universal
+Copyright (c) 2026 DeepFind (github.com/webspider999). All rights reserved.
 
-To the extent possible under law, the authors have waived all copyright and
-related or neighboring rights to the code in this repository.
+The code in this repository is published so that the work behind DeepFind's records can be read and checked. It may be
+read. It may not be copied, modified, redistributed, or used to build or run another service, in whole or in part,
+without DeepFind's written permission.
 
-You can copy, modify, distribute and use the code, even for commercial
-purposes, all without asking permission.
+Before 19 December 2026 this repository was released under the CC0 1.0 Universal dedication. Copies taken before that
+date keep that dedication. Everything committed on or after 19 December 2026 is under this notice.
 
-The code is provided "as is", without warranty of any kind.
+Not covered by this notice:
+- DeepFind's records are CC BY 4.0: anyone may use them, commercial use included, on condition that each record is
+  credited by its DeepFind ID and link (https://deepfind.com/r/<ID>). Using them without that credit breaks the licence.
+  Content taken from a source stays under that source's terms.
+- The Negative Result Record format (github.com/webspider999/negative-result-record) is CC0 1.0.
 
-Full legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
-
-Records produced by this pipeline are not covered by this waiver. Each record
-states its own licence in its record_licence field (CC BY 4.0,
-https://creativecommons.org/licenses/by/4.0/, credit = the record's ID and
-address) and its source's terms in source.licence.
+DeepFind is DeepFind's name and mark.

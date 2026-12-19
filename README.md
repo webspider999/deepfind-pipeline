@@ -155,4 +155,4 @@ pytest -q
 
 ## Licence
 
-Code: CC0. Records: CC BY 4.0, credit = the record's ID and address; content from a source stays under that source's terms (see the format's SPEC).
+Code: all rights reserved since 19 December 2026 (see `LICENSE`): it may be read, not copied, modified, redistributed or used to build another service without DeepFind's written permission; copies taken before that date keep the CC0 dedication it had until then. Records: CC BY 4.0, free for anyone, commercial use included, on condition of credit: the record's ID and address; content from a source stays under that source's terms (see the format's SPEC).
