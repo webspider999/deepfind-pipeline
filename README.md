@@ -130,7 +130,7 @@ check has caught may ship again.
 - **First IDs** (`review/issuable.py`, blind audit of the gate's passes, 3 Dec): a record takes a first ID only if the gate
   passed it as it is now, no scan in `review/scans.py` finds it and no open gold item names it. Every scan was added after a
   confirmed finding, so every scan blocks by default, including any added later; one stops blocking only when
-  `review/issue-allow.json` lists it as a known limit with who agreed, when and why (Web, 3 Dec: none). Every record it clears is
+  `review/issue-allow.json` lists it as a known limit with who agreed, when and why (Web, 19 Dec: the four wording scans measure_missing, no_condition, no_treatment and measure_cut_silent). Every record it clears is
   also read blind by a separate agent before it is issued. Run 47190096579: 752 passes; 322 cleared every scan and open
   finding; all 322 read blind, 10 not `ok`, and the scans written from that reading took out 72 more: 240 issued (the record
   store's `ledger/runs.json`, `selection`).

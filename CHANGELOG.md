@@ -2,6 +2,21 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-19, Day 19: four wording scans stop blocking first IDs (Web)
+
+Web, 19 Dec: "yeah they are unnecessary, do a read and free those 388 records." `measure_missing`, `no_condition`,
+`no_treatment` and `measure_cut_silent` match words of four letters or more between the first line and the registry's index
+terms. Blind check of 18 Dec (a separate agent, 30 sampled blocks): 4 right, 26 true records blocked ("Pancreatic Neoplasms"
+against "Pancreas Cancer"; brand and code names such as Fycompa, ZIO 101). The Opus gate holds the same problems by meaning
+(15 of 15 sampled holds right). `review/issue-allow.json` lists the four with agreed_by, date and the reason; they still run
+and are counted on every run. Lessons L-day13-18 and L-day13-19 (records DF900000010626, DF900000010723).
+
+Effect on run 48827860566 (mapper 0.13.4), the 388 gate passes these four alone had blocked on 3 Dec: 140 pass every scan and
+the gold set; 248 are blocked by other scans (quote_cut 141, measure_cut 70, phase_missing 55, title_cut 27,
+efficacy_on_safety_only 25, measure_one_of_several 21, qualifier_dropped 20, sentence_dropped 18, and smaller), which were added
+on 5 and 6 Dec and had never run on them. None has a gate verdict for its 0.13.4 text, so none is issued yet.
+Test: `tests/test_issuable.py::test_issue_allow_holds_only_the_four_wording_scans_web_cancelled`.
+
 ## 2026-12-15, Day 17: a checker for FReD and FLoRA records
 
 0.8.1 failed its blind read (A-131 to A-133), and the classes left need judgement record by record, so the checker reads FORRT

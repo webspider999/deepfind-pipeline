@@ -1,0 +1,9 @@
+{
+ "note": "Scans that no longer block a first ID. Each was added after a real finding; each stays in review/scans.py and is still counted on every run. They stop blocking because their word matching blocked true records far more often than real problems, and the Opus gate reads the same problems by meaning.",
+ "allowed": {
+  "measure_missing": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (10 sampled blocks): 1 justified. It blocks true records whose first line has no room for ', measuring X,'; the outcome is in the claim, and the gate holds records whose claim or outcome is not what the trial measured."},
+  "no_condition": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 2 justified, weakly. It matches indexing terms letter for letter ('Pancreatic Neoplasms' against 'Pancreas Cancer', 'Infections' against 'Infection')."},
+  "no_treatment": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 1 justified, for another reason. Titles name the drug by brand, code or another name (Fycompa, ZIO 101, 'ASP 8825'); the gate holds records with a hidden or wrong treatment."},
+  "measure_cut_silent": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (4 sampled blocks): 0 justified; the mapper cuts a time point or population on purpose. The case it was added for (AIM-HIGH, a cut inside a list of parts) goes to the blind read and the gate."}
+ }
+}

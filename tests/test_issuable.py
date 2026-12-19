@@ -194,3 +194,20 @@ def test_harm_in_the_stop_reason_left_out_of_the_reading_is_found():
     r["stop_reasons"] = ["Negative"]
     r["outcome"]["description"] = 'Reason given in the registry: "No safety concerns; futility". '
     assert "harm_unread" not in hits(r)
+
+
+def test_issue_allow_holds_only_the_four_wording_scans_web_cancelled():
+    # Web, 19 Dec 2026, "yeah they are unnecessary": measure_missing, no_condition, no_treatment and measure_cut_silent
+    # stop blocking first IDs (blind check of 18 Dec: 4 of 30 sampled blocks right, e.g. 'Pancreatic Neoplasms' against
+    # 'Pancreas Cancer'). Every other scan still blocks; the four still run and are counted.
+    iss = mod("issuable")
+    allow = iss.load_allow(str(REVIEW / "issue-allow.json"))
+    assert set(allow) == {"measure_missing", "no_condition", "no_treatment", "measure_cut_silent"}
+    assert all(w["agreed_by"] == "Web" and w["date"] == "2026-12-19" for w in allow.values())
+    assert set(allow) <= set(scans.NAMES)
+    r = rec("DF2", summary='A trial, "Drug X for Heart Disease (DF2)", was terminated; reason given: "futility".')
+    hits = {"measure_missing": ["DF2"], "quote_cut": []}
+    ok, blocked = iss.issuable(["DF2"], {"DF2": r}, hits, allow, set())
+    assert ok == ["DF2"] and blocked == {}
+    ok, blocked = iss.issuable(["DF2"], {"DF2": r}, {"quote_cut": ["DF2"]}, allow, set())
+    assert ok == [] and blocked == {"DF2": ["quote_cut"]}
