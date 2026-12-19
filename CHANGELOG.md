@@ -2,6 +2,19 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-19, Day 19: issue.py says which allowed scans find a record, and blocks drafts in a known-problem class
+
+Found in the dry run of the first issue under allowed scans (183 records, run 48827860566), before anything was pushed:
+- L-day13-22: each ledger line said "none of 44 find it", but for all 183 an allowed scan does (measure_missing 93,
+  no_condition 56, quote_cut 53, measure_cut 37, no_treatment 26, phase_missing 24, title_cut 9). The ledger is never
+  edited. The line now says "none of 44 block it", then names each allowed scan that finds the record and when it was
+  allowed. Test: `test_the_ledger_names_allowed_scans_that_find_a_record_never_none_find_it`.
+- L-day13-23: DF900285836258 (NCT02858362) was in `stop_of_one_cohort_read_as_the_trial`, a known-problem class still to
+  be read, which is not a blocking scan, so issue.py issued it. issue.py now runs every known-problem class on the drafts
+  and blocks any draft in a class that no allowed scan covers, until a read takes it out. Test:
+  `test_a_draft_in_a_known_problem_class_is_blocked_unless_an_allowed_scan_covers_it`. Effect: of the 184 the strict
+  blind read passed, 183 issue and that one is refused.
+
 ## 2026-12-19, Day 19: four scans that block any cut or a missing phase stop blocking first IDs (Web, 11:30)
 
 `quote_cut`, `measure_cut`, `title_cut` and `phase_missing` join `review/issue-allow.json` ("yes for the other one").

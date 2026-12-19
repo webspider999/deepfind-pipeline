@@ -239,3 +239,39 @@ def test_no_record_of_a_run_whose_gate_failed_is_issued(tmp_path):
     assert gate_failed([str(run / "records.jsonl.gz")]) == []
     (run / "gate.json").write_text('{"passed": false}\n')
     assert gate_failed([str(run / "records.jsonl.gz")]) == [str(run / "gate.json")]
+
+
+def test_the_ledger_names_allowed_scans_that_find_a_record_never_none_find_it():
+    # L-day13-22, 19 Dec 2026: with 8 scans allowed as known limits, the dry run wrote "none of 44 find it" for all 183
+    # records, each found by an allowed scan (e.g. the issue of NCT05689021's draft); the ledger is never edited
+    a, b = draft(1, "NCT90000001"), draft(2, "NCT90000002")
+    out = issue_mod.issue([a, b], {a["id"], b["id"]}, {d["id"]: gate.reading_hash(d) for d in (a, b)},
+                          {d["id"]: {"verdict": "ok", "agent": "A-71"} for d in (a, b)}, [], RESERVED, nrr, gate,
+                          "2026-12-19", "1", "e4a693d", blocked={}, n_scans=44,
+                          allowed_found={a["id"]: [("quote_cut", "2026-12-19"), ("title_cut", "2026-12-19")]})
+    lines = {l["draft_id"]: l["checks"]["scans"] for l in out[1]}
+    assert "none of 44 find it" not in lines[a["id"]]
+    assert "none of 44 block it" in lines[a["id"]] and "quote_cut (allowed 2026-12-19)" in lines[a["id"]]
+    assert "title_cut" in lines[a["id"]] and "review/issue-allow.json" in lines[a["id"]]
+    assert lines[b["id"]].startswith("none of 44 find it")
+
+
+def test_a_draft_in_a_known_problem_class_is_blocked_unless_an_allowed_scan_covers_it():
+    # L-day13-23, 19 Dec 2026: DF900285836258 (NCT02858362) was in stop_of_one_cohort_read_as_the_trial, a class still to
+    # be read, and issue.py let it through; made-up registry entry, the check itself is the known-problems class
+    kp = mod("known_problems")
+    d = draft(1, "NCT90000001")
+    hit = {"stop_of_one_cohort_read_as_the_trial", "title_cut"}
+    real = {k: c["check"] for k, c in kp.CLASSES.items()}
+    try:
+        for k in kp.CLASSES:
+            kp.CLASSES[k]["check"] = (lambda key: (lambda r, ctx: key in hit))(k)
+        import types
+        saved = issue_mod.load_module
+        issue_mod.load_module = lambda name, path: kp if name == "known_problems" else saved(name, path)
+        got = issue_mod.known_problem_blocks([d], {"NCT90000001": {}}, [], {"title_cut": {"date": "2026-12-19"}})
+    finally:
+        for k, f in real.items():
+            kp.CLASSES[k]["check"] = f
+        issue_mod.load_module = saved
+    assert got == {d["id"]: ["known problem stop_of_one_cohort_read_as_the_trial"]}

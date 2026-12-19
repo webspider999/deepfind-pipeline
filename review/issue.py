@@ -100,7 +100,46 @@ def changed_fields(a: dict, b: dict) -> list:
     return sorted(k for k in (set(a) | set(b)) - UNCOMPARED if a.get(k) != b.get(k))
 
 
-def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, date, run, checks_commit, blocked, n_scans):
+def scans_line(n_scans, checks_commit, found=None):
+    """The ledger's scans line. found: [(scan, date it was allowed)] for scans that find the record but are allowed as
+    known limits (review/issue-allow.json). L-day13-22, 19 Dec 2026: once scans could be allowed, "none find it" was
+    false for every record an allowed scan finds, in a ledger that is never edited."""
+    head = f"run again at issue (pipeline {checks_commit})"
+    if not found:
+        return f"none of {n_scans} find it, {head}"
+    names = ", ".join(f"{n} (allowed {d})" for n, d in found)
+    return (f"none of {n_scans} block it, {head}; found by {names}: known limits at Web's agreement, "
+            "listed in review/issue-allow.json")
+
+
+def known_problem_blocks(drafts, studies, store_claims, allow):
+    """Known-problem classes (review/known_problems.py) a draft is in, beyond those an allowed scan covers. L-day13-23,
+    19 Dec 2026: a class still to be read was not a blocking scan, so a draft in it was issued; it now blocks until a read
+    takes it out (a class flagged "to be read" is never turned into a verdict without the read: L-ctgov-71)."""
+    if studies is None:
+        return {}
+    kp = load_module("known_problems", os.path.join(HERE, "known_problems.py"))
+    ctx = kp.Ctx(studies)
+    kp.SHARED.clear()
+    kp.SHARED.update(list(store_claims) + [d["claim"] for d in drafts])
+    covered = {k for k, scan in KP_COVERED_BY.items() if scan in allow}
+    out = {}
+    for d in drafts:
+        if d["source"]["name"] != "ClinicalTrials.gov" or d["source"]["record_id"] not in studies:
+            continue
+        for key, c in kp.CLASSES.items():
+            if key not in covered and c["check"](d, ctx):
+                out.setdefault(d["id"], []).append("known problem " + key)
+    return out
+
+
+# known-problem classes that are the same finding as a scan: an allowed scan allows its class too
+KP_COVERED_BY = {"stop_reason_quote_cut": "quote_cut", "measure_cut": "measure_cut", "measure_cut_unmarked": "measure_cut_silent",
+                 "title_cut": "title_cut", "phase_not_named": "phase_missing"}
+
+
+def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, date, run, checks_commit, blocked, n_scans,
+            allowed_found=None):
     """The next version of issued records. current: {issued ID: its record now}. Returns (records, ledger lines, refused)."""
     by_source = {}
     for e in ledger:
@@ -150,13 +189,14 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
             "source": e["source"], "draft_id": did, "content_hash": r["content_hash"], "run": run,
             "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
             "why": whys[e["id"]], "changed": ch, "material": bool(set(ch) & MATERIAL),
-            "checks": {"gate": "ok", "scans": f"none of {n_scans} find it, run again at issue (pipeline {checks_commit})",
+            "checks": {"gate": "ok", "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
                        "open_gold_items": "none", "blind_read": reads[did]},
         })
     return out, lines, refused
 
 
-def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None):
+def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None,
+          allowed_found=None):
     """Returns (new records, ledger lines, refused {draft id: reason}). Nothing is written here."""
     issued_sources = {(e["source"]["name"], e["source"]["record_id"]) for e in ledger}
     taken = {e["number"] for e in ledger} | {r["number"] for r in reserved}
@@ -203,7 +243,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             "source": {"name": d["source"]["name"], "record_id": d["source"]["record_id"], "url": d["source"].get("url")},
             "draft_id": did, "content_hash": r["content_hash"], "run": run,
             "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
-            "checks": {"gate": "ok", "scans": f"none of {n_scans} find it, run again at issue (pipeline {checks_commit})",
+            "checks": {"gate": "ok", "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
                        "open_gold_items": "none",
                        "blind_read": reads[did]},
         })
@@ -272,18 +312,33 @@ def main():
     # a ClinicalTrials.gov draft whose registry entry was not given would skip the three scans that read it
     hits["registry_entry_not_given"] = [d["id"] for d in batch if d["source"]["name"] == "ClinicalTrials.gov"
                                         and d["source"]["record_id"] not in (studies or {})]
-    _, blocked = clear.issuable([d["id"] for d in batch], {d["id"]: d for d in batch}, hits, clear.load_allow(a.allow),
+    allow = clear.load_allow(a.allow)
+    _, blocked = clear.issuable([d["id"] for d in batch], {d["id"]: d for d in batch}, hits, allow,
                                 clear.open_sources(a.gold))
+    # each issued record's claim once, leaving out records this batch would give a next version (their draft stands for them)
+    in_batch = {(d["source"]["name"], d["source"]["record_id"]) for d in batch}
+    store_claims = []
+    for rid in sorted({e["id"] for e in ledger if (e["source"]["name"], e["source"]["record_id"]) not in in_batch}):
+        p = record_path(a.store, rid)
+        if os.path.exists(p):
+            store_claims.append(json.load(open(p))["claim"])
+    for did, names in known_problem_blocks(batch, studies, store_claims, allow).items():
+        blocked.setdefault(did, []).extend(names)
+    allowed_found = {}
+    for name in sorted(allow):
+        for did in hits.get(name, []):
+            allowed_found.setdefault(did, []).append((name, allow[name]["date"]))
     if a.correct:
         whys = json.load(open(a.correct))
         current = {}
         for e in ledger:
             current[e["id"]] = json.load(open(record_path(a.store, e["id"])))
         out, lines, refused = correct(batch, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, a.date, a.run,
-                                      a.checks_commit, blocked, len(scans.NAMES))
+                                      a.checks_commit, blocked, len(scans.NAMES), allowed_found)
     else:
         out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
-                                    a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES))
+                                    a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES),
+                                    allowed_found=allowed_found)
     missing = sorted(issuable - set(drafts))
     print(f"{len(issuable)} cleared: {len(out)} issued, {len(refused)} refused, {len(missing)} not in the records given")
     for did, why in sorted(refused.items()):
