@@ -202,12 +202,13 @@ def test_issue_allow_holds_only_the_four_wording_scans_web_cancelled():
     # 'Pancreas Cancer'). Every other scan still blocks; the four still run and are counted.
     iss = mod("issuable")
     allow = iss.load_allow(str(REVIEW / "issue-allow.json"))
-    assert set(allow) == {"measure_missing", "no_condition", "no_treatment", "measure_cut_silent"}
+    assert set(allow) == {"measure_missing", "no_condition", "no_treatment", "measure_cut_silent",
+                          "quote_cut", "measure_cut", "title_cut", "phase_missing"}   # the last four: Web, 19 Dec, 11:30
     assert all(w["agreed_by"] == "Web" and w["date"] == "2026-12-19" for w in allow.values())
     assert set(allow) <= set(scans.NAMES)
     r = rec("DF2", summary='A trial, "Drug X for Heart Disease (DF2)", was terminated; reason given: "futility".')
     hits = {"measure_missing": ["DF2"], "quote_cut": []}
     ok, blocked = iss.issuable(["DF2"], {"DF2": r}, hits, allow, set())
     assert ok == ["DF2"] and blocked == {}
-    ok, blocked = iss.issuable(["DF2"], {"DF2": r}, {"quote_cut": ["DF2"]}, allow, set())
-    assert ok == [] and blocked == {"DF2": ["quote_cut"]}
+    ok, blocked = iss.issuable(["DF2"], {"DF2": r}, {"head_to_head": ["DF2"]}, allow, set())
+    assert ok == [] and blocked == {"DF2": ["head_to_head"]}

@@ -2,6 +2,15 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-19, Day 19: four scans that block any cut or a missing phase stop blocking first IDs (Web, 11:30)
+
+`quote_cut`, `measure_cut`, `title_cut` and `phase_missing` join `review/issue-allow.json` ("yes for the other one").
+Sample read of 19 Dec (one agent, 40 of the 248 records they blocked): 42 of 43 blocks read ok; the one misleading record
+(NCT03263091, roxadustat) misled for another reason. The gate and the blind read judge whether a cut misleads; the scans
+still run and are counted. Effect on the 388: 287 now clear every blocking scan (140 + 147), 101 still blocked
+(efficacy_on_safety_only 25, measure_one_of_several 21, qualifier_dropped 20, sentence_dropped 18, and smaller). None
+issued yet: they need the gate on the 0.13.4 text. Test: `test_issue_allow_holds_only_the_four_wording_scans_web_cancelled`.
+
 ## 2026-12-19, Day 19: four wording scans stop blocking first IDs (Web)
 
 Web, 19 Dec: "yeah they are unnecessary, do a read and free those 388 records." `measure_missing`, `no_condition`,

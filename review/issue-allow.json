@@ -1,9 +1,45 @@
 {
- "note": "Scans that no longer block a first ID. Each was added after a real finding; each stays in review/scans.py and is still counted on every run. They stop blocking because their word matching blocked true records far more often than real problems, and the Opus gate reads the same problems by meaning.",
+ "note": "Scans that no longer block a first ID. Each was added after a real finding; each stays in review/scans.py and is still counted on every run. They stop blocking because their word matching blocked true records far more often than real problems, and the Opus gate reads the same problems by meaning. Web, 19 Dec 2026, 11:30, agreed the same for four scans that block any cut or a missing phase; the gate and the blind read judge whether a cut misleads.",
  "allowed": {
-  "measure_missing": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (10 sampled blocks): 1 justified. It blocks true records whose first line has no room for ', measuring X,'; the outcome is in the claim, and the gate holds records whose claim or outcome is not what the trial measured."},
-  "no_condition": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 2 justified, weakly. It matches indexing terms letter for letter ('Pancreatic Neoplasms' against 'Pancreas Cancer', 'Infections' against 'Infection')."},
-  "no_treatment": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 1 justified, for another reason. Titles name the drug by brand, code or another name (Fycompa, ZIO 101, 'ASP 8825'); the gate holds records with a hidden or wrong treatment."},
-  "measure_cut_silent": {"agreed_by": "Web", "date": "2026-12-19", "reason": "Blind check of 18 Dec 2026 (4 sampled blocks): 0 justified; the mapper cuts a time point or population on purpose. The case it was added for (AIM-HIGH, a cut inside a list of parts) goes to the blind read and the gate."}
+  "measure_missing": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Blind check of 18 Dec 2026 (10 sampled blocks): 1 justified. It blocks true records whose first line has no room for ', measuring X,'; the outcome is in the claim, and the gate holds records whose claim or outcome is not what the trial measured."
+  },
+  "no_condition": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 2 justified, weakly. It matches indexing terms letter for letter ('Pancreatic Neoplasms' against 'Pancreas Cancer', 'Infections' against 'Infection')."
+  },
+  "no_treatment": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Blind check of 18 Dec 2026 (8 sampled blocks): 1 justified, for another reason. Titles name the drug by brand, code or another name (Fycompa, ZIO 101, 'ASP 8825'); the gate holds records with a hidden or wrong treatment."
+  },
+  "measure_cut_silent": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Blind check of 18 Dec 2026 (4 sampled blocks): 0 justified; the mapper cuts a time point or population on purpose. The case it was added for (AIM-HIGH, a cut inside a list of parts) goes to the blind read and the gate."
+  },
+  "quote_cut": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Sample read of 19 Dec 2026 (one agent, 40 of the 248 blocked): 15 of 15 quote_cut blocks read ok; it blocks any '…' in a quoted stop reason. Example: NCT00004465 'using pre-specified…' (the registry goes on 'monitoring criteria')."
+  },
+  "measure_cut": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Sample read of 19 Dec 2026: 10 of 10 measure_cut blocks read ok; it blocks any '…' in the measured outcome. Example: NCT00332371 'measuring Hospital mortality…'."
+  },
+  "title_cut": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Sample read of 19 Dec 2026: 4 of 5 title_cut blocks read ok; the one misleading record (NCT03263091) misled for another reason. Example: NCT00447642 LX201, cut after 'Who Have Experienced…'."
+  },
+  "phase_missing": {
+   "agreed_by": "Web",
+   "date": "2026-12-19",
+   "reason": "Sample read of 19 Dec 2026: 13 of 13 phase_missing blocks read ok; the first line says 'A trial' where the registry gives a phase (NCT00849667, phase 3). Wording, a known limit until the mapper fixes it."
+  }
  }
 }
