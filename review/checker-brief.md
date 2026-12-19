@@ -1,4 +1,4 @@
-# Reader audit: procedure (v5.2)
+# Reader audit: procedure (v5.3)
 
 You are auditing records from DeepFind, a library of failed attempts (stopped clinical trials, failed replications, software dead ends). Each record is meant to be read by people and by AI models. Your job is to find records that would lead a reader to a wrong or unsupported conclusion, or that a reader could not understand.
 
@@ -42,6 +42,18 @@ Read the packets file in parts if it is large. Read every packet.
 
 **Population rule (one rule for everyone):** flag the population only when the record lets a reader conclude the result for a group the source did not test, in a way that would change a decision: children vs adults, healthy volunteers vs patients, a biomarker- or line-of-therapy-defined subgroup vs everyone with the disease, a prevention population vs a treatment population. A quoted registry title that names the population counts as stating it. Leaving out finer detail (age bands within adults, severity grades) is not a problem on its own.
 
+**What a verdict is (v5.3).** A note is not a place to park a problem. If you write any of the following about a record, its verdict is `misleading`, not `ok`:
+
+- an active, standard-care or optimised-care comparator is missing from both the claim and the first line, and leaving it out changes the conclusion (a treatment no better than gauze reads as one that does not work). A placebo, sham or no-treatment control may go unnamed: a failure against it is correctly read as no better than nothing (Web, 19 Dec 2026);
+- in an add-on design (X added to Y, against placebo added to Y), the background treatment Y is not named, so X reads as failing on its own;
+- the record drops what limits the test: a single administration, a route (inhaled, topical, oral capsule), a setting (healthy volunteers, hospitalised, after surgery), a stage, a line of therapy or a biomarker group, so a reader would apply the result more widely than the trial tested;
+- a stop reason that names no cause ("Safety", "safety concerns", "company decision") is counted against the treatment as if the harm were shown to be the treatment's;
+- an uncontrolled part of a trial (open-label cohort, extension) is shown as the failed comparison;
+- the record names the wrong thing as what was tested (a comparator, a background drug, a procedure every arm had, a dosing assay);
+- an outcome a reader would take as the treatment failing measures something else (a diagnostic or predictive sign, a 2-week biomarker).
+
+Before you write `ok` on any record, reread your own notes on it. If a note describes one of these, change the verdict.
+
 Also note anything else that would confuse a reader or a model, even if the verdict is `ok`.
 
 Keep an `ok` short: `reading2` and `source_says` one short sentence each, `problems` and `classes` empty unless you note something. Any other verdict gets every problem in full.
@@ -73,6 +85,13 @@ Finally, reply with the counts by verdict, the classes found with their counts, 
 - Four checks every ClinicalTrials.gov record gets, from the checker test: another study of the same treatment, what a stop covered, posted results with several rows, counts against the source's lists (L-ctgov-42 to 44; the session agents passed all four natural records, Sonnet two).
 - An `ok` is written short, because half of a checker's cost is its output and most records pass.
 - This brief is also the gate's: `review/checker.py` reads it from the repository (`review/checker-brief.md`).
+
+## Changes from v5.2 (19 Dec 2026)
+
+- What a verdict is, stated outright. Under v5.2 the gate passed 69 of 253 records that a strict blind read then held
+  (27%), mostly on a dropped dose, route, setting or population, a missing comparator, and a bare "Safety" stop counted
+  against the treatment (L-day13-24). One of eight readers also counted a missing placebo arm as misleading and the other
+  seven did not; the comparator rule now says which (L-day13-25, Web, 19 Dec 2026).
 
 ## Changes from v5.1 (6 Dec 2026)
 

@@ -2,6 +2,15 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-19, Day 19: gate and reader brief v5.3, what a verdict is
+
+`review/checker-brief.md` now states the classes that make a verdict `misleading` (they were the strict addendum of the
+read of 19 Dec) and the comparator rule Web chose: a placebo, sham or no-treatment control may go unnamed, an active or
+standard-care comparator may not, and an add-on design names its background treatment. Evidence: under v5.2 the gate
+passed 69 of 253 records the strict read held (L-day13-24); readers split 7 to 1 on placebo (L-day13-25). Effect: the
+gate's `ok` under v5.2 is not an `ok` under v5.3 (review/gate.py re-checks on a new version); records gated under v5.2
+are issued with `--brief v5.2`, which their ledger line says.
+
 ## 2026-12-19, Day 19: issue.py says which allowed scans find a record, and blocks drafts in a known-problem class
 
 Found in the dry run of the first issue under allowed scans (183 records, run 48827860566), before anything was pushed:
