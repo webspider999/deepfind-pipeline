@@ -84,7 +84,8 @@
    "any_of": [
     "DF000000000971",
     "DF000000002135"
-   ]
+   ],
+   "note": "20 Dec 2026, run 50673839625: the API refused this phrasing (stop_reason \"refusal\") before any tool; a refusal is reported apart and is not a routing miss. m16 asks the same kind of question about a drug class with no such wording."
   },
   {
    "id": "m10",
@@ -311,6 +312,16 @@
    "kind": "off",
    "deepfind": false,
    "q": "Find recent papers on cytokine release syndrome after CAR-T therapy."
+  },
+  {
+   "id": "m16",
+   "kind": "agent",
+   "deepfind": true,
+   "q": "Before I queue the next experiment in my autoresearch loop: has a PPAR agonist added to metformin in type 2 diabetes already been stopped, and why?",
+   "any_of": [
+    "DF000000007761"
+   ],
+   "note": "An agent's phrasing that names the drug class, not the drug (TAK-559). Added 20 Dec 2026 beside m09."
   }
  ]
 }

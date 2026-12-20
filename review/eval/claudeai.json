@@ -183,5 +183,16 @@
   "mcp__claude-in-chrome__tabs_close_mcp",
   "mcp__claude-in-chrome__tabs_context_mcp",
   "mcp__claude-in-chrome__tabs_create_mcp"
- ]
+ ],
+ "guidance": "When to search: for anything that describes the world as it is now (who holds a role, what something costs, whether a rule is still in force, the latest results, what exists now) look it up before stating it, however familiar it feels. Specific products, drugs, models, versions, libraries and recent techniques warrant a search even when the general concept is familiar. Don't search for timeless knowledge: definitions, how something works, history. Simple factual questions take one search; comparisons, research questions and questions with several parts take 3 to 20 tool calls. Prefer original sources (company blogs, peer-reviewed papers, government sites) over aggregators.\n\nWhich tools: use internal tools (the person's connected apps: drive, mail, chat) over web search for the person's own or company data; web search and web fetch for external information; both for comparisons such as \"our results against the field\". When a connected app fits the task, use it rather than rebuilding the work by hand.\n\nScientific work: for a literature search or review, a research pipeline, or anything that takes running code on research data, use the scientific connectors when they help (PubMed for papers, bioRxiv for preprints, Clinical Trials for registered trials).\n\nFormat: answer in prose by default; be concise; cite the sources you used.",
+ "servers": {
+  "bioRxiv": "An MCP server for accessing bioRxiv and medRxiv preprint servers. bioRxiv is a preprint server for biological sciences; it hosts research manuscripts that have NOT undergone peer review. TOOL SELECTION GUIDE: search_preprints: find preprints by date range and/or subject category - primary discovery tool; get_preprint: full details for a DOI; search_published_preprints: preprints formally published in journals; search_by_funder: preprints by funding source.",
+  "NPI_Registry": "An MCP server for the CMS NPPES NPI Registry: validate, look up and search US healthcare providers. npi_validate checks an NPI's format; npi_lookup gets a provider's details; npi_search finds providers by name, location or specialty.",
+  "Github": "The GitHub MCP Server provides tools to interact with GitHub. Use list_* tools for broad retrieval and search_* tools for targeted queries. Call get_me first to understand current user permissions.",
+  "Gmail": "This is an MCP server provided by Gmail API.",
+  "Google_Drive": "Drive can read the user's files; check a file's capabilities before changing it.",
+  "Vercel": "Vercel MCP has over 200 tools: deployments, logs, domains, projects, analytics, configuration. Reuse known team and project IDs; never guess.",
+  "Slack": "Before posting to a channel the user didn't name, read its topic and description.",
+  "Claude_Docs": "Claude Docs: living docs you create and edit here. Make a doc only when the user asks for one."
+ }
 }

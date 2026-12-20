@@ -135,6 +135,8 @@ result, recent events) before you state it, however familiar it seems; don't sea
 how something works, history). Scale the number of searches to the question: one for a single fact, several for research. \
 For the person's own data (their files, mail, calendar, company documents) use their connected apps before the web.
 
+{guidance}
+
 Some tools are deferred: only their names are listed below, and a deferred tool cannot be called until its definition \
 is loaded with ToolSearch, by "select:<name>[,<name>...]" or by keywords. Load every tool you expect to need in one call.
 
@@ -178,8 +180,9 @@ def route_claudeai(a, spend, log, instr, df_tools, comp) -> list:
         if "__" in t["name"]:
             known["mcp__" + t["name"]] = {**t, "name": "mcp__" + t["name"]}
     names = setting["deferred"]
-    servers = {"DeepFind": instr, **comp["server_instructions"]}
-    system = CLAUDEAI_SYSTEM.format(names="\n".join(names),
+    # every connected server's instructions, DeepFind's among them, as claude.ai lists them (alphabetically)
+    servers = dict(sorted({"DeepFind": instr, **comp["server_instructions"], **setting.get("servers", {})}.items()))
+    system = CLAUDEAI_SYSTEM.format(names="\n".join(names), guidance=setting.get("guidance", ""),
                                     servers="".join(f"\n## {n}\n{t}\n" for n, t in servers.items() if t))
     rows = []
     for q in json.load(open(a.questions))["questions"]:
@@ -200,7 +203,10 @@ def route_claudeai(a, spend, log, instr, df_tools, comp) -> list:
                 real = [b for b in uses if b["name"] != "ToolSearch"]
                 if real or not uses:
                     break
-                msgs.append({"role": "assistant", "content": out["content"]})
+                # thinking blocks are bound to the request they came from; the next request adds the loaded tools, so
+                # they are dropped (run 50673839625: "Invalid signature in thinking block" on every second step)
+                msgs.append({"role": "assistant", "content": [b for b in out["content"]
+                                                              if b.get("type") not in ("thinking", "redacted_thinking")]})
                 results = []
                 for b in uses:
                     found = tool_search(b["input"].get("query", ""), known, names, int(b["input"].get("max_results", 5)))
