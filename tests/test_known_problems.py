@@ -228,3 +228,12 @@ def test_a_named_record_whose_new_version_gives_the_answer_leaves_the_class():
     import inspect
     src = inspect.getsource(kp.main)
     assert 'current.get(i, {}).get("counts_against_claim") == answer' in src
+
+
+def test_the_cut_outcome_class_says_only_what_holds_for_every_record_it_lists():
+    # L-day19-6 (19 Dec 2026, Web: "You know it's false?"): measure_cut said "the claim and the registry give it whole",
+    # false for 10 of its 69 records (e.g. DF000000003202, DF000000020953): a safety-only record's claim names no
+    # outcome at all. The sentence now names only the registry entry, which gives the outcome whole for every listing.
+    says = kp.CLASSES["measure_cut"]["says"]
+    assert "the claim" not in says
+    assert "registry entry gives it whole" in says

@@ -2,6 +2,14 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-19, Day 19: the cut-outcome known problem says only what holds for every record it lists
+
+`measure_cut` in `review/known_problems.py` said "the claim and the registry give it whole". Web asked "You know it's
+false?": for 10 of its 69 records (e.g. DF000000003202, DF000000006112, DF000000020953) the claim is a safety claim that
+names no outcome at all (L-day19-6). It now says "the registry entry gives it whole", true for all 69. Test:
+`test_the_cut_outcome_class_says_only_what_holds_for_every_record_it_lists`. Effect: the store's known-problems.json
+regenerated from run 48827860566 differs in that one sentence only (records ac4d844); the same 217 of 423 records listed.
+
 ## 2026-12-19, Day 19: gate and reader brief v5.3, what a verdict is
 
 `review/checker-brief.md` now states the classes that make a verdict `misleading` (they were the strict addendum of the

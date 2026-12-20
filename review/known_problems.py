@@ -323,8 +323,8 @@ def c_not_verbatim(r, ctx):
 
 
 @cls("measure_cut", "L-ctgov-64", "exact",
-     "The outcome named in its first line is cut (marked …), so it may read as a different outcome; the claim and "
-     "the registry give it whole.")
+     "The outcome named in its first line is cut (marked …), so it may read as a different outcome; the registry "
+     "entry gives it whole.")
 def c_measure_cut(r, ctx):
     m = measure(r)
     return bool(m and ELL in m)
