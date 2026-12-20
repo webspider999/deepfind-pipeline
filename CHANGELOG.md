@@ -28,7 +28,7 @@ The strict blind read of run 50633755262 (mapper 0.5; 2 agents, 4 plants, all ca
 - A last, shorter source wording "(Null Registry, not yet checked by anyone else)", used where it lets the quote keep
   its last clause (10 of 31).
 
-Effect on run 50633755262's entries, re-mapped: 31 records, every summary changed (curly quotes), 22 beyond the quote
+Effect on run 50633755262's entries, re-mapped: 31 records, every summary changed (curly quotes), 30 beyond the quote
 marks; 9 claims gain the setup; all scans 0; all validate.
 
 ## 2026-12-20, Day 20: no known-problem sentence names an internal field
