@@ -54,3 +54,29 @@ def test_a_cited_id_not_in_the_tool_results_or_a_draft_id_fails_whatever_the_gra
     # a grader that passes everything catches only what the code checks itself: the planted made-up ID, or a plant in
     # an answer that passed; a plant in an answer that already failed does not count as caught
     assert out["summary"]["plants_caught"] in ("1/3", "2/3")
+
+
+def test_claudeai_tool_search_finds_by_select_and_by_keywords():
+    names = ["mcp__DeepFind__deepfind_search", "mcp__PubMed__search_articles", "mcp__Gmail__search_threads"]
+    known = {"mcp__DeepFind__deepfind_search": {"description": "Search DeepFind's library of failed attempts."}}
+    assert e.tool_search("select:mcp__DeepFind__deepfind_search,nope", known, names) == ["mcp__DeepFind__deepfind_search"]
+    assert e.tool_search("failed attempts", known, names) == ["mcp__DeepFind__deepfind_search"]
+    assert "mcp__PubMed__search_articles" in e.tool_search("pubmed articles", known, names)
+
+
+def test_claudeai_route_counts_deepfind_only_when_called_not_when_loaded(tmp_path, monkeypatch):
+    # 20 Dec 2026, live in claude.ai: DeepFind was never reached for "Has ancrod been tried for stroke?"
+    (tmp_path / "q.json").write_text(json.dumps(QS))
+    monkeypatch.setattr(e, "connector", fake_connector)
+    turns = iter([
+        {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "1", "name": "ToolSearch",
+                                                  "input": {"query": "select:mcp__DeepFind__deepfind_search"}}]},
+        {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "2", "name": "web_search", "input": {"query": "ancrod"}}]},
+        {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Metformin lowers hepatic glucose output."}]},
+    ])
+    monkeypatch.setattr(e, "api", lambda *a, **k: next(turns))
+    a = SimpleNamespace(endpoint="x", questions=str(tmp_path / "q.json"), samples=1, variant="claudeai", model="m")
+    out = e.route(a, None, None)
+    r = {x["id"]: x for x in out["rows"]}
+    assert r["m01"]["loaded"] == ["mcp__DeepFind__deepfind_search"] and r["m01"]["chosen"] == ["web_search"]
+    assert out["summary"]["deepfind_when_it_should"] == "0/1" and r["n01"]["stop_reason"] == "end_turn"
