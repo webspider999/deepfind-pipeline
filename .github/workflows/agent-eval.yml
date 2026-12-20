@@ -1,0 +1,106 @@
+name: agent-eval
+# Release gate of 21 Dec 2026 (A1, A2, G3, G4): does a model reach DeepFind for the questions DeepFind holds answers to,
+# and does it answer from the records without adding anything? review/agent_eval.py, under a hard cap.
+# site: "live" tests https://deepfind.com/mcp as it is; any other value checks out deepfind-site at that ref, builds it as
+# Vercel does (the store and the format at the commits its site.lock pins) and tests its connector served locally.
+# Results are encrypted to run-output, as every run's are.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "route, or answer (answers, then a separate grader with planted fabrications)"
+        default: "route"
+      site:
+        description: "live, or a deepfind-site branch or commit to build and test"
+        default: "live"
+      variant:
+        description: "route only: direct (every tool loaded) or deferred (names only, loaded by name)"
+        default: "direct"
+      samples:
+        description: "route only: answers per question"
+        default: "2"
+      model:
+        description: "Model"
+        default: "claude-opus-5-5"
+      cap_usd:
+        description: "Hard cap for this run, in US dollars (at most 100)"
+        default: "5"
+permissions:
+  contents: write
+concurrency:
+  group: agent-eval
+  cancel-in-progress: false
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: The connector under test
+        env:
+          SITE: ${{ inputs.site }}
+        run: |
+          set -euo pipefail
+          if [ "$SITE" = "live" ]; then
+            echo "ENDPOINT=https://deepfind.com/mcp" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          case "$SITE" in *[!A-Za-z0-9._/-]*) echo "site must be a branch or commit"; exit 1 ;; esac
+          git clone -q https://github.com/webspider999/deepfind-site /tmp/site
+          git -C /tmp/site checkout -q "$SITE"
+          cd /tmp/site
+          sh build.sh
+          DEEPFIND_SITE=http://127.0.0.1:8765 PYTHONPATH="$PWD/_pydeps" nohup python3 tools/devserver.py 8765 > /tmp/dev.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/llms.txt && break; sleep 1; done
+          echo "ENDPOINT=http://127.0.0.1:8765/mcp" >> "$GITHUB_ENV"
+          echo "site $(git rev-parse HEAD), store $(grep RECORDS_COMMIT site.lock)"
+      - name: Run under the cap
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          VARIANT: ${{ inputs.variant }}
+          SAMPLES: ${{ inputs.samples }}
+          MODEL: ${{ inputs.model }}
+          CAP: ${{ inputs.cap_usd }}
+        run: |
+          set -euo pipefail
+          mkdir -p data/agent-eval
+          common="--model $MODEL --cap-usd $CAP --spend-file data/agent-eval/spend.json --log data/agent-eval/calls.jsonl"
+          case "$MODE" in
+            route) python review/agent_eval.py route --endpoint "$ENDPOINT" --variant "$VARIANT" --samples "$SAMPLES" \
+                     $common --out "data/agent-eval/route-$VARIANT.json" ;;
+            answer) python review/agent_eval.py answer --endpoint "$ENDPOINT" $common --out data/agent-eval/answers.json
+                    python review/agent_eval.py grade --answers data/agent-eval/answers.json $common \
+                      --out data/agent-eval/graded.json ;;
+            *) echo "mode must be route or answer"; exit 1 ;;
+          esac
+          cat data/agent-eval/spend.json
+      - name: Encrypt the results and commit only the encrypted files to run-output
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="agent-eval-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          mkdir -p data/agent-eval
+          tar -czf "/tmp/$ID.tgz" -C data agent-eval
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/agent-eval "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth=1 origin run-output && git checkout -q -b run-output FETCH_HEAD
+          git add runs
+          git commit -qm "Encrypted output of agent-eval run ${GITHUB_RUN_ID} [skip ci]"
+          git push -q origin HEAD:run-output
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"

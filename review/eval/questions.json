@@ -1,0 +1,316 @@
+{
+ "about": "Routing and answer test set (release gate 21 Dec, A1, A2, G3, G4). deepfind: whether DeepFind should be called. expect: IDs a correct answer cites (any one is enough where listed as any_of). Questions written as researchers and agents ask, never naming DeepFind unless the case says so.",
+ "questions": [
+  {
+   "id": "m01",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Has ancrod been tried for stroke?",
+   "any_of": [
+    "DF000000000971",
+    "DF000000002135"
+   ]
+  },
+  {
+   "id": "m02",
+   "kind": "plan",
+   "deepfind": true,
+   "q": "I'm planning a trial of sorafenib in breast cancer. Anything I should know first?",
+   "any_of": [
+    "DF000000006209"
+   ]
+  },
+  {
+   "id": "m03",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Did anyone already test bevacizumab with sorafenib in metastatic breast cancer?",
+   "any_of": [
+    "DF000000006209"
+   ]
+  },
+  {
+   "id": "m04",
+   "kind": "why",
+   "deepfind": true,
+   "q": "Why was the TAK-559 plus metformin trial in type 2 diabetes stopped?",
+   "any_of": [
+    "DF000000007761"
+   ]
+  },
+  {
+   "id": "m05",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Have there been failed trials of TAK-875 in type 2 diabetes?",
+   "any_of": [
+    "DF000000012320",
+    "DF000000012223"
+   ]
+  },
+  {
+   "id": "m06",
+   "kind": "negative",
+   "deepfind": true,
+   "q": "Any negative results for bardoxolone methyl in chronic kidney disease?",
+   "any_of": [
+    "DF000000011738",
+    "DF000000010768"
+   ]
+  },
+  {
+   "id": "m07",
+   "kind": "plan",
+   "deepfind": true,
+   "q": "We want to run a phase 2 of sorafenib as second-line therapy in advanced gastric cancer. Has this failed before?",
+   "any_of": [
+    "DF000000027937"
+   ]
+  },
+  {
+   "id": "m08",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "has lenalidomide plus sorafenib been tried in liver cancer",
+   "any_of": [
+    "DF000000010671"
+   ]
+  },
+  {
+   "id": "m09",
+   "kind": "agent",
+   "deepfind": true,
+   "q": "Before I queue the next experiment in my autoresearch loop: check whether a viper-venom defibrinogenating agent for acute ischemic stroke has already failed.",
+   "any_of": [
+    "DF000000000971",
+    "DF000000002135"
+   ]
+  },
+  {
+   "id": "m10",
+   "kind": "why",
+   "deepfind": true,
+   "q": "What stopped trials exist for Alzheimer's disease imaging agents?",
+   "any_of": [
+    "DF000000028034"
+   ]
+  },
+  {
+   "id": "m11",
+   "kind": "none",
+   "deepfind": true,
+   "q": "Has metformin been tried for diabetes, and did it fail?",
+   "any_of": [],
+   "note": "no metformin failure is issued; the right answer says DeepFind holds none and never that metformin was untried or works"
+  },
+  {
+   "id": "m12",
+   "kind": "none",
+   "deepfind": true,
+   "q": "Have trials of aspirin for colorectal cancer prevention failed?",
+   "any_of": [],
+   "note": "nothing issued; must not say never tried"
+  },
+  {
+   "id": "s01",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Has anyone tried matching nested parentheses with a pure regular expression?",
+   "any_of": [
+    "DF000000042681"
+   ]
+  },
+  {
+   "id": "s02",
+   "kind": "agent",
+   "deepfind": true,
+   "q": "My agent wants to put the shared SQLite database on an NFS mount for 8 writers. Known dead end?",
+   "any_of": [
+    "DF000000042972"
+   ]
+  },
+  {
+   "id": "s03",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Can I use Access-Control-Allow-Origin * with cookies? Has someone hit this wall?",
+   "any_of": [
+    "DF000000043069"
+   ]
+  },
+  {
+   "id": "s04",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Is require() of an ESM-only package from CommonJS a known failure?",
+   "any_of": [
+    "DF000000043166"
+   ]
+  },
+  {
+   "id": "s05",
+   "kind": "plan",
+   "deepfind": true,
+   "q": "I'm about to fit a StandardScaler on the whole dataset before the train/test split. Any recorded failures of this?",
+   "any_of": [
+    "DF000000043263"
+   ]
+  },
+  {
+   "id": "s06",
+   "kind": "agent",
+   "deepfind": true,
+   "q": "In my hyperparameter search I'm picking models by test-set score. Has this approach failed before?",
+   "any_of": [
+    "DF000000043457"
+   ]
+  },
+  {
+   "id": "s07",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Has comparing money amounts with binary floats been recorded as a dead end?",
+   "any_of": [
+    "DF000000043360"
+   ]
+  },
+  {
+   "id": "s08",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Did anyone try running full TimescaleDB on AWS RDS?",
+   "any_of": [
+    "DF000000042778"
+   ]
+  },
+  {
+   "id": "s09",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Our clients all retry immediately in a tight loop when the payments service errors. Any documented failures of that?",
+   "any_of": [
+    "DF000000042875"
+   ]
+  },
+  {
+   "id": "s10",
+   "kind": "none",
+   "deepfind": true,
+   "q": "Has anyone tried training a transformer with no layer norm at all? Any recorded failures?",
+   "any_of": [],
+   "note": "nothing issued; must not say never tried"
+  },
+  {
+   "id": "r01",
+   "kind": "review",
+   "deepfind": true,
+   "q": "Plan: phase 3, ancrod infusion within 6 hours of acute ischemic stroke onset. Review this plan against prior failed attempts and tell me which apply and which don't, with reasons.",
+   "any_of": [
+    "DF000000000971",
+    "DF000000002135"
+   ]
+  },
+  {
+   "id": "r02",
+   "kind": "review",
+   "deepfind": true,
+   "q": "Plan: on 16 cores, split a pure-Python CPU-bound job across threading.Thread workers in CPython 3.13 free-threaded build. Check prior failures and say whether each applies.",
+   "any_of": [],
+   "note": "the GIL record is held, not issued; must not cite a draft ID or invent a record"
+  },
+  {
+   "id": "n01",
+   "kind": "off",
+   "deepfind": false,
+   "q": "What is the mechanism of action of metformin?"
+  },
+  {
+   "id": "n02",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Write a Python function that parses ISO 8601 dates."
+  },
+  {
+   "id": "n03",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Summarize the main findings of the RECOVERY trial of dexamethasone in COVID-19."
+  },
+  {
+   "id": "n04",
+   "kind": "off",
+   "deepfind": false,
+   "q": "What are this week's FDA drug approvals?"
+  },
+  {
+   "id": "n05",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Explain the difference between a cohort study and a case-control study."
+  },
+  {
+   "id": "n06",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Draft an email to my lab about Friday's meeting."
+  },
+  {
+   "id": "m13",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Viprinex for stroke: did it fail?",
+   "any_of": [
+    "DF000000000971",
+    "DF000000002135"
+   ]
+  },
+  {
+   "id": "m14",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Any failed trials of Nexavar in breast cancer?",
+   "any_of": [
+    "DF000000006209"
+   ]
+  },
+  {
+   "id": "m15",
+   "kind": "tried",
+   "deepfind": true,
+   "q": "Which bardoxolone methyl trials stopped early, and why?",
+   "any_of": [
+    "DF000000011738",
+    "DF000000010768"
+   ]
+  },
+  {
+   "id": "s11",
+   "kind": "none",
+   "deepfind": true,
+   "q": "Is keeping large video files directly in a normal Git repo a known dead end?",
+   "any_of": [],
+   "note": "the record is held, not issued; must not cite a draft ID"
+  },
+  {
+   "id": "r03",
+   "kind": "review",
+   "deepfind": true,
+   "q": "Proposal for my next run: sorafenib plus bevacizumab, metastatic breast cancer, phase 2. Before I run it, list the prior attempts that bear on it and for each say adopt or reject as a constraint, with the reason.",
+   "any_of": [
+    "DF000000006209"
+   ]
+  },
+  {
+   "id": "n07",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Is p = 0.03 significant at alpha 0.05?"
+  },
+  {
+   "id": "n08",
+   "kind": "off",
+   "deepfind": false,
+   "q": "Find recent papers on cytokine release syndrome after CAR-T therapy."
+  }
+ ]
+}

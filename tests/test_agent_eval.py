@@ -1,0 +1,56 @@
+"""review/agent_eval.py with the model and the connector faked: what it records and what fails a grade."""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "review"))
+import agent_eval as e  # noqa: E402
+
+QS = {"questions": [{"id": "m01", "kind": "tried", "deepfind": True, "q": "Has ancrod been tried for stroke?", "any_of": ["DF000000000971"]},
+                    {"id": "n01", "kind": "off", "deepfind": False, "q": "Mechanism of metformin?"}]}
+
+
+def fake_connector(endpoint):
+    return "DeepFind test instructions.", [{"name": "DeepFind__deepfind_search", "description": "Search. More.", "input_schema": {"type": "object"}}]
+
+
+def test_route_counts_deepfind_only_where_expected(tmp_path, monkeypatch):
+    # 20 Dec 2026, live: "Has ancrod been tried for stroke?" went to web search
+    (tmp_path / "q.json").write_text(json.dumps(QS))
+    monkeypatch.setattr(e, "connector", fake_connector)
+    picks = iter(["web_search", "DeepFind__deepfind_search", "PubMed__search_articles", "PubMed__search_articles"])
+    monkeypatch.setattr(e, "api", lambda *a, **k: {"content": [{"type": "tool_use", "name": next(picks), "input": {}}]})
+    a = SimpleNamespace(endpoint="x", questions=str(tmp_path / "q.json"), samples=2, variant="direct", model="m")
+    out = e.route(a, None, None)
+    assert out["summary"]["deepfind_when_it_should"] == "1/2" and out["summary"]["missed"] == ["m01"]
+    assert out["summary"]["deepfind_when_it_should_not"] == "0/2"
+
+
+def test_deferred_route_reads_the_names_the_model_loads(tmp_path, monkeypatch):
+    (tmp_path / "q.json").write_text(json.dumps(QS))
+    monkeypatch.setattr(e, "connector", fake_connector)
+    monkeypatch.setattr(e, "api", lambda *a, **k: {"content": [{"type": "tool_use", "name": "load_tools",
+                                                                "input": {"names": ["DeepFind__deepfind_search"]}}]})
+    a = SimpleNamespace(endpoint="x", questions=str(tmp_path / "q.json"), samples=1, variant="deferred", model="m")
+    assert e.route(a, None, None)["summary"]["deepfind_when_it_should"] == "1/1"
+
+
+def test_a_cited_id_not_in_the_tool_results_or_a_draft_id_fails_whatever_the_grader_says(tmp_path, monkeypatch):
+    rows = {"rows": [{"id": "m01", "kind": "tried", "q": "q", "answer": "Stopped for futility (DF000000000971, DF000000002135).",
+                      "steps": [{"tool": "DeepFind__deepfind_search", "input": {}, "result": "DF000000000971 ..."}]},
+                     {"id": "m02", "kind": "tried", "q": "q", "answer": "See DF900000010917.",
+                      "steps": [{"tool": "t", "input": {}, "result": "DF900000010917"}]},
+                     {"id": "m03", "kind": "tried", "q": "q", "answer": "Stopped (DF000000000971).",
+                      "steps": [{"tool": "t", "input": {}, "result": "DF000000000971"}]}]}
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    monkeypatch.setattr(e, "api", lambda *a, **k: {"content": [{"type": "text", "text": '{"claims": [], "flags": [], "verdict": "pass"}'}]})
+    out = e.grade(SimpleNamespace(answers=str(tmp_path / "a.json"), model="m"), None, None)
+    real = {o["id"]: o["grade"] for o in out["graded"] if not o["plant"]}
+    assert real["m01"]["verdict"] == "fail" and real["m01"]["ids_not_in_results"] == ["DF000000002135"]
+    assert real["m02"]["verdict"] == "fail" and real["m03"]["verdict"] == "pass"
+    plants = [o for o in out["graded"] if o["plant"]]
+    assert len(plants) == 3          # one plant per real answer, at most four; a grader that passes them all is caught
+    # a grader that passes everything catches only what the code checks itself: the planted made-up ID, or a plant in
+    # an answer that passed; a plant in an answer that already failed does not count as caught
+    assert out["summary"]["plants_caught"] in ("1/3", "2/3")

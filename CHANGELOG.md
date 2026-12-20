@@ -2,6 +2,17 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: agent-eval, the routing and answer tests of the connector
+
+Live tests in Web's claude.ai, 20 Dec 2026: Claude chose web search, PubMed and Clinical Trials over DeepFind for "Has
+ancrod been tried for stroke?" and a sorafenib trial plan; named, it answered well but once said "a drug that worked
+would never show up there", which no record supports. Web: no hallucinations, ever, and every question an autoresearcher
+would ask should reach DeepFind where it holds the answer. New: `review/agent_eval.py` and the `agent-eval` workflow
+(route: which tool a model picks, every tool loaded or only names shown; answer: answers from DeepFind's tools called for
+real; grade: a separate grader lists every claim about DeepFind's records, with four planted fabrications it must catch;
+cited IDs not in the tool results, and draft IDs, fail by code). 37 questions in `review/eval/questions.json`; the
+competing tools' own descriptions in `review/eval/competitors.json`. Tests: `tests/test_agent_eval.py`.
+
 ## 2026-12-20, Day 20: known_problems.py reads only ClinicalTrials.gov records with its trial classes
 
 Issuing the first Null Registry records into a scratch copy of the store stopped known_problems.py: "the run holds no

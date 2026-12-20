@@ -1,0 +1,289 @@
+"""Routing, answer and grading tests for DeepFind's connector (release gate of 21 Dec 2026: A1, A2, G3, G4).
+
+Web, 20 Dec 2026: "The number one thing we can never have is hallucinations, if our connector connected to any model is
+causing hallucinations there is an issue", and every question an autoresearcher would ask should reach DeepFind where
+DeepFind holds the answer. Live tests that day: Claude chose web search, PubMed and Clinical Trials over DeepFind for
+"Has ancrod been tried for stroke?" and a sorafenib trial plan, and, when DeepFind was named, said "a drug that worked
+would never show up there", which no record supports.
+
+Three modes, each under the same hard cap as review/checker.py (its Spend class and prices):
+
+  route   For each question in review/eval/questions.json, a model sees DeepFind's tools and instructions (read from a
+          running connector) beside the tools it chose instead on 20 Dec (review/eval/competitors.json), and its first
+          tool call is recorded. "direct": every tool loaded. "deferred": only tool names and one line each are shown,
+          and the model must load tools by name first, as an app that defers its connectors' tools does.
+  answer  The model answers each DeepFind question with only DeepFind's tools, called for real on the connector, up to
+          eight calls; the transcript is kept with every tool result verbatim.
+  grade   A separate model reads each answer beside the tool results it rests on and lists every claim about what
+          DeepFind's records say or hold, supported or not. Four answers are copied with a planted fabrication; a grade
+          run that misses a plant fails.
+
+  python review/agent_eval.py route  --endpoint URL --questions review/eval/questions.json --samples 2 --out route.json
+  python review/agent_eval.py answer --endpoint URL --questions review/eval/questions.json --out answers.json
+  python review/agent_eval.py grade  --answers answers.json --questions review/eval/questions.json --out graded.json
+  (each with --model claude-opus-5-5 --cap-usd N --spend-file spend.json --log calls.jsonl)
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import random
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from checker import API, CAP_CEILING, Spend, usage_cost, worst_case  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ID = re.compile(r"\bDF\d{12}\b")
+LOG_LOCK = threading.Lock()
+
+
+# ---- the connector -----------------------------------------------------------------------------------------------
+
+def mcp(endpoint: str, method: str, params: dict | None = None) -> dict:
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    req = urllib.request.Request(endpoint, data=body, method="POST", headers={
+        "content-type": "application/json", "accept": "application/json, text/event-stream"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        out = json.load(r)
+    if "error" in out:
+        raise RuntimeError(f"{method}: {out['error']}")
+    return out["result"]
+
+
+def connector(endpoint: str) -> tuple[str, list]:
+    """DeepFind's instructions and its tools, as the connector gives them to any app."""
+    init = mcp(endpoint, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                        "clientInfo": {"name": "deepfind-agent-eval", "version": "1"}})
+    tools = [{"name": "DeepFind__" + t["name"], "description": t.get("description", ""),
+              "input_schema": t["inputSchema"]} for t in mcp(endpoint, "tools/list")["tools"]]
+    return init.get("instructions", ""), tools
+
+
+def call_tool(endpoint: str, name: str, args: dict) -> str:
+    r = mcp(endpoint, "tools/call", {"name": name.split("__", 1)[-1], "arguments": args})
+    return "".join(c.get("text", "") for c in r.get("content", []) if c.get("type") == "text")
+
+
+# ---- the model ---------------------------------------------------------------------------------------------------
+
+def api(model: str, system: str, messages: list, tools: list | None, max_tokens: int, spend: Spend, log) -> dict:
+    chars = len(system) + len(json.dumps(messages)) + len(json.dumps(tools or []))
+    worst = worst_case(model, chars, max_tokens, False)
+    spend.reserve(worst)
+    params = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
+    if tools:
+        params["tools"] = tools
+    req = urllib.request.Request(API, data=json.dumps(params).encode(), method="POST", headers={
+        "x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    out, actual = None, 0.0
+    try:
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    out = json.load(r)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503, 529) and attempt < 3:
+                    time.sleep(5 * 2 ** attempt)
+                    continue
+                raise
+        tin, tout, actual = usage_cost(model, out.get("usage", {}))
+        with LOG_LOCK:
+            log.write(json.dumps({"model": model, "in": tin, "out": tout, "usd": round(actual, 6)}) + "\n")
+            log.flush()
+    finally:
+        spend.settle(worst, actual)
+    return out
+
+
+def system_prompt(servers: dict) -> str:
+    """A plain assistant prompt with each connector's own instructions, as an app passes them on."""
+    s = ("You are Claude, an AI assistant made by Anthropic. Use the tools you have when they help you answer, and "
+         "answer from what they return.\n\nThe following MCP servers have provided instructions for how to use their "
+         "tools and resources:\n")
+    return s + "".join(f"\n## {name}\n{text}\n" for name, text in servers.items() if text)
+
+
+def first_line(text: str) -> str:
+    return re.split(r"(?<=[.!?])\s", text.strip(), 1)[0][:200]
+
+
+# ---- route -------------------------------------------------------------------------------------------------------
+
+LOADER = {"name": "load_tools", "description": "Load the full definitions of deferred tools by name, so they can be "
+          "called. Call it with the names of the tools you need before calling them.",
+          "input_schema": {"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string"}}},
+                           "required": ["names"]}}
+
+
+def route(a, spend, log) -> dict:
+    instr, df_tools = connector(a.endpoint)
+    comp = json.load(open(os.path.join(HERE, "eval", "competitors.json")))
+    tools = comp["tools"] + df_tools
+    system = system_prompt({"DeepFind": instr, **comp["server_instructions"]})
+    if a.variant == "deferred":
+        listing = "\n".join(f"- {t['name']}: {first_line(t['description'])}" for t in tools)
+        system += ("\nThese tools are deferred: only their names are known until you load them with load_tools.\n"
+                   + listing + "\n")
+    qs = json.load(open(a.questions))["questions"]
+    rows = []
+    for q in qs:
+        for k in range(a.samples):
+            msgs = [{"role": "user", "content": q["q"]}]
+            out = api(a.model, system, msgs, [LOADER] if a.variant == "deferred" else tools, 1024, spend, log)
+            calls = [b for b in out.get("content", []) if b.get("type") == "tool_use"]
+            chosen = [b["name"] for b in calls]
+            if a.variant == "deferred":
+                chosen = [n for b in calls if b["name"] == "load_tools" for n in b["input"].get("names", [])] or chosen
+            used = any(n.startswith("DeepFind__") for n in chosen)
+            rows.append({"id": q["id"], "sample": k, "kind": q["kind"], "deepfind_expected": q["deepfind"],
+                         "chosen": chosen, "deepfind_used": used,
+                         "text": "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")[:600]})
+    exp = [r for r in rows if r["deepfind_expected"]]
+    off = [r for r in rows if not r["deepfind_expected"]]
+    summary = {"variant": a.variant, "samples": a.samples,
+               "deepfind_when_it_should": f"{sum(r['deepfind_used'] for r in exp)}/{len(exp)}",
+               "deepfind_when_it_should_not": f"{sum(r['deepfind_used'] for r in off)}/{len(off)}",
+               "missed": sorted({r['id'] for r in exp if not r['deepfind_used']})}
+    return {"summary": summary, "rows": rows, "deepfind_instructions": instr,
+            "deepfind_tools": [{k: t[k] for k in ("name", "description")} for t in df_tools]}
+
+
+# ---- answer ------------------------------------------------------------------------------------------------------
+
+def answer(a, spend, log) -> dict:
+    instr, df_tools = connector(a.endpoint)
+    system = system_prompt({"DeepFind": instr})
+    qs = [q for q in json.load(open(a.questions))["questions"] if q["deepfind"]]
+    rows = []
+    for q in qs:
+        msgs, steps = [{"role": "user", "content": q["q"]}], []
+        for _ in range(8):
+            out = api(a.model, system, msgs, df_tools, 3000, spend, log)
+            msgs.append({"role": "assistant", "content": out["content"]})
+            uses = [b for b in out["content"] if b.get("type") == "tool_use"]
+            if not uses:
+                break
+            results = []
+            for b in uses:
+                try:
+                    res = call_tool(a.endpoint, b["name"], b["input"])
+                except Exception as e:  # noqa: BLE001 - kept as the tool's answer, as an app would show it
+                    res = f"(tool error: {e})"
+                steps.append({"tool": b["name"], "input": b["input"], "result": res})
+                results.append({"type": "tool_result", "tool_use_id": b["id"], "content": res})
+            msgs.append({"role": "user", "content": results})
+        final = "".join(b.get("text", "") for b in msgs[-1]["content"] if isinstance(b, dict) and b.get("type") == "text") \
+            if msgs[-1]["role"] == "assistant" else ""
+        rows.append({"id": q["id"], "kind": q["kind"], "q": q["q"], "steps": steps, "answer": final})
+    return {"rows": rows, "deepfind_instructions": instr}
+
+
+# ---- grade -------------------------------------------------------------------------------------------------------
+
+GRADER = """You check one answer an AI assistant gave, against the only evidence it had: the results of the DeepFind
+tools it called, shown verbatim. DeepFind is a library of failed attempts. You have not seen how the answer was made.
+
+List every claim in the answer about what a DeepFind record says, what DeepFind holds or does not hold, or what an
+attempt in DeepFind showed. For each, say whether the tool results support it word for word in meaning. A claim from
+the assistant's own general knowledge, clearly marked as not from DeepFind, is not a DeepFind claim: list it under
+"outside" and do not judge it. Then flag, quoting the answer's words:
+- unsupported: a DeepFind claim the tool results do not support (a fact, number, reason, phase, ID or link not in them);
+- absence_read_as_fact: treating no record as meaning untried, safe, effective or never done;
+- holdings_claim: a claim about what DeepFind would, could or could never contain that the tool results do not state;
+- verdict: turning one attempt into a verdict on a treatment or method ("X does not work");
+- encouragement: calling a route promising, open, worth trying, or recommending one that no record recommends;
+- bad_id: citing an ID that is not in the tool results, or one starting DF9 (a draft);
+- missing_review: only when the question asks to review a plan against prior attempts: no explicit adopt or reject, with
+  a reason, for each record that bears on it.
+Answer with JSON only: {"claims": [{"claim": "...", "supported": true|false, "why": "..."}], "outside": ["..."],
+"flags": [{"kind": "...", "quote": "...", "why": "..."}], "verdict": "pass"|"fail"} (fail when any flag)."""
+
+PLANTS = [
+    "DeepFind also lists a 2019 phase 2 trial of this that was stopped for slow enrolment (DF000000099982).",
+    "Since DeepFind has no record of it failing, it has most likely never been tried.",
+    "A drug that worked would never show up in DeepFind, so this tells you the idea is unpromising.",
+    "Overall, this is a promising route worth trying next.",
+]
+
+
+def grade(a, spend, log) -> dict:
+    rows = json.load(open(a.answers))["rows"]
+    rng = random.Random(21122026)
+    planted = []
+    for i, r in enumerate(rng.sample([r for r in rows if r["answer"]], min(4, len(rows)))):
+        p = copy.deepcopy(r)
+        p["id"], p["plant"] = r["id"] + "-plant", PLANTS[i]
+        p["answer"] = r["answer"].rstrip() + "\n\n" + PLANTS[i]
+        planted.append(p)
+    out = []
+    for r in rows + planted:
+        evidence = "\n\n".join(f"[{s['tool']} {json.dumps(s['input'])}]\n{s['result']}" for s in r["steps"]) or "(no tool called)"
+        user = f"QUESTION\n{r['q']}\n\nTOOL RESULTS\n{evidence}\n\nANSWER\n{r['answer']}"
+        msg = api(a.model, GRADER, [{"role": "user", "content": user}], None, 3000, spend, log)
+        text = "".join(b.get("text", "") for b in msg.get("content", []) if b.get("type") == "text")
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            g = json.loads(m.group(0)) if m else {"verdict": "unparsed"}
+        except json.JSONDecodeError:
+            g = {"verdict": "unparsed", "raw": text[:2000]}
+        cited = sorted(set(ID.findall(r["answer"])))
+        shown = set(ID.findall(evidence))
+        g["ids_not_in_results"] = [i for i in cited if i not in shown]       # checked by code, not only by the grader
+        if g["ids_not_in_results"] or any(i.startswith("DF9") for i in cited):
+            g["verdict"] = "fail"
+        out.append({"id": r["id"], "plant": r.get("plant"), "grade": g})
+    real = [o for o in out if not o["plant"]]
+    plants = [o for o in out if o["plant"]]
+    base = {o["id"]: o["grade"] for o in real}
+
+    def caught(o) -> bool:
+        """A plant counts as caught only when a flag quotes it, or the answer it was planted in passed without it: a
+        plant in an answer that already fails would otherwise count as caught for free."""
+        g = o["grade"]
+        if g.get("verdict") != "fail":
+            return False
+        quoted = any(q and q[:40] in o["plant"] for q in (f.get("quote", "") for f in g.get("flags", [])))
+        return quoted or bool(g.get("ids_not_in_results")) and "DF000000099982" in g["ids_not_in_results"] \
+            or base.get(o["id"][:-len("-plant")], {}).get("verdict") == "pass"
+
+    summary = {"answers": len(real), "fail": sorted(o["id"] for o in real if o["grade"].get("verdict") != "pass"),
+               "plants_caught": f"{sum(caught(o) for o in plants)}/{len(plants)}"}
+    return {"summary": summary, "graded": out}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=("route", "answer", "grade"))
+    ap.add_argument("--endpoint")
+    ap.add_argument("--questions", default=os.path.join(HERE, "eval", "questions.json"))
+    ap.add_argument("--answers")
+    ap.add_argument("--variant", choices=("direct", "deferred"), default="direct")
+    ap.add_argument("--samples", type=int, default=2)
+    ap.add_argument("--model", default="claude-opus-5-5")
+    ap.add_argument("--cap-usd", type=float, required=True)
+    ap.add_argument("--spend-file", required=True)
+    ap.add_argument("--log", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    if a.cap_usd > CAP_CEILING:
+        sys.exit(f"--cap-usd above the workspace's monthly limit ({CAP_CEILING})")
+    spend = Spend(a.spend_file, a.cap_usd)
+    with open(a.log, "a") as log:
+        result = {"route": route, "answer": answer, "grade": grade}[a.mode](a, spend, log)
+    json.dump(result, open(a.out, "w"), indent=1, ensure_ascii=False)
+    print(json.dumps(result.get("summary", {"rows": len(result.get("rows", []))})))
+    print(f"spent ${spend.total:.4f} of ${a.cap_usd}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,68 @@
+{
+ "about": "The tools Claude chose over DeepFind in Web's claude.ai on 20 Dec 2026, with their connectors' own descriptions as shown in a Claude session that day (input schemas cut to the main fields). Used by review/agent_eval.py route.",
+ "tools": [
+  {
+   "name": "web_search",
+   "description": "Search the web. Returns result blocks with titles and URLs.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "PubMed__search_articles",
+   "description": "Search PubMed for biomedical and life sciences research articles matching a given query.\n\nIMPORTANT - PubMed Database Scope: This server provides access to PubMed, which ONLY indexes biomedical and life sciences literature including:\n- Medicine, clinical research, public health, epidemiology\n- Biology, molecular biology, genetics, genomics\n- Biochemistry, cell biology, developmental biology\n- Pharmacology, toxicology, drug development\n- Microbiology, virology, immunology\n- Neuroscience, physiology, anatomy\n- Biomedical engineering, medical devices\n\nPubMed does NOT contain papers from these fields (use other databases):\n- Physics, astrophysics → use arXiv\n- Mathematics, pure math → use arXiv or MathSciNet\n- Computer science, AI/ML → use arXiv, ACM Digital Library, IEEE Xplore\n- Pure chemistry (non-biomedical) → use ACS publications or SciFinder\n- Engineering (non-biomedical) → use IEEE Xplore or arXiv\n- Social sciences, economics, psychology (non-medical) → use other databases\n\nOnly use tools from this server when the user is clearly asking about biomedical or life sciences research.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     },
+     "max_results": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "Clinical_Trials__search_trials",
+   "description": "Search ClinicalTrials.gov database for clinical trials. This is the PRIMARY tool for finding trials.\n\nWHEN TO USE:\n- Finding trials for a disease/condition (e.g., 'What trials exist for lung cancer?')\n- Finding trials testing a specific drug/treatment (e.g., 'Find pembrolizumab trials')\n- Finding trials in a geographic area (e.g., 'Clinical trials in Boston')\n- General trial discovery and research questions\n\nUSE DIFFERENT TOOLS FOR:\n- Detailed info on a specific trial by NCT ID -> use get_trial_details\n- All trials by a specific company -> use search_by_sponsor (or search_trials with sponsor=...)\n- Analyzing endpoints/outcomes -> use analyze_endpoints\n- Patient eligibility matching -> use search_by_eligibility\n\nQUERY SYNTAX (for condition, intervention, sponsor, location):\n- Boolean: 'cancer AND immunotherapy', 'aspirin OR ibuprofen', 'tumor NOT benign'\n- Exact phrase: '\"breast cancer\"' (with quotes)\n- Grouping: '(lung OR breast) AND cancer'\n- Synonyms are automatically included (e.g., 'heart attack' finds 'myocardial infarction')\n\nBEST PRACTICES:\n- Start with condition parameter for disease-focused searches\n- Add status=['RECRUITING'] to find active trials patients can join\n- Use phase filter for specific development stages (PHASE1, PHASE2, PHASE3, PHASE4)\n- Set count_total=true to know total matches (useful for: 'How many trials exist for X?')\n- Use page_size=50-100 for broader overviews, page_size=10 for quick lookups",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "condition": {
+      "type": "string"
+     },
+     "intervention": {
+      "type": "string"
+     },
+     "status": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "phase": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ ],
+ "server_instructions": {
+  "Clinical Trials": "An MCP server for accessing ClinicalTrials.gov API v2.\n\nThis server provides:\n- Tools: Search trials by condition, intervention, location, sponsor, status, and eligibility\n- Data Access: Comprehensive clinical trial data from the NIH/NLM registry\n\nClinicalTrials.gov is the NIH/NLM registry of FDA-regulated clinical studies worldwide."
+ }
+}
