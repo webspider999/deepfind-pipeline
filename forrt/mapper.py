@@ -45,7 +45,7 @@ import zlib
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "FORRT mapper 0.8.1"
+MAPPER = "DeepFind FORRT mapper 0.8.2"   # 0.8.2 (20 Dec 2026, L-forrt-issue-1): the name issue.py reads, "DeepFind … mapper N"
 SOURCE_NAME = "FORRT Replication Database (FReD)"
 SOURCE_LICENCE = "CC-BY-4.0"
 FIELD_DEFAULT = None

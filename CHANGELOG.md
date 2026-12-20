@@ -2,6 +2,13 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: FORRT mapper 0.8.2, named as issue.py reads a mapper (release gate F1)
+
+"Rewritten into this format by the FORRT mapper 0.8.1" did not match issue.py's "DeepFind … mapper N", so issue.py would
+have refused every FORRT run (L-forrt-issue-1, found 20 Dec while issuing the first Null Registry records). MAPPER is now
+"DeepFind FORRT mapper 0.8.2"; nothing else in the output changes. No FORRT record is issued yet. Test:
+`tests/test_forrt_mapper.py::test_the_mapper_names_itself_as_issue_py_reads_a_mapper`.
+
 ## 2026-12-20, Day 20: agent-eval, the routing and answer tests of the connector
 
 Live tests in Web's claude.ai, 20 Dec 2026: Claude chose web search, PubMed and Clinical Trials over DeepFind for "Has

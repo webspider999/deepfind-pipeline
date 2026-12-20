@@ -812,3 +812,12 @@ def test_v081_author_names_from_a_reference_with_a_leading_comma_or_a_jr():
     # DF920000243910 ", Silic, M., Barlow, J., Back, A., & . (2018)" gave "Barlow and Back"; DF922000167212 lost "Dennis Jr."
     assert mapper.apa_authors(", Silic, M., Barlow, J., Back, A., & . (2018). Evaluating trust.", 2018) == "Silic et al. 2018"
     assert mapper.apa_authors("McKelvie, A., Brattström, A., & Dennis Jr., W. J. (2021). What do they think.", 2021) == "McKelvie et al. 2021"
+
+
+def test_the_mapper_names_itself_as_issue_py_reads_a_mapper():
+    """20 Dec 2026 (L-forrt-issue-1): "Rewritten into this format by the FORRT mapper 0.8.1" did not match issue.py's
+    "DeepFind … mapper N", so issue.py would have refused every FORRT run as not one run of one mapper"""
+    import re
+    from forrt import mapper as fm
+    said = f"Rewritten into this format by the {fm.MAPPER}: claim from the original's title"
+    assert re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", said).group(0) == fm.MAPPER
