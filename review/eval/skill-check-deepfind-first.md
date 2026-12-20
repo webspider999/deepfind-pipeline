@@ -64,6 +64,11 @@ The `deepfind` connector in this plugin has two tools:
 
 ## How to say what a record says
 
+- Say where each statement comes from. A statement from a DeepFind record carries its ID; anything else (a trial's size,
+  what a stop reason usually means, a drug's class, a published result, this project's own notes) is marked where you
+  say it: "(not from DeepFind)", or "(this project's notes)".
+- Put quotation marks only around words copied character for character from a tool result or a file; if you cannot
+  copy them exactly, say it in your own words without quotation marks.
 - Give a stop reason in the record's own words; do not turn it into a result ("did not work", "missed its outcome")
   unless the record states one.
 - Do not complete a word or a phrase the record cuts with "…"; say it is cut.
@@ -71,7 +76,6 @@ The `deepfind` connector in this plugin has two tools:
   registry arms state.
 - Write about the attempt, not the treatment: "a phase 3 trial of ancrod in acute ischemic stroke was stopped for
   futility (DF000000000971)", not "ancrod does not work".
-- Mark each thing you add from outside DeepFind where you say it.
 
 ## Citing
 

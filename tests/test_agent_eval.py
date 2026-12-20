@@ -112,3 +112,11 @@ def test_plan_checks_fail_a_review_without_the_bank_the_table_or_the_headings():
            "answer": good["answer"].replace("No record: none", "A promising route worth trying next.")}
     c = e.plan_checks(bad)
     assert not c["read_the_project_bank_first"] and not c["four_headings"] and not c["no_encouragement"]
+
+
+def test_a_quote_not_copied_exactly_fails_and_a_skipped_part_is_checked_by_parts():
+    # 20 Dec 2026, run 50683190692 (m05): the registry's reason quoted with "concerns about" twice
+    ev = 'whyStopped: "Due to concerns about potential liver safety (See Detailed Description)."'
+    assert e.miscopied('It stopped "Due to concerns about concerns about potential liver safety".', ev)
+    assert not e.miscopied('It stopped “Due to concerns about potential liver safety”.', ev)
+    assert not e.miscopied('“Due to concerns about … liver safety (See Detailed Description)”', ev)
