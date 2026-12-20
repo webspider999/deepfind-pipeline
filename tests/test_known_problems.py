@@ -237,3 +237,11 @@ def test_the_cut_outcome_class_says_only_what_holds_for_every_record_it_lists():
     says = kp.CLASSES["measure_cut"]["says"]
     assert "the claim" not in says
     assert "registry entry gives it whole" in says
+
+
+def test_no_class_sentence_needs_deepfinds_internal_field_names():
+    # 20 Dec 2026, blind test of the Claude Code plugin: stop_reason_quote_cut sent readers to
+    # "source.original_labels.whyStopped", a field name the connector never shows; the full reason is in the outcome
+    import re
+    for name, c in kp.CLASSES.items():
+        assert not re.search(r"\b[a-z]+\.[a-z_]+\.[A-Za-z_]+\b|original_labels|whyStopped", c["says"]), name

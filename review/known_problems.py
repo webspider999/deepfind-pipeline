@@ -304,7 +304,7 @@ def c_head_to_head(r, ctx):
 
 @cls("stop_reason_quote_cut", "L-ctgov-64", "exact",
      "The stop reason quoted in its first line is cut (marked …); words the reading rests on may be among those cut. "
-     "The full reason is in the record (source.original_labels.whyStopped) and on its page.")
+     "The full reason is in the record's outcome and on its page.")
 def c_quote_cut(r, ctx):
     q = quote(r)
     return bool(q and ELL in q)

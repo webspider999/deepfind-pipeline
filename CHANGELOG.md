@@ -2,6 +2,13 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: no known-problem sentence names an internal field
+
+`stop_reason_quote_cut` (89 records) sent readers to "source.original_labels.whyStopped", a field name the connector never
+shows (found by a blind agent testing the Claude Code plugin). It now says the full reason is in the record's outcome and
+on its page, which holds for all 89 (checked). Test: `test_no_class_sentence_needs_deepfinds_internal_field_names`. The
+store's known-problems.json differs in that one sentence only.
+
 ## 2026-12-19, Day 19: the cut-outcome known problem says only what holds for every record it lists
 
 `measure_cut` in `review/known_problems.py` said "the claim and the registry give it whole". Web asked "You know it's
