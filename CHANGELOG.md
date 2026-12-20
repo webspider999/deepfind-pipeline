@@ -2,6 +2,14 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: known_problems.py reads only ClinicalTrials.gov records with its trial classes
+
+Issuing the first Null Registry records into a scratch copy of the store stopped known_problems.py: "the run holds no
+registry entry for 30 issued records" (L-store-null-1). Every class is a check on a trial and its registry entry, so the
+classes now run on ClinicalTrials.gov records only; the other sources' records count as issued, and the file's `about`
+says they are checked by none of the classes, so not being listed says nothing about them. The current store's file is
+unchanged byte for byte. Test: `test_a_record_of_another_source_is_counted_as_issued_and_checked_by_no_trial_class`.
+
 ## 2026-12-20, Day 20: Null Registry mapper 0.6, from the strict blind read of step 3
 
 The strict blind read of run 50633755262 (mapper 0.5; 2 agents, 4 plants, all caught) held 6 of 31 and the gate 2 more

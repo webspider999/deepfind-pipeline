@@ -579,7 +579,11 @@ def main():
     issued.sort(key=lambda r: r["id"])
     ctx = Ctx(load_run(a.run))
     SHARED.update(r["claim"] for r in issued if r["source"].get("record_id", "").startswith("NCT"))
-    missing = [r["id"] for r in issued if r["source"]["record_id"] not in ctx.studies]
+    # 20 Dec 2026, step 3: every class is a check on a ClinicalTrials.gov record and its registry entry; a record of another
+    # source is counted as issued and checked by none of them (the first Null Registry issue stopped here: "the run holds no
+    # registry entry for 30 issued records")
+    trials = [r for r in issued if r["source"]["name"] == "ClinicalTrials.gov"]
+    missing = [r["id"] for r in trials if r["source"]["record_id"] not in ctx.studies]
     if missing:
         sys.exit(f"the run holds no registry entry for {len(missing)} issued records: {missing[:5]}")
     # a listing a reading withdrew stays out of its scan class: a scan never overturns a reading; a new reading lists it
@@ -590,7 +594,7 @@ def main():
     read_out = {(w["class"], i) for w in list(prev.get("withdrawn_listings", [])) + given for i in w["ids"]}
     out = collections.OrderedDict()
     for key, c in CLASSES.items():
-        ids = [r["id"] for r in issued if c["check"](r, ctx) and (key, r["id"]) not in read_out]
+        ids = [r["id"] for r in trials if c["check"](r, ctx) and (key, r["id"]) not in read_out]
         if not ids:                                    # a class with no issued record says nothing here (A-90)
             continue
         out[key] = {"lesson": c["lesson"], "found_by": "scan, exact" if c["kind"] == "exact" else "scan, to be read",
@@ -645,7 +649,10 @@ def main():
                  "fixes gets that version once it passes every check, its earlier version kept at its own address. A listed "
                  "record whose answer a reading confirms is unclear gets a new version that says unclear, with the reason (Web, "
                  "6 Dec 2026). Until then read a listed record with its problem in mind. A record not listed has no known problem, which is not proof it "
-                 "has none.",
+                 "has none." + (
+                     f" Every class here is a check on ClinicalTrials.gov records; the {len(issued) - len(trials)} issued "
+                     f"records of other sources ({', '.join(sorted({r['source']['name'] for r in issued} - {'ClinicalTrials.gov'}))}) "
+                     "are checked by none of them, so their not being listed says nothing about them." if len(trials) < len(issued) else ""),
         "made_by": "deepfind-pipeline review/known_problems.py",
         "records_with_a_known_problem": len(allids),
         "issued": len(issued),

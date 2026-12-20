@@ -245,3 +245,29 @@ def test_no_class_sentence_needs_deepfinds_internal_field_names():
     import re
     for name, c in kp.CLASSES.items():
         assert not re.search(r"\b[a-z]+\.[a-z_]+\.[A-Za-z_]+\b|original_labels|whyStopped", c["says"]), name
+
+
+def test_a_record_of_another_source_is_counted_as_issued_and_checked_by_no_trial_class(tmp_path):
+    # 20 Dec 2026, step 3 (L-store-null-1): the first Null Registry issue stopped here, "the run holds no registry entry
+    # for 30 issued records"; and the file must not let "not listed" read as "no problem" for records no class checks
+    import gzip
+    import json
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    fmt = root.parent / "negative-result-record"
+    nr = json.loads((fmt / "examples" / "software-dead-end.json").read_text()) if fmt.is_dir() else {
+        "id": "DF000000045591", "source": {"name": "Null Registry", "record_id": "nr:sha256:" + "a" * 64},
+        "claim": "It is possible to x.", "counts_against_claim": "yes", "version": 1}
+    nr["id"], nr["version"] = "DF000000045591", 1
+    (tmp_path / "store" / "records" / "0000000").mkdir(parents=True)
+    (tmp_path / "store" / "records" / "0000000" / "DF000000045591.json").write_text(json.dumps(nr))
+    (tmp_path / "run" / "ctgov").mkdir(parents=True)
+    with gzip.open(tmp_path / "run" / "ctgov" / "studies.jsonl.gz", "wt") as fh:
+        fh.write("")
+    out = tmp_path / "kp.json"
+    p = subprocess.run([sys.executable, "-I", str(root / "review" / "known_problems.py"), "--store", str(tmp_path / "store"),
+                        "--run", str(tmp_path / "run"), "--out", str(out)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    doc = json.loads(out.read_text())
+    assert doc["issued"] == 1 and not any("DF000000045591" in c["ids"] for c in doc["classes"].values())
+    assert "1 issued records of other sources (Null Registry) are checked by none of them" in doc["about"]
