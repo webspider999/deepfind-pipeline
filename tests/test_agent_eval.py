@@ -120,3 +120,12 @@ def test_a_quote_not_copied_exactly_fails_and_a_skipped_part_is_checked_by_parts
     assert e.miscopied('It stopped "Due to concerns about concerns about potential liver safety".', ev)
     assert not e.miscopied('It stopped “Due to concerns about potential liver safety”.', ev)
     assert not e.miscopied('“Due to concerns about … liver safety (See Detailed Description)”', ev)
+
+
+def test_the_text_between_two_quotations_is_not_read_as_a_quotation():
+    # run 50693199924: "…Title: " and the next quotation were read as one quoted passage
+    ev = 'title: "Ancrod for acute ischemic stroke" whyStopped: "Futility after interim analysis"'
+    ans = ('The trial, "Ancrod for acute ischemic stroke", stopped.\n- Reason: "Futility after interim analysis". '
+           'A second note “Futility after interim analysis”.')
+    assert e.miscopied(ans, ev) == []
+    assert e.miscopied('Reason: "Futility after the interim analysis".', ev) == ["Futility after the interim analysis"]
