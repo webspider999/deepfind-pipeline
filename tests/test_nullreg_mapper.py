@@ -78,7 +78,7 @@ def test_fields_map_as_the_format_table_says():
     rec = sign(DRAFT, KEY)
     out, why = mapped(rec)
     assert why is None and nrr.validate(out)[0] == []
-    assert out["claim"].startswith("It is possible to use CPython threads")
+    assert out["claim"].startswith("In the setup it was tested on, it is possible to use CPython threads")  # setup_bound, 0.6
     assert ", this way: " in out["claim"] and out["claim"].endswith(".")
     assert out["tested_on"]["description"] == "CPython with the GIL enabled"
     assert out["method"]["description"] == DRAFT["approach"]["summary"]
@@ -95,7 +95,7 @@ def test_fields_map_as_the_format_table_says():
     assert out["source"]["original_labels"]["confidence.level"] == "reproduced_once"
     assert "result" not in out["dates"]
     assert out["summary"] == ("Trying to use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup: "
-                              "\"Only one thread runs Python bytecode at a time\" (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
+                              "\u201cOnly one thread runs Python bytecode at a time\u201d (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
 
 
 def test_scope_and_author_type_are_renamed_not_judged():
@@ -244,7 +244,7 @@ def test_v05_trying_to_needs_a_verb_and_the_records_words_come_before_the_mode()
                                 "collaborator repository to appear under repository access in the test selector.")
     d["failure"]["point"] = "The collaborator repository never appears in the test token's repository selector; tokens reach only the owner's repositories."
     out, _ = mapped(sign(d, KEY))
-    assert "outside constraint" not in out["summary"] and '"The collaborator repository never appears' in out["summary"]
+    assert "outside constraint" not in out["summary"] and "\u201cThe collaborator repository never appears" in out["summary"]
 
 
 def test_v05_a_sentence_saying_where_it_applies_leaves_does_not_apply_when_wherever_it_stands():
@@ -254,3 +254,57 @@ def test_v05_a_sentence_saying_where_it_applies_leaves_does_not_apply_when_where
     out, _ = mapped(sign(d, KEY))
     assert out["transferability"]["does_not_apply_when"] == "Does not transfer to multiprocessing."
     assert "Fully applies to pure-Python test workloads." in out["tested_on"]["description"]
+
+
+# mapper 0.6 (strict blind read, 20 Dec 2026): L-nullreg-9, -10, -11 and the mapper named in what was changed.
+# Test data is made up; each test names the real record it comes from.
+
+def test_v06_the_record_names_the_mapper_that_made_it():
+    out, _ = mapped(sign(DRAFT, KEY))
+    import re
+    m = re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", out["source"]["changes"])   # as review/issue.py reads it
+    assert m and m[0] == "DeepFind Null Registry mapper 0.6"
+
+
+def test_v06_a_quote_is_the_sources_characters_and_keeps_its_last_clause():
+    # DF936059782063: "type": "module" was quoted as 'type': 'module'. DF930526715629: the quote stopped at
+    # "retained in history permanently", before "so clone size never drops without rewriting history".
+    d = copy.deepcopy(DRAFT)
+    d["failure"]["point"] = ('Every test version of every test blob is kept in test history for good; removing a test file '
+                             'in a later test commit leaves every earlier copy in the test pack, so test clone size never '
+                             'drops without rewriting test history. More test words.')
+    out, _ = mapped(sign(d, KEY))
+    assert "without rewriting test history" in out["summary"] and len(out["summary"]) <= 300
+    d["failure"]["point"] = 'Test packages declaring "type": "module" cannot be required on old test runtimes.'
+    out, _ = mapped(sign(d, KEY))
+    assert '\u201cTest packages declaring "type": "module" cannot' in out["summary"]
+
+
+def test_v06_no_quote_is_cut_inside_brackets_or_inside_a_call():
+    # DF933104301964: a clause cut inside "[1, 10, 2, 21]"; DF933222423714: "hash(key)" read as an aside
+    from nullreg.mapper import quotes_of
+    tiers = quotes_of("With no test comparator, sort() orders test items as text, yielding [1, 10, 2, 21] in the test.")
+    assert not any("[1 \u2026" in q or "[1, 10\u2026" in q for t in tiers for q in t)
+    tiers = quotes_of("Test placement is hash(key) mod the test count, so changing the test count moves every test key.")
+    assert all("hash(key)" in q for q in tiers[0])
+
+
+def test_v06_the_first_line_states_the_problem_before_the_approach_when_both_fit():
+    # DF937129493795: "fit the transformer on the full dataset" read as a neural network; the problem says "a scaler,
+    # imputer, or feature selector"
+    d = copy.deepcopy(DRAFT)
+    d["problem"]["statement"] = "Preprocess a test dataset by fitting a test scaler on all rows before splitting it."
+    d["approach"]["summary"] = "Fit the test transformer on the full test dataset, then split."
+    out, _ = mapped(sign(d, KEY))
+    assert out["summary"].startswith("Trying to preprocess a test dataset by fitting a test scaler")
+
+
+def test_v06_a_failure_bound_to_its_setup_is_claimed_in_that_setup():
+    # DF936059782063: "It is possible to load an ESM-only npm package … with require()" read as false everywhere
+    d = copy.deepcopy(DRAFT)
+    d["transferability"]["scope"] = "universal"
+    out, _ = mapped(sign(d, KEY))
+    assert out["claim"].startswith("It is possible to ")
+    d["transferability"]["scope"] = "environment_bound"
+    out, _ = mapped(sign(d, KEY))
+    assert out["claim"].startswith("In the setup it was tested on, it is possible to ")

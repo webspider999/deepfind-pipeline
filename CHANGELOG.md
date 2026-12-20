@@ -2,6 +2,35 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: Null Registry mapper 0.6, from the strict blind read of step 3
+
+The strict blind read of run 50633755262 (mapper 0.5; 2 agents, 4 plants, all caught) held 6 of 31 and the gate 2 more
+(project doc claude/loop/audits/2026-12-20-nullreg-step3.md). Changes, each with a test from its real record:
+
+- **The record names its mapper** (`source.changes` begins "Rewritten into this format by the DeepFind Null Registry
+  mapper 0.6"). `review/issue.py` refused the run as "not one run of one mapper". Test:
+  `test_v06_the_record_names_the_mapper_that_made_it`.
+- **L-nullreg-10, quotes cut at a fixed length.** A sentence ends at a full stop only (0.5 also ended it at ";", so
+  DF930526715629 stopped at "retained in history permanently"). A quote that will not fit drops a bracketed aside, then
+  its middle clauses, keeping the last, then keeps its leading clauses; never a cut inside brackets or a call
+  (DF933104301964's "[1, 10, 2, 21]", DF933222423714's "hash(key)"). The word cut of 0.5 stays only as the last resort
+  before the failure mode's wording. Tests: `test_v06_a_quote_is_the_sources_characters_and_keeps_its_last_clause`,
+  `test_v06_no_quote_is_cut_inside_brackets_or_inside_a_call`.
+- **L-nullreg-11, quotes not verbatim and claims without their setup.** The source's double quotes stay (the first line
+  quotes in curly quotes; DF936059782063 had 'type': 'module'). A failure the author binds to its setup is claimed in it,
+  "In the setup it was tested on, it is possible to …" (9 of 31). Test:
+  `test_v06_a_failure_bound_to_its_setup_is_claimed_in_that_setup`.
+- **L-nullreg-9, the first line built from the approach.** The problem's words come first for each quote length; the
+  approach's only when they do not fit (DF937129493795 now names "a scaler, imputer, or feature selector";
+  DF931630859645 names GitHub). Test: `test_v06_the_first_line_states_the_problem_before_the_approach_when_both_fit`.
+  DF930253410466 still fits only with the approach's words; its quote now ends at "none of the minority class". Left to
+  the re-read.
+- A last, shorter source wording "(Null Registry, not yet checked by anyone else)", used where it lets the quote keep
+  its last clause (10 of 31).
+
+Effect on run 50633755262's entries, re-mapped: 31 records, every summary changed (curly quotes), 22 beyond the quote
+marks; 9 claims gain the setup; all scans 0; all validate.
+
 ## 2026-12-20, Day 20: no known-problem sentence names an internal field
 
 `stop_reason_quote_cut` (89 records) sent readers to "source.original_labels.whyStopped", a field name the connector never

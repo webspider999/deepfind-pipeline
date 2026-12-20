@@ -94,7 +94,7 @@ FLoRA, the FORRT Library of Reproduction and Replication Attempts (CC BY 4.0), p
 
 The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot reach Zenodo), by hand or when the mapper changes on `main`, and commits only encrypted output to `run-output`, as for ClinicalTrials.gov.
 
-## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.5)
+## Mapper 3: Null Registry dead ends (`nullreg/`, mapper 0.6)
 
 | Step | Command | What it does |
 |---|---|---|
@@ -104,7 +104,8 @@ The `forrt` workflow runs both steps on GitHub's runners (this workspace cannot 
 The Null Registry (records CC0) keeps one signed JSON file per agent or software dead end. Its public index carries only a summary of each (no environment, evidence, author or date), so the mapper reads the record files themselves. What goes in:
 
 - **Checked first.** The ID must be the SHA-256 of the record's canonical body (RFC 8785, without `id` and the signature), the file name must match it, and the Ed25519 signature must verify against the key in `provenance.author.identity`. Tombstoned, superseded and refuted records are left out (refuted ones for a person at DeepFind to look at).
-- **Claim:** one statement that can be true or false, "It is possible to <problem.statement>, this way: <approach.summary>." **Tested on:** `environment.description`. **Method:** `approach.detail`, or `approach.summary` when there is none. **Outcome:** `failure.point` and `failure.evidence`, in the record's words.
+- **Claim:** one statement that can be true or false, "It is possible to <problem.statement>, this way: <approach.summary>."; when the author binds the failure to its setup (`environment_bound`), "In the setup it was tested on, it is possible to …" (mapper 0.6).
+- **Summary sentence:** "Trying to <problem.statement>: “<failure.point's first sentence>” (<source, how sure>)." in 300 characters. The quote is the source's characters; a shorter one drops a bracketed aside, then the middle clauses (keeping the last, where the point often is), then keeps the leading clauses, never cutting inside a clause before it must; the approach's words stand for the problem's only when the problem's do not fit (mapper 0.6). **Tested on:** `environment.description`. **Method:** `approach.detail`, or `approach.summary` when there is none. **Outcome:** `failure.point` and `failure.evidence`, in the record's words.
 - **Counts against the claim:** `yes`; `failure_type: method_dead_end`.
 - **Scope:** renamed from the author's own (`universal` to `broad`, `environment_bound` to `setup_bound`, `data_bound` to `sample_bound`); `transferability.notes` goes to `does_not_apply_when`. It stays the author's judgment.
 - **Tier:** `deposited`. `reproduced` only with a signed verification record that confirms it, by someone other than the author. The author's own `confidence.level` is kept in `original_labels` and not used.

@@ -278,6 +278,8 @@ def main():
     ap.add_argument("--gold", nargs="*", default=[os.path.join(HERE, "gold-ctgov.json")])
     ap.add_argument("--allow", default=os.path.join(HERE, "issue-allow.json"))
     ap.add_argument("--studies", help="the run's registry entries (studies.jsonl.gz): needed for ClinicalTrials.gov drafts")
+    ap.add_argument("--entries-read", type=int, help="for any other source: how many source entries the run read (the run's "
+                    "report, e.g. the Null Registry's record_files), which runs.json gives as the run's figure")
     ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -345,7 +347,14 @@ def main():
         print(f"  refused {did}: {why}")
     if out:
         print(f"  numbers {lines[0]['number']} to {lines[-1]['number']}: {out[0]['id']} to {out[-1]['id']}")
-    n_studies = sum(1 for _ in (gzip.open if a.studies.endswith(".gz") else open)(a.studies, "rt")) if a.studies else 0
+    # 20 Dec 2026: without --studies this was 0, so runs.json (and the site) would say a Null Registry run "read 0 entries"
+    if a.studies:
+        n_studies = sum(1 for _ in (gzip.open if a.studies.endswith(".gz") else open)(a.studies, "rt"))
+    elif a.entries_read:
+        n_studies = a.entries_read
+    else:
+        sys.exit("refused: give --studies (ClinicalTrials.gov) or --entries-read (any other source): runs.json says how "
+                 "many entries the run read")
     fig = run_figures(drafts, a.run, n_studies)
     p = os.path.join(a.store, "ledger", "runs.json")
     have = next((r for r in (json.load(open(p))["runs"] if os.path.exists(p) else []) if r["run"] == a.run), None)

@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.5"
+MAPPER = "nullregistry-mapper 0.6"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -124,7 +124,7 @@ def lcfirst(v: str) -> str:
     return v if any(c.isupper() for c in w[1:]) else v[:1].lower() + v[1:]
 
 
-def claim_of(statement: str, approach: str) -> str:
+def claim_of(statement: str, approach: str, setup_bound: bool = False) -> str:
     """The claim as one statement that can be true or false, in the record's own words: the goal (problem.statement)
     can be reached this way (approach.summary). Mapper 0.1 wrote "This approach reaches the goal. Goal: … Approach: …",
     which read as a form, not a claim."""
@@ -133,9 +133,13 @@ def claim_of(statement: str, approach: str) -> str:
     # mapper 0.3 (check of v153, item 4): when the goal already names the approach, the claim says it once
     toks = lambda t: [w.strip(",.;:").lower() for w in t.split()]
     g, h = " ".join(toks(goal)), toks(how)
+    # mapper 0.6 (blind read, 20 Dec 2026, L-nullreg-11): a failure the source binds to its setup is claimed in that setup;
+    # DF936059782063's "It is possible to load an ESM-only npm package … with require()" read as false everywhere, and
+    # recent Node.js can. The setup itself is in what it was tested on.
+    lead = "In the setup it was tested on, it is possible to" if setup_bound else "It is possible to"
     if any(" ".join(h[i:i + 3]) in g for i in range(len(h) - 2)):   # "for f in $(ls)" in both
-        return f"It is possible to {goal} (the approach that was tried)."  # 0.4: "the deposit" was DeepFind's word
-    return f"It is possible to {goal}, this way: {how}."
+        return f"{lead} {goal} (the approach that was tried)."  # 0.4: "the deposit" was DeepFind's word
+    return f"{lead} {goal}, this way: {how}."
 
 
 ABBREV = re.compile(r"(?i)(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|fig|no|al)\.)$")
@@ -144,8 +148,12 @@ ABBREV = re.compile(r"(?i)(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|fig|no|al)\.)$
 def first_sentence(v: str) -> str:
     """mapper 0.5 (gate, 3 Dec 2026): an abbreviation's full stop ends no sentence; DF933120796038 was quoted as
     "Trisecting a general angle (e.g", cut at "e.g. 60°"."""
-    v = re.sub(r"\s+", " ", v).strip().replace("`", "").replace('"', "'")
-    for m in re.finditer(r"(?<=[.;])\s", v):
+    # mapper 0.6 (blind read, 20 Dec 2026, DF936059782063): the source's double quotes are kept as they are, so the quote
+    # is verbatim; the first line puts the quote in curly quotes instead ('type': 'module' was the source's "type": "module")
+    v = re.sub(r"\s+", " ", v).strip().replace("`", "")
+    # mapper 0.6 (L-nullreg-10): a sentence ends at a full stop only; 0.5 also ended it at ";", so DF930526715629 was
+    # quoted as "… retained in history permanently", without "so clone size never drops without rewriting history"
+    for m in re.finditer(r"(?<=[.])\s", v):
         if not ABBREV.search(v[:m.start()]):
             return v[:m.start()].rstrip(" .;")
     return v.rstrip(" .;")
@@ -170,6 +178,42 @@ def quote_cut(said: str, room: int | None) -> str:
     return t[:t[:room].rfind(" ")].rstrip(" ,;:") + "\u2026"
 
 
+def clause_ends(t: str) -> list[int]:
+    """Where the source closes a clause (",", ";", ":" before a space, or " — "), never inside brackets or quotes
+    (DF933104301964's "[1, 10, 2, 21]" is no clause)."""
+    ends, depth, quote = [], 0, False
+    for i, c in enumerate(t):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth = max(0, depth - 1)
+        elif c == '"':
+            quote = not quote
+        elif not depth and not quote and i + 1 < len(t) and t[i + 1] == " ":
+            if c in ",;:" or (c == "\u2014" and i and t[i - 1] == " "):
+                ends.append(i)
+    return ends
+
+
+def quotes_of(said: str) -> list[list[str]]:
+    """mapper 0.6 (blind read, 20 Dec 2026, L-nullreg-10): the quotes a first line may use, in tiers, best first; each is
+    the source's own words, any cut marked by an ellipsis, and none cut inside a clause. Tier 1: the whole sentence, then
+    without a bracketed aside. Tier 2: the first clauses and the last, the middle dropped, since the source's point is
+    often its last clause ("so clone size never drops without rewriting history", DF930526715629; "which is not
+    constructible", DF933120796038). Tier 3: the leading clauses alone, ending where the source closes a clause."""
+    lean = re.sub(r"\s+\([^()]{3,}\)", " \u2026", said)        # an aside has a space before it; hash(key) is code
+    lean = re.sub(r"\u2026([,;:])", "\u2026", lean)               # "references …; mutating" reads as "references … mutating"
+    tiers = [[said] + ([lean] if lean != said else []), [], []]
+    cuts = clause_ends(lean)
+    if cuts:
+        head = lambda c: lean[:c].rstrip(" ,;:\u2014")
+        tail = lean[cuts[-1] + 1:].strip(" ,;:\u2014")
+        if len(tail) >= 25:
+            tiers[1] = [head(c) + " \u2026 " + tail for c in reversed(cuts[:-1]) if not head(c).endswith("\u2026")]
+        tiers[2] = [head(c) + "\u2026" for c in reversed(cuts) if not head(c).endswith("\u2026")]
+    return [[q for q in dict.fromkeys(t) if len(q) >= 20] for t in tiers]
+
+
 def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: str | None = None) -> str | None:
     # mapper 0.3 (reader audit): "Null Registry deposit" explained nothing to a newcomer; the short form only when needed.
     # mapper 0.4 (round-2 audit): what happened in the record's own words (failure.point), not DeepFind's wording of its mode
@@ -180,16 +224,30 @@ def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: 
     said = first_sentence(point) if point else None
     sures = (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
              f"one entry in the Null Registry of failed approaches, {checked}",
-             f"one failed approach in the Null Registry, {checked}")  # mapper 0.5: room for the record's own words
+             f"one failed approach in the Null Registry, {checked}",  # mapper 0.5: room for the record's own words
+             f"one Null Registry entry, {checked}",                   # mapper 0.6: room for a quote kept whole
+             f"Null Registry, {checked}")
     goals = [lcfirst(g.rstrip('.')).replace('`', '') for g in (statement, approach)]
     goals = [g for g in goals if g.split(" ", 1)[0].lower().strip(",") not in NOT_A_VERB] or goals[:1]
     # mapper 0.5 (gate: DF931630859645 gave "it was blocked by an outside constraint" and no reason): the record's own
     # words in a shorter quote before the mode's wording
-    for room in ((None, 120, 80, 55, 45) if said else ()):
-        w = quote_cut(said, room)
-        for sure in sures:
-            for g in goals:
-                s = f"Trying to {g}: \"{w}\" ({sure})."
+    # mapper 0.6 (blind read, 20 Dec 2026): the best quote tier that fits; within a tier, the goal in the problem's own
+    # words before the approach's (DF930253410466's first line was built from the approach and lost "on a highly
+    # imbalanced dataset"). The quote is in curly quotes, so the source's own straight quotes stay as they are.
+    for tier in (quotes_of(said) if said else ()):
+        for g in goals:
+            for w in tier:
+                for sure in sures:
+                    s = f"Trying to {g}: \u201c{w}\u201d ({sure})."
+                    if len(s) <= 300:
+                        return s
+    # when no quote that keeps whole clauses fits: as 0.5, the record's words cut at a word, the problem's goal first,
+    # before the mode's wording, which gives no reason (L-nullreg-8, DF931630859645)
+    for g in goals:
+        for room in ((120, 80, 55, 45) if said else ()):
+            w = quote_cut(said, room)
+            for sure in sures:
+                s = f"Trying to {g}: \u201c{w}\u201d ({sure})."
                 if len(s) <= 300:
                     return s
     for sure in sures:
@@ -253,7 +311,9 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
     fp = problem.get("fingerprint") or {}
     tags = list(dict.fromkeys(t for t in (fp.get("tags") or []) if text(t)))
 
-    changes = [f"Rewritten into this format from the signed record file at commit {commit[:12]} (its content hash "
+    # mapper 0.6: the record names what made it, as ClinicalTrials.gov records do (review/issue.py reads it)
+    changes = [f"Rewritten into this format by the DeepFind Null Registry mapper {MAPPER.rsplit(' ', 1)[-1]} from the "
+               f"signed record file at commit {commit[:12]} (its content hash "
                "and Ed25519 signature were checked).",
                "Claim built by DeepFind from problem.statement and approach.summary; summary sentence written by "
                "DeepFind from the record's own fields.",
@@ -293,7 +353,7 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
     out |= {
         "version": 1, "status": "active", "record_licence": "CC-BY-4.0",
         "summary": summary,
-        "claim": claim_of(statement, summary_a),
+        "claim": claim_of(statement, summary_a, SCOPE[scope] == "setup_bound"),
         "tested_on": {"description": (env or "Not stated by the source.") + (
             f" Where it applies, in the author's words: \"{applies}\"" if applies else "")},
         "method": {"description": detail or summary_a},

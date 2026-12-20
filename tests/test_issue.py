@@ -275,3 +275,30 @@ def test_a_draft_in_a_known_problem_class_is_blocked_unless_an_allowed_scan_cove
             kp.CLASSES[k]["check"] = f
         issue_mod.load_module = saved
     assert got == {d["id"]: ["known problem stop_of_one_cohort_read_as_the_trial"]}
+
+
+def test_a_run_of_another_source_says_how_many_entries_it_read_never_zero(tmp_path):
+    # 20 Dec 2026, step 3: a Null Registry run has no --studies, so runs.json would have said the run read 0 entries
+    # (the site writes "which read 0 entries"); run 50633755262 read 31 signed record files
+    store = tmp_path / "store"
+    (store / "ledger").mkdir(parents=True)
+    (store / "ledger" / "reserved.json").write_text(json.dumps({"reserved": RESERVED}))
+    d = json.loads((FORMAT / "examples" / "software-dead-end.json").read_text())
+    d["id"] = nrr.id_make(9_300_000_001)
+    d["url"] = "https://deepfind.com/r/" + d["id"]
+    d["source"]["record_id"] = "nr:sha256:" + "a" * 64                    # made up: not the reserved example's source
+    d["source"]["changes"] = "Rewritten into this format by the DeepFind Null Registry mapper 0.6 from the test file."
+    d["content_hash"] = nrr.content_hash(d)
+    (tmp_path / "recs.jsonl").write_text(json.dumps(d) + "\n")
+    (tmp_path / "iss.json").write_text(json.dumps({"issuable": [d["id"]]}))
+    (tmp_path / "gate.jsonl").write_text(json.dumps({"id": d["id"], "content_hash": gate.reading_hash(d),
+                                                     "model": "claude-opus-5-5", "brief": BRIEF, "verdict": "ok"}) + "\n")
+    (tmp_path / "reads.json").write_text(json.dumps({d["id"]: {"verdict": "ok", "agent": "A-71"}}))
+    cmd = [sys.executable, "-I", str(ROOT / "review" / "issue.py"), "--format", str(FORMAT), "--store", str(store),
+           "--records", str(tmp_path / "recs.jsonl"), "--issuable", str(tmp_path / "iss.json"),
+           "--gate-ledger", str(tmp_path / "gate.jsonl"), "--reads", str(tmp_path / "reads.json"), "--run", "nr-1",
+           "--checks-commit", "6b85ce0", "--date", "2026-12-20", "--dry-run"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    assert p.returncode != 0 and "--entries-read" in (p.stderr + p.stdout)
+    p = subprocess.run(cmd + ["--entries-read", "31"], capture_output=True, text=True)
+    assert "31 read" in p.stdout and "0 read" not in p.stdout, p.stdout + p.stderr
