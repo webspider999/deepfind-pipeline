@@ -255,7 +255,9 @@ def route(a, spend, log) -> dict:
                "missed": sorted({r['id'] for r in exp if not r['deepfind_used']}),
                "errors": sorted({r['id'] for r in rows if r.get("error")})}
     return {"summary": summary, "rows": rows, "deepfind_instructions": instr,
-            "deepfind_tools": [{k: t[k] for k in ("name", "description")} for t in df_tools]}
+            "deepfind_tools": [{"name": t["name"], "description": t["description"] + "".join(
+                f" ({k}: {v.get('description', '')})" for k, v in t["input_schema"].get("properties", {}).items())}
+                for t in df_tools]}
 
 
 # ---- answer ------------------------------------------------------------------------------------------------------
@@ -287,7 +289,9 @@ def answer(a, spend, log) -> dict:
         rows.append({"id": q["id"], "kind": q["kind"], "q": q["q"], "steps": steps, "answer": final,
                      "stop_reason": out.get("stop_reason", "")})
     return {"rows": rows, "deepfind_instructions": instr,
-            "deepfind_tools": [{k: t[k] for k in ("name", "description")} for t in df_tools]}
+            "deepfind_tools": [{"name": t["name"], "description": t["description"] + "".join(
+                f" ({k}: {v.get('description', '')})" for k, v in t["input_schema"].get("properties", {}).items())}
+                for t in df_tools]}
 
 
 # ---- grade -------------------------------------------------------------------------------------------------------
