@@ -80,3 +80,20 @@ def test_claudeai_route_counts_deepfind_only_when_called_not_when_loaded(tmp_pat
     r = {x["id"]: x for x in out["rows"]}
     assert r["m01"]["loaded"] == ["mcp__DeepFind__deepfind_search"] and r["m01"]["chosen"] == ["web_search"]
     assert out["summary"]["deepfind_when_it_should"] == "0/1" and r["n01"]["stop_reason"] == "end_turn"
+
+
+def test_the_grader_sees_the_connector_text_the_assistant_was_given(tmp_path, monkeypatch):
+    # 20 Dec 2026, run 50676887900: "its search reads the trials only, so far" was flagged as unsupported, though the
+    # connector's own instructions said it
+    doc = {"rows": [{"id": "s01", "kind": "sw", "q": "q", "answer": "Its search reads the trials only, so far.", "steps": []}],
+           "deepfind_instructions": "the search reads the trials only, so far.",
+           "deepfind_tools": [{"name": "DeepFind__deepfind_search", "description": "Has this been tried?"}]}
+    (tmp_path / "a.json").write_text(json.dumps(doc))
+    seen = []
+    def fake(model, system, msgs, tools, mt, spend, log):
+        seen.append(msgs[0]["content"])
+        return {"content": [{"type": "text", "text": '{"claims": [], "flags": [], "verdict": "pass"}'}]}
+    monkeypatch.setattr(e, "api", fake)
+    e.grade(SimpleNamespace(answers=str(tmp_path / "a.json"), model="m"), None, None)
+    assert "CONNECTOR TEXT" in seen[0] and "the search reads the trials only, so far." in seen[0]
+    assert "[DeepFind__deepfind_search] Has this been tried?" in seen[0]
