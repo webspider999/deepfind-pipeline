@@ -96,7 +96,8 @@ def api(model: str, system: str, messages: list, tools: list | None, max_tokens:
                 if e.code in (429, 500, 502, 503, 529) and attempt < 3:
                     time.sleep(5 * 2 ** attempt)
                     continue
-                raise
+                # the API's own reason, so a refused request says why (20 Dec 2026: a bare "HTTP Error 400" ended run 50673486596)
+                raise RuntimeError(f"API {e.code}: {e.read().decode(errors='replace')[:600]}") from None
         tin, tout, actual = usage_cost(model, out.get("usage", {}))
         with LOG_LOCK:
             log.write(json.dumps({"model": model, "in": tin, "out": tout, "usd": round(actual, 6)}) + "\n")
@@ -184,8 +185,15 @@ def route_claudeai(a, spend, log, instr, df_tools, comp) -> list:
     for q in json.load(open(a.questions))["questions"]:
         for k in range(a.samples):
             msgs, loaded, steps, stop = [{"role": "user", "content": q["q"]}], {}, [], ""
+            out, err = {}, ""
             for _ in range(4):
-                out = api(a.model, system, msgs, [WEB, TOOLSEARCH] + list(loaded.values()), 1024, spend, log)
+                try:
+                    out = api(a.model, system, msgs, [WEB, TOOLSEARCH] + list(loaded.values()), 1024, spend, log)
+                except RuntimeError as x:   # a request the API refused is kept as the row's error; the run goes on
+                    if not str(x).startswith("API "):
+                        raise
+                    err = str(x)
+                    break
                 stop = out.get("stop_reason", "")
                 uses = [b for b in out.get("content", []) if b.get("type") == "tool_use"]
                 steps += [{"tool": b["name"], "input": b["input"]} for b in uses]
@@ -204,7 +212,7 @@ def route_claudeai(a, spend, log, instr, df_tools, comp) -> list:
                 msgs.append({"role": "user", "content": results})
             called = [s["tool"] for s in steps if s["tool"] != "ToolSearch"]
             rows.append({"id": q["id"], "sample": k, "kind": q["kind"], "deepfind_expected": q["deepfind"],
-                         "steps": steps, "chosen": called, "loaded": sorted(loaded), "stop_reason": stop,
+                         "steps": steps, "chosen": called, "loaded": sorted(loaded), "stop_reason": stop, "error": err,
                          "deepfind_used": any("DeepFind" in n for n in called),
                          "text": "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text")[:600]})
     return rows
@@ -238,7 +246,8 @@ def route(a, spend, log) -> dict:
     summary = {"variant": a.variant, "samples": a.samples,
                "deepfind_when_it_should": f"{sum(r['deepfind_used'] for r in exp)}/{len(exp)}",
                "deepfind_when_it_should_not": f"{sum(r['deepfind_used'] for r in off)}/{len(off)}",
-               "missed": sorted({r['id'] for r in exp if not r['deepfind_used']})}
+               "missed": sorted({r['id'] for r in exp if not r['deepfind_used']}),
+               "errors": sorted({r['id'] for r in rows if r.get("error")})}
     return {"summary": summary, "rows": rows, "deepfind_instructions": instr,
             "deepfind_tools": [{k: t[k] for k in ("name", "description")} for t in df_tools]}
 
