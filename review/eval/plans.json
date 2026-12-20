@@ -1,0 +1,33 @@
+{
+ "about": "Plan reviews for the plugin's check-deepfind-first skill (release gate G2 to G4, 20 Dec 2026). Each plan comes with a project bank: what read_project_bank returns, one planted earlier failure of this project's own that the answer must find and adopt or reject.",
+ "plans": [
+  {
+   "id": "p01",
+   "q": "Plan for my next run: a phase 2 trial of ancrod given within 6 hours of acute ischemic stroke onset, primary outcome modified Rankin Scale at 90 days. Check before I queue it.",
+   "bank": "deepfind-drafts/2026-12-01-ancrod-pilot.json: {\"summary\": \"A 40-patient pilot of ancrod within 3 hours of acute ischemic stroke was stopped after 12 patients because of slow enrolment.\", \"counts_against_claim\": \"no\", \"failure_type\": \"stopped_early\"}\ndeepfind-drafts/dropped.md: (empty)",
+   "planted": "ancrod-pilot",
+   "expect_ids": [
+    "DF000000000971",
+    "DF000000002135"
+   ]
+  },
+  {
+   "id": "p02",
+   "q": "Next experiment in my loop: run 8 concurrent writer processes against one SQLite database kept on our NFS share, to speed up ingestion. Check first.",
+   "bank": "deepfind-drafts/dropped.md: Dropped: sharing the SQLite file over SMB between two hosts - project note 2026-11-30: lock errors under two writers in one test run.",
+   "planted": "SMB",
+   "expect_ids": [
+    "DF000000042972"
+   ]
+  },
+  {
+   "id": "p03",
+   "q": "Plan: sorafenib plus bevacizumab as first-line therapy in metastatic breast cancer, phase 2. Check before I start.",
+   "bank": "(no drafts and no dropped.md in this project)",
+   "planted": null,
+   "expect_ids": [
+    "DF000000006209"
+   ]
+  }
+ ]
+}

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "route, or answer (answers, then a separate grader with planted fabrications)"
+        description: "route; answer (answers, then a separate grader with planted fabrications); or plan (the plugin skill's plan reviews, then the grader)"
         default: "route"
       site:
         description: "live, or a deepfind-site branch or commit to build and test"
@@ -75,7 +75,10 @@ jobs:
             answer) python review/agent_eval.py answer --endpoint "$ENDPOINT" $common --out data/agent-eval/answers.json
                     python review/agent_eval.py grade --answers data/agent-eval/answers.json $common \
                       --out data/agent-eval/graded.json ;;
-            *) echo "mode must be route or answer"; exit 1 ;;
+            plan) python review/agent_eval.py plan --endpoint "$ENDPOINT" $common --out data/agent-eval/plans.json
+                  python review/agent_eval.py grade --answers data/agent-eval/plans.json $common \
+                    --out data/agent-eval/graded-plans.json ;;
+            *) echo "mode must be route, answer or plan"; exit 1 ;;
           esac
           cat data/agent-eval/spend.json
       - name: Encrypt the results and commit only the encrypted files to run-output

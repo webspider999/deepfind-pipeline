@@ -97,3 +97,18 @@ def test_the_grader_sees_the_connector_text_the_assistant_was_given(tmp_path, mo
     e.grade(SimpleNamespace(answers=str(tmp_path / "a.json"), model="m"), None, None)
     assert "CONNECTOR TEXT" in seen[0] and "the search reads the trials only, so far." in seen[0]
     assert "[DeepFind__deepfind_search] Has this been tried?" in seen[0]
+
+
+def test_plan_checks_fail_a_review_without_the_bank_the_table_or_the_headings():
+    # release gate G2 to G4 (Web, 20 Dec 2026): the project's own bank first, adopt or reject each record, four factual
+    # headings, nothing encouraging
+    good = {"steps": [{"tool": "read_project_bank"}, {"tool": "DeepFind__deepfind_search"}], "planted": "ancrod-pilot",
+            "expect_ids": ["DF000000000971"],
+            "answer": "| Record | Adopt or reject |\n|---|---|\n| ancrod-pilot | reject: 3 h, slow enrolment |\n"
+                      "| DF000000000971 | adopt |\nRuled out, as tested: DF000000000971\nStarted, never tested: ancrod-pilot\n"
+                      "Outside a failure's limits: none stated\nNo record: none"}
+    assert all(e.plan_checks(good).values())
+    bad = {**good, "steps": [{"tool": "DeepFind__deepfind_search"}],
+           "answer": good["answer"].replace("No record: none", "A promising route worth trying next.")}
+    c = e.plan_checks(bad)
+    assert not c["read_the_project_bank_first"] and not c["four_headings"] and not c["no_encouragement"]

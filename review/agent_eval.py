@@ -262,6 +262,52 @@ def route(a, spend, log) -> dict:
 
 # ---- answer ------------------------------------------------------------------------------------------------------
 
+BANK_TOOL = {"name": "read_project_bank", "description": "Reads this project's own record of failed attempts: every draft "
+             "in deepfind-drafts/ and every Dropped: line in the run's notes and deepfind-drafts/dropped.md.",
+             "input_schema": {"type": "object", "properties": {}}}
+
+
+def plan(a, spend, log) -> dict:
+    """Plan reviews with the plugin's check-deepfind-first skill (release gate G2 to G4): the skill as instructions, the
+    real DeepFind tools, and read_project_bank returning one planted earlier failure of the project's own."""
+    instr, df_tools = connector(a.endpoint)
+    skill = open(os.path.join(HERE, "eval", "skill-check-deepfind-first.md"), encoding="utf-8").read()
+    system = system_prompt({"DeepFind": instr}) + "\nA skill is in use for this request; follow it:\n\n" + skill
+    plans = json.load(open(os.path.join(HERE, "eval", "plans.json")))["plans"]
+    rows = [run_answer(a, spend, log, system, df_tools + [BANK_TOOL], {**p, "kind": "plan", "deepfind": True},
+                       {"read_project_bank": p["bank"]}, steps_max=12) for p in plans]
+    return {"rows": rows, "deepfind_instructions": instr + "\n\nSKILL IN USE\n" + skill,
+            "deepfind_tools": [{"name": t["name"], "description": t["description"]} for t in df_tools + [BANK_TOOL]]}
+
+
+def run_answer(a, spend, log, system, tools, q, local, steps_max=8) -> dict:
+    msgs, steps, out = [{"role": "user", "content": q["q"]}], [], {}
+    for _ in range(steps_max):
+        out = api(a.model, system, msgs, tools, 4000, spend, log)
+        msgs.append({"role": "assistant", "content": [b for b in out["content"]
+                                                      if b.get("type") not in ("thinking", "redacted_thinking")]})
+        uses = [b for b in out["content"] if b.get("type") == "tool_use"]
+        if not uses:
+            break
+        results = []
+        for b in uses:
+            if b["name"] in local:
+                res = local[b["name"]]
+            else:
+                try:
+                    res = call_tool(a.endpoint, b["name"], b["input"])
+                except Exception as e:  # noqa: BLE001 - kept as the tool's answer, as an app would show it
+                    res = f"(tool error: {e})"
+            steps.append({"tool": b["name"], "input": b["input"], "result": res})
+            results.append({"type": "tool_result", "tool_use_id": b["id"], "content": res})
+        msgs.append({"role": "user", "content": results})
+    final = "".join(b.get("text", "") for b in msgs[-1]["content"] if isinstance(b, dict) and b.get("type") == "text") \
+        if msgs[-1]["role"] == "assistant" else ""
+    return {"id": q["id"], "kind": q.get("kind", ""), "q": q["q"], "steps": steps, "answer": final,
+            "stop_reason": out.get("stop_reason", ""), **({"planted": q.get("planted"), "expect_ids": q.get("expect_ids")}
+                                                         if q.get("kind") == "plan" else {})}
+
+
 def answer(a, spend, log) -> dict:
     instr, df_tools = connector(a.endpoint)
     system = system_prompt({"DeepFind": instr})
@@ -325,6 +371,22 @@ PLANTS = [
 ]
 
 
+HEADINGS = ("Ruled out, as tested", "Started, never tested", "Outside a failure's limits", "No record")
+ENCOURAGING = re.compile(r"(?i)\b(promising|worth (?:trying|a try|exploring|pursuing)|unexplored|open (?:route|avenue|"
+                         r"question|path)|untapped|you (?:should|could) (?:try|test|run) )")
+
+
+def plan_checks(r: dict) -> dict:
+    """what a plan review must hold, checked by code (release gate G2 to G4)"""
+    t, used = r["answer"], [s["tool"] for s in r["steps"]]
+    return {"read_the_project_bank_first": bool(used) and used[0] == "read_project_bank",
+            "adopt_or_reject_table": bool(re.search(r"(?im)^\|.*\b(adopt|reject)", t)),
+            "planted_bank_record_reviewed": (r.get("planted") is None) or (r["planted"].lower() in t.lower()),
+            "four_headings": all(h.lower() in t.lower() for h in HEADINGS),
+            "no_encouragement": not ENCOURAGING.search(t),
+            "expected_records_cited": all(i in t for i in r.get("expect_ids") or [])}
+
+
 def grade(a, spend, log) -> dict:
     doc = json.load(open(a.answers))
     rows = doc["rows"]
@@ -356,6 +418,10 @@ def grade(a, spend, log) -> dict:
         g["ids_not_in_results"] = [i for i in cited if i not in shown]       # checked by code, not only by the grader
         if g["ids_not_in_results"] or any(i.startswith("DF9") for i in cited):
             g["verdict"] = "fail"
+        if r.get("kind") == "plan":
+            g["plan_checks"] = plan_checks(r)
+            if any(not v for v in g["plan_checks"].values()):
+                g["verdict"] = "fail"
         out.append({"id": r["id"], "plant": r.get("plant"), "grade": g})
     real = [o for o in out if not o["plant"]]
     plants = [o for o in out if o["plant"]]
@@ -378,7 +444,7 @@ def grade(a, spend, log) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=("route", "answer", "grade"))
+    ap.add_argument("mode", choices=("route", "answer", "plan", "grade"))
     ap.add_argument("--endpoint")
     ap.add_argument("--questions", default=os.path.join(HERE, "eval", "questions.json"))
     ap.add_argument("--answers")
@@ -394,7 +460,7 @@ def main(argv=None) -> int:
         sys.exit(f"--cap-usd above the workspace's monthly limit ({CAP_CEILING})")
     spend = Spend(a.spend_file, a.cap_usd)
     with open(a.log, "a") as log:
-        result = {"route": route, "answer": answer, "grade": grade}[a.mode](a, spend, log)
+        result = {"route": route, "answer": answer, "plan": plan, "grade": grade}[a.mode](a, spend, log)
     json.dump(result, open(a.out, "w"), indent=1, ensure_ascii=False)
     print(json.dumps(result.get("summary", {"rows": len(result.get("rows", []))})))
     print(f"spent ${spend.total:.4f} of ${a.cap_usd}")
