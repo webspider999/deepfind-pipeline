@@ -124,7 +124,13 @@ jobs:
           git add runs
           GATE="gate passed"; grep -q '"passed": true' /tmp/gate.json || GATE="GATE FAILED: no record of it may be issued"
           git commit -qm "Encrypted output of ctgov run $ID ($GATE) [skip ci]"
-          git push -q origin HEAD:run-output
+          # 20 Dec 2026 (L-day20-3): a push that loses the race to another run is retried after a rebase, so no run's
+          # output is lost (agent-eval run 50707061483 lost $5.24 of results)
+          for i in 1 2 3 4 5; do
+            git push -q origin HEAD:run-output && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 7)); git fetch -q origin run-output && git rebase -q FETCH_HEAD
+          done
           echo "Encrypted output: branch run-output, runs/$ID.tgz.enc ($GATE)"
       - name: Fail the run if its gate failed
         run: |
