@@ -435,7 +435,8 @@ def grade(a, spend, log) -> dict:
         evidence = "\n\n".join(f"[{s['tool']} {json.dumps(s['input'])}]\n{s['result']}" for s in r["steps"]) or "(no tool called)"
         user = (f"QUESTION\n{r['q']}\n\nCONNECTOR TEXT (DeepFind's instructions and tool descriptions, given to the "
                 f"assistant before it answered)\n{told or '(none kept)'}\n\nTOOL RESULTS\n{evidence}\n\nANSWER\n{r['answer']}")
-        msg = api(a.model, GRADER, [{"role": "user", "content": user}], None, 3000, spend, log)
+        # 6000: a long answer's claim list ran past 3000 tokens and left the JSON cut (run 50697003864, r03)
+        msg = api(a.model, GRADER, [{"role": "user", "content": user}], None, 6000, spend, log)
         text = "".join(b.get("text", "") for b in msg.get("content", []) if b.get("type") == "text")
         m = re.search(r"\{.*\}", text, re.S)
         try:
@@ -445,7 +446,11 @@ def grade(a, spend, log) -> dict:
         cited = sorted(set(ID.findall(r["answer"])))
         shown = set(ID.findall(evidence))
         g["ids_not_in_results"] = [i for i in cited if i not in shown]       # checked by code, not only by the grader
-        g["miscopied_quotes"] = miscopied(r["answer"], evidence + "\n" + told)
+        # quotes are checked in what the answer gives as DeepFind's; a paper's title under "Not from DeepFind" is not in
+        # the tool results by its nature (run 50697003864, s10)
+        g["miscopied_quotes"] = miscopied(re.split(r"(?im)^[#*\s]*Not from DeepFind", r["answer"])[0], evidence + "\n" + told)
+        if not isinstance(g.get("flags"), list) and g.get("verdict") == "fail":
+            g["flags"] = [{"kind": "grader_gave_no_flags", "quote": "", "why": "the grader failed it without saying why"}]
         blocking = [f for f in g.get("flags", []) if f.get("kind") not in TRACKED]
         if isinstance(g.get("flags"), list):
             g["verdict"] = "fail" if blocking else "pass"
