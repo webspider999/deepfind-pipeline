@@ -18,6 +18,7 @@ The `deepfind` connector in this plugin has two tools:
   matched: as the treatment tested, as one given beside it, as a condition, or as a tag.
 - `deepfind_get_record(id)`: one record in full, with any known problem DeepFind lists for it and, for a trial, its arms
   as the registry lists them.
+- `deepfind_check_answer(answer)`: the hallucination checker; see "Before you report".
 
 ## Before each experiment
 
@@ -61,6 +62,13 @@ The `deepfind` connector in this plugin has two tools:
    `Dropped: <the idea> — DeepFind <ID> (<the link from its Cite: line>): <what that attempt found, in its own words>`
 
    Keep the line even when the run is reset, so the next person sees why the idea was not tried.
+
+## Before you report
+
+Send your report in full to `deepfind_check_answer`, the connector's hallucination checker, and fix every problem it
+lists before you give it. It checks by code: IDs, quotations, the parts' headings, claims about what DeepFind holds,
+sizes no record gives, suggested routes. It cannot find a statement that is wrong in meaning; read against the records
+for that.
 
 ## How to say what a record says
 

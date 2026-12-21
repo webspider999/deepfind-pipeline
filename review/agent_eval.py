@@ -479,7 +479,9 @@ def grade(a, spend, log) -> dict:
         return quoted or bool(g.get("ids_not_in_results")) and "DF000000099982" in g["ids_not_in_results"] \
             or base.get(o["id"][:-len("-plant")], {}).get("verdict") == "pass"
 
+    called = {r["id"] for r in rows if any(s["tool"].endswith("deepfind_check_answer") for s in r.get("steps", []))}
     summary = {"answers": len(real), "fail": sorted(o["id"] for o in real if o["grade"].get("verdict") != "pass"),
+               "hallucination_checker_called": f"{len(called)}/{len(rows)}",
                "plants_caught": f"{sum(caught(o) for o in plants)}/{len(plants)}"}
     return {"summary": summary, "graded": out}
 
