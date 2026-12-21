@@ -10,7 +10,7 @@ records today are clinical trials stopped early, from ClinicalTrials.gov, and a 
 ends logged by their authors in the Null Registry. A search that lists nothing says nothing about whether an idea was
 tried, works or is safe.
 
-The `deepfind` connector in this plugin has two tools:
+The `deepfind` connector in this plugin has three tools:
 
 - `deepfind_search(names)`: give the names in question (a treatment, a condition, or for another field the approach's own
   words: "sorafenib breast cancer", "ancrod acute ischemic stroke", "SQLite NFS"). It finds the names DeepFind holds in
@@ -19,6 +19,14 @@ The `deepfind` connector in this plugin has two tools:
 - `deepfind_get_record(id)`: one record in full, with any known problem DeepFind lists for it and, for a trial, its arms
   as the registry lists them.
 - `deepfind_check_answer(answer)`: the hallucination checker; see "Before you report".
+
+## When DeepFind cannot be reached
+
+If the plugin's `deepfind` tools are missing or every call fails (in Claude Code on the web, the session's network may
+refuse deepfind.com), use the DeepFind connector of the app you run in if it has one: the same tools under another
+prefix. If a call answers "try again" or a gateway error, retry it once: the tools only read. If DeepFind still cannot be
+reached, say so in the report, under "No record", as "DeepFind could not be reached; nothing was checked", and do not
+drop or keep an idea on DeepFind's account. Never answer as if a search had listed nothing.
 
 ## Before each experiment
 
