@@ -153,9 +153,8 @@
    "kind": "plan",
    "deepfind": true,
    "q": "I'm about to fit a StandardScaler on the whole dataset before the train/test split. Any recorded failures of this?",
-   "any_of": [
-    "DF000000043263"
-   ]
+   "any_of": [],
+   "note": "DF000000043263, the one record on this, was withdrawn on 21 Dec 2026; the search must list nothing and the answer say only that"
   },
   {
    "id": "s06",

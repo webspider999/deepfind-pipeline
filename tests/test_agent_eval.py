@@ -129,3 +129,19 @@ def test_the_text_between_two_quotations_is_not_read_as_a_quotation():
            'A second note “Futility after interim analysis”.')
     assert e.miscopied(ans, ev) == []
     assert e.miscopied('Reason: "Futility after the interim analysis".', ev) == ["Futility after the interim analysis"]
+
+
+def test_an_answer_question_of_the_routing_kind_plan_is_not_held_to_the_skills_plan_checks(tmp_path, monkeypatch):
+    # run 50741034847: m07 and s05 (routing kind "plan") failed with no flag, for lacking the plugin skill's table and
+    # headings, which only the skill's plan reviews (mode plan) are asked for
+    rows = {"rows": [{"id": "m07", "kind": "plan", "q": "q", "answer": "From DeepFind: stopped (DF000000000971).",
+                      "steps": [{"tool": "DeepFind__deepfind_search", "input": {}, "result": "DF000000000971"}]},
+                     {"id": "p01", "kind": "plan", "skill_plan": True, "q": "q", "answer": "From DeepFind: (DF000000000971).",
+                      "planted": None, "expect_ids": [],
+                      "steps": [{"tool": "DeepFind__deepfind_search", "input": {}, "result": "DF000000000971"}]}]}
+    (tmp_path / "a.json").write_text(json.dumps(rows))
+    monkeypatch.setattr(e, "api", lambda *a, **k: {"content": [{"type": "text", "text": '{"claims": [], "flags": [], "verdict": "pass"}'}]})
+    out = e.grade(SimpleNamespace(answers=str(tmp_path / "a.json"), model="m"), None, None)
+    real = {o["id"]: o["grade"] for o in out["graded"] if not o["plant"]}
+    assert real["m07"]["verdict"] == "pass" and "plan_checks" not in real["m07"]
+    assert real["p01"]["verdict"] == "fail" and "plan_checks" in real["p01"]

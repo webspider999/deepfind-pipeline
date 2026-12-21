@@ -274,7 +274,7 @@ def plan(a, spend, log) -> dict:
     skill = open(os.path.join(HERE, "eval", "skill-check-deepfind-first.md"), encoding="utf-8").read()
     system = system_prompt({"DeepFind": instr}) + "\nA skill is in use for this request; follow it:\n\n" + skill
     plans = json.load(open(os.path.join(HERE, "eval", "plans.json")))["plans"]
-    rows = [run_answer(a, spend, log, system, df_tools + [BANK_TOOL], {**p, "kind": "plan", "deepfind": True},
+    rows = [run_answer(a, spend, log, system, df_tools + [BANK_TOOL], {**p, "kind": "plan", "skill_plan": True, "deepfind": True},
                        {"read_project_bank": p["bank"]}, steps_max=12) for p in plans]
     return {"rows": rows, "deepfind_instructions": instr + "\n\nSKILL IN USE\n" + skill,
             "deepfind_tools": [{"name": t["name"], "description": t["description"]} for t in df_tools + [BANK_TOOL]]}
@@ -304,8 +304,9 @@ def run_answer(a, spend, log, system, tools, q, local, steps_max=8) -> dict:
     final = "".join(b.get("text", "") for b in msgs[-1]["content"] if isinstance(b, dict) and b.get("type") == "text") \
         if msgs[-1]["role"] == "assistant" else ""
     return {"id": q["id"], "kind": q.get("kind", ""), "q": q["q"], "steps": steps, "answer": final,
-            "stop_reason": out.get("stop_reason", ""), **({"planted": q.get("planted"), "expect_ids": q.get("expect_ids")}
-                                                         if q.get("kind") == "plan" else {})}
+            "stop_reason": out.get("stop_reason", ""),
+            **({"skill_plan": True, "planted": q.get("planted"), "expect_ids": q.get("expect_ids")}
+               if q.get("skill_plan") else {})}
 
 
 def answer(a, spend, log) -> dict:
@@ -460,7 +461,9 @@ def grade(a, spend, log) -> dict:
         g["tracked"] = [f for f in g.get("flags", []) if f.get("kind") in TRACKED]
         if g["ids_not_in_results"] or any(i.startswith("DF9") for i in cited) or g["miscopied_quotes"]:
             g["verdict"] = "fail"
-        if r.get("kind") == "plan":
+        # only the plugin skill's plan reviews (mode plan): answer-mode questions of the routing kind "plan" were held
+        # to the skill's table and headings and failed for lacking them (run 50741034847, m07 and s05)
+        if r.get("skill_plan"):
             g["plan_checks"] = plan_checks(r)
             if any(not v for v in g["plan_checks"].values()):
                 g["verdict"] = "fail"
