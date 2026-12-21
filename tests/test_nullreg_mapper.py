@@ -360,3 +360,25 @@ def test_v07_a_fix_is_the_sources_advice_and_a_remark_the_authors_note():
                              "evidence_location": "transferability.notes"}
     assert out["outcome"]["description"].endswith("The author also notes: \u201cNote: test remark.\u201d")
     nrr.validate(out) if hasattr(nrr, "validate") else None
+
+
+def test_v07_read1_a_contrast_or_a_caution_is_never_an_exception_of_its_own():
+    # read 1 of mapper 0.7, 20 Dec 2026: DF936069710692, DF931630859645, DF931687010908, DF936059782063, DF933788727562
+    from nullreg.mapper import notes_of, setup_of
+    a, exc, fix, rem = notes_of("Libraries built on mutation (MobX) intentionally opt out; plain useState require new references.")
+    assert exc == "Libraries built on mutation (MobX) intentionally opt out; plain useState require new references."
+    a, exc, fix, rem = notes_of("Does not apply when the owner owns it. GitHub lists this gap as temporary; re-verify before relying on it.")
+    assert exc == "Does not apply when the owner owns it." and rem == "GitHub lists this gap as temporary; re-verify before relying on it."
+    a, exc, fix, rem = notes_of("Single-writer SQLite is unaffected. Some stacks lock correctly, but the guidance is to not rely on it.")
+    assert exc == "Single-writer SQLite is unaffected." and rem.startswith("Some stacks lock correctly")
+    assert notes_of("Trigram/FTS solutions are engine-specific.")[2] is None
+    a, exc, fix, rem = notes_of("Stateless transforms do not leak; the fix is fitting within the training fold.")
+    assert exc == "Stateless transforms do not leak." and fix == "the fix is fitting within the training fold."
+    assert setup_of("Current evergreen browsers embedding iframes.") == "current evergreen browsers embedding iframes"
+
+
+def test_v07_read1_an_exception_followed_by_a_caution_stays_an_exception():
+    # DF936059782063: "Recent Node versions can require() synchronous-graph ESM; check your runtime …" is where it does not apply
+    from nullreg.mapper import notes_of
+    a, exc, fix, rem = notes_of("Recent Node versions can require() synchronous-graph ESM; check your runtime before treating this as a wall.")
+    assert exc.startswith("Recent Node versions can require() synchronous-graph ESM;") and rem is None

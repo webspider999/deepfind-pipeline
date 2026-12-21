@@ -18,6 +18,14 @@ From the second page read and the strict blind read of 20 Dec 2026 (L-nullreg-12
 - Re-map of the 31 entries (run 50638611643's source): summary 30, transferability 21, advice 15, outcome 6, tested_on 3.
 Tests: `tests/test_nullreg_mapper.py` test_v07_* and the 0.4 to 0.6 tests moved to 0.7's rules.
 
+Read 1 of 0.7 (blind, 35 packets with 4 plants, all 4 caught: 2 wrong, 2 misleading): of the 31 real records 24 ok,
+2 misleading, 5 unclear, every one in how the notes were split. Fixed in the same version before any issue: a part after
+";" stands alone only when one side is a fix and it does not refer back ("plain useState/useReducer require new
+references" stays with its contrast); a caution is the author's note, never an exception or advice ("not to rely on
+it", "re-verify", "temporary"; "check your runtime" and "engine-specific" are no advice); an exception's "can require()"
+is read; a common word opening the setup is lowercased ("In current evergreen browsers"). Tests
+`test_v07_read1_*`.
+
 ## 2026-12-20, Day 20: FORRT mapper 0.8.2, named as issue.py reads a mapper (release gate F1)
 
 "Rewritten into this format by the FORRT mapper 0.8.1" did not match issue.py's "DeepFind … mapper N", so issue.py would

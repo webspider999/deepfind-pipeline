@@ -215,7 +215,12 @@ def setup_of(env: str | None) -> str | None:
     e = re.split(r"(?<=[a-z0-9)])\.\s|;\s|\s\(", env.strip(), maxsplit=1)[0].strip(" .;:,")
     if not e or len(e) > 110:
         return None
-    return e[:1].lower() + e[1:] if e.split(" ", 1)[0] in ("All", "Any", "Every", "Classical") else e
+    # a common word opening the environment is not a name ("In Current evergreen browsers", "In Supervised ML", read 1)
+    return e[:1].lower() + e[1:] if e.split(" ", 1)[0] in COMMON_FIRST else e
+
+
+COMMON_FIRST = {"All", "Any", "Every", "Classical", "Current", "Evergreen", "Supervised", "General", "Standard", "Modern",
+                "Most", "Many", "Recent", "Older", "Large", "Small", "Single", "Multiple", "Typical"}
 
 
 GENERIC_SETUP = {"any", "all", "the", "with", "and", "for", "standard", "current", "evergreen", "browsers", "version",
@@ -280,12 +285,17 @@ APPLIES_ANY = re.compile(r"(?i)\b((fully |only )?applies|it applies|holds for)\b
 # is the opposite). Each sentence now goes where it belongs: an exception stays there; a fix is the source's advice; a
 # remark or caution is the author's note under the outcome; where it applies goes with what it was tested on.
 EXCEPT = re.compile(r"(?i)\b(does not (?:apply|transfer)|do not leak|unaffected|not affected|less affected|exempt|harmless|"
-                    r"preserve boundaries|are (?:trisectable|solvable)|is a reasonable|can require\(\)|lock correctly|"
+                    r"preserve boundaries|are (?:trisectable|solvable)|is a reasonable|can require|lock correctly|"
                     r"enforced by browsers|may use \S+ freely|opt out)\b")
 FIXES = re.compile(r"(?i)(\bfix(?:es|ed)?\b|\bthe fix\b|\bavoids? it\b|removes the problem|eliminates it|\bstandard tool\b|"
-                   r"\bsolutions are\b|check your runtime|standard routes)")
+                   r"standard routes)")
+# read 1 of 0.7 (20 Dec 2026): a caution is no exception and no fix ("Some modern NFSv4 stacks lock correctly, but the
+# vendor guidance is to not rely on it"; "GitHub lists this gap as temporary; re-verify…"; "check your runtime…";
+# "Trigram/FTS solutions are engine-specific")
 REMARK = re.compile(r"(?i)(^note:|\bhide\b|\bmask|pitfall|separate concern|sharpen the failure|records the failed approach|"
-                    r"\bdeprecates\b)")
+                    r"\bdeprecates\b|not (?:to )?rely on|re-?verify|\btemporary\b|check your runtime|engine-specific)")
+# a caution outranks an exception's words ("…lock correctly, but … not to rely on it"); a weaker remark does not
+CAUTION = re.compile(r"(?i)(^note:|\bhide\b|\bmask|pitfall|not (?:to )?rely on|re-?verify|\btemporary\b)")
 WHERE = re.compile(r"(?i)^\s*(intrinsic to|applies|it applies|holds|property of|specified across|universal|general|any |all |every )")
 BACK = re.compile(r"(?i)^\W*(?:\w+\W+){0,3}?(them|they|it|its|these|those|this)\b")
 
@@ -295,18 +305,22 @@ def notes_of(notes: str | None):
     if not notes:
         return None, None, None, None
     parts = [x.strip() for x in re.split(r"(?<=[.;])\s+", notes.strip()) if x.strip()]
-    # a part that refers back to the part before it ("models without them are unaffected", after "...BatchNorm...;")
-    # stays with it, so no fragment is shown without its subject (L-nullreg-15, DF933315429157)
+    # a part after ";" stands alone only when one side is a fix and it does not refer back to the part before it;
+    # otherwise the two stay one sentence, so no fragment is shown without its subject or its contrast (L-nullreg-15:
+    # "models without them are unaffected"; read 1 of 0.7: "plain useState/useReducer require new references", the
+    # contrast to "Libraries built on mutation … opt out", was shown as an exception of its own)
     merged = []
     for x in parts:
-        if merged and merged[-1].endswith(";") and BACK.match(x):
+        if merged and merged[-1].endswith(";") and (BACK.match(x) or not (FIXES.search(x) or FIXES.search(merged[-1]))):
             merged[-1] = merged[-1] + " " + x
         else:
             merged.append(x)
     applies, exc, fixes, remarks = [], [], [], []
     for x in merged:
         y = x.rstrip(" ;:,")
-        if EXCEPT.search(y):
+        if CAUTION.search(y) and not re.search(r"(?i)does not (?:apply|transfer)", y):
+            remarks.append(y)
+        elif EXCEPT.search(y):
             exc.append(y)
         elif FIXES.search(y):
             fixes.append(y)
