@@ -66,8 +66,8 @@ The `deepfind` connector in this plugin has two tools:
 ## Before you report
 
 Send your report in full to `deepfind_check_answer`, the connector's hallucination checker, and fix every problem it
-lists before you give it. It checks by code: IDs, quotations, the parts' headings, claims about what DeepFind holds,
-sizes no record gives, suggested routes. It cannot find a statement that is wrong in meaning; read against the records
+lists. Send the fixed report again, and give only a report it returns no problem for, with nothing added after the check. It checks by code: IDs, quotations, the parts' headings, claims about what DeepFind holds,
+sizes no record gives, suggested routes, targets or drug classes in your reading that no record names. It cannot find a statement that is wrong in meaning; read against the records
 for that.
 
 ## How to say what a record says
