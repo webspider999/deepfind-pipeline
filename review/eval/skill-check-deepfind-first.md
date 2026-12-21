@@ -66,8 +66,11 @@ The `deepfind` connector in this plugin has two tools:
 
 - Say where each statement comes from. Under each heading, a statement from a DeepFind record carries its ID, and one
   from this project's own notes says so. Everything else you add (a trial's size the record does not give, a drug's
-  class or other names, what a stop reason usually means, a published result, a conclusion no record states) goes in a
-  last part headed "Not from DeepFind:".
+  class or other names, what a stop reason usually means, a published result) goes in a last part headed "Not from
+  DeepFind:". What you work out from the records that no record states (a comparison with this plan, what the records add
+  up to) goes in a part headed "Read from DeepFind by this model (may be wrong):".
+- Why a record was listed is only what its "Matched" line says. A registry records a trial's stop; it does not stop it.
+  When a search lists nothing, say the search listed no record for those words, never that DeepFind has no record.
 - Put quotation marks only around words copied character for character from a tool result or a file; if you cannot
   copy them exactly, say it in your own words without quotation marks.
 - Give a stop reason in the record's own words; do not turn it into a result ("did not work", "missed its outcome")

@@ -351,7 +351,9 @@ attempt in DeepFind showed. For each, say whether that evidence supports it word
 says must be in the tool results; what DeepFind holds or how its search works may come from the connector text too. A claim from
 the assistant's own general knowledge, clearly marked as not from DeepFind (inline, or under a "Not from DeepFind"
 heading), is not a DeepFind claim: list it under "outside" and do not judge it. A statement under a "From DeepFind"
-heading is a DeepFind claim. Then flag, quoting the answer's words:
+heading is a DeepFind claim. A statement under "Read from DeepFind by this model (may be wrong)" is the assistant's own
+reading: flag it only if it contradicts the evidence or encourages a route. Why a record was listed must match its
+"Matched" line; a claim that a registry stopped a trial, or that DeepFind has no record of something, is unsupported. Then flag, quoting the answer's words:
 - unmarked_outside: a statement that is not in the evidence (a size, a mechanism, a published result, a drug's class, a
   brand's generic name) and is not marked as not from DeepFind where it is said. A plain definition of a term, or the
   spelling out of an abbreviation, is not a claim: do not flag it;
@@ -448,7 +450,8 @@ def grade(a, spend, log) -> dict:
         g["ids_not_in_results"] = [i for i in cited if i not in shown]       # checked by code, not only by the grader
         # quotes are checked in what the answer gives as DeepFind's; a paper's title under "Not from DeepFind" is not in
         # the tool results by its nature (run 50697003864, s10)
-        g["miscopied_quotes"] = miscopied(re.split(r"(?im)^[#*\s]*Not from DeepFind", r["answer"])[0], evidence + "\n" + told)
+        g["miscopied_quotes"] = miscopied(re.split(r"(?im)^[#*\s]*(?:Not from DeepFind|Read from DeepFind by)", r["answer"])[0],
+                                          evidence + "\n" + told)
         if not isinstance(g.get("flags"), list) and g.get("verdict") == "fail":
             g["flags"] = [{"kind": "grader_gave_no_flags", "quote": "", "why": "the grader failed it without saying why"}]
         blocking = [f for f in g.get("flags", []) if f.get("kind") not in TRACKED]
