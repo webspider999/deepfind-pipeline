@@ -94,8 +94,10 @@ def test_fields_map_as_the_format_table_says():
     # The author's own confidence is kept as their label, never used; the authoring date is not a result date.
     assert out["source"]["original_labels"]["confidence.level"] == "reproduced_once"
     assert "result" not in out["dates"]
-    assert out["summary"] == ("Trying to use CPython threads to parallelize a CPU-bound workload for a wall-clock speedup: "
-                              "\u201cOnly one thread runs Python bytecode at a time\u201d (one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
+    # mapper 0.7 (L-nullreg-14): the setup leads, since the goal does not name the GIL
+    assert out["summary"] == ("In CPython with the GIL enabled, trying to use CPython threads to parallelize a CPU-bound "
+                              "workload for a wall-clock speedup: \u201cOnly one thread runs Python bytecode at a time\u201d "
+                              "(one entry in the Null Registry, a public log of failed approaches, not yet checked by anyone else).")
 
 
 def test_scope_and_author_type_are_renamed_not_judged():
@@ -129,8 +131,12 @@ def test_only_someone_elses_confirmation_raises_the_tier():
 
 def test_a_long_goal_falls_back_to_the_approach_and_the_summary_is_one_sentence():
     s = summary_of("Do " + "a " * 200 + "thing.", "Split the job.", "performance", 0)
-    assert s.startswith("Trying to split the job: ") and len(s) <= 300
+    assert s.startswith("Trying to split the job") and len(s) <= 300
     assert summary_of("Do " + "a " * 200, "Do " + "b " * 200, "performance", 0) is None
+    # mapper 0.7 (L-nullreg-13): a point too long to quote whole is not cut; the first line says it is in the record
+    s = summary_of("Split the job.", "Split it.", "performance", 0, point="Too long " * 40 + "to fit.")
+    assert s == ("Trying to split the job failed; the author's reason is in the record (one entry in the Null Registry, "
+                 "a public log of failed approaches, not yet checked by anyone else).")
 
 
 def _archive(files):
@@ -207,8 +213,10 @@ def test_v04_a_sentence_ending_in_a_semicolon_ends_there():
     d = copy.deepcopy(DRAFT)
     d["transferability"]["notes"] = "Applies only to test models with test layers (A, B, etc.); test models without them are unaffected."
     out, why = mapped(sign(d, KEY))
-    assert why is None and '"Applies only to test models with test layers (A, B, etc.)."' in out["tested_on"]["description"]
-    assert out["transferability"]["does_not_apply_when"] == "test models without them are unaffected."
+    # mapper 0.7 (L-nullreg-15, C3): "test models without them" refers back to the part before the ";", so the two stay one
+    # sentence where it does not apply; 0.6 showed "test models without them are unaffected." alone, its "them" lost
+    assert why is None and out["transferability"]["does_not_apply_when"] == (
+        "Applies only to test models with test layers (A, B, etc.); test models without them are unaffected.")
 
 
 # ---- mapper 0.5: the gate's first run and its blind audit (3 Dec 2026) ----
@@ -219,24 +227,26 @@ def test_v05_an_abbreviation_ends_no_sentence_and_an_aside_goes_before_the_point
     d = copy.deepcopy(DRAFT)
     d["failure"]["point"] = ("Trisecting a test angle (e.g. 60 degrees) requires solving a test cubic that no finite test "
                              "construction can reach, so the test search cannot end.")
+    from nullreg.mapper import first_sentence
+    assert first_sentence(d["failure"]["point"]).endswith("so the test search cannot end")
+    d["environment"] = {}
+    d["problem"]["statement"] = "Preprocess a test dataset."
+    d["failure"]["point"] = ("Statistics learned in test preprocessing (means, variances, test feature rankings, test codes) "
+                             "incorporate test-set information.")
     out, _ = mapped(sign(d, KEY))
-    assert "(e.g\"" not in out["summary"] and "requires solving" in out["summary"]
-    d["problem"]["statement"] = "Preprocess a test dataset by fitting a test scaler on every row before splitting it into two parts."
-    d["failure"]["point"] = ("Statistics learned during test preprocessing (means, variances, test feature rankings, test codes) "
-                             "incorporate test-set information, leaking it into training and biasing every later test.")
-    out, _ = mapped(sign(d, KEY))
-    assert "incorporate test-set information" in out["summary"]
+    assert "incorporate test-set information\u201d" in out["summary"] and "(means, variances" in out["summary"]
 
 
 def test_v05_trying_to_needs_a_verb_and_the_records_words_come_before_the_mode():
     # DF936120528992 "Trying to on error, retry right away ..."; DF931630859645 gave "it was blocked by an outside
     # constraint" and no reason
     d = copy.deepcopy(DRAFT)
+    d["environment"] = {}
     d["approach"]["summary"] = "On error, retry right away with no delay."
     d["problem"]["statement"] = ("Recover from short test failures of a shared test service by having every test client "
                                  "retry failed test requests at once, in a tight loop, with no backoff and no jitter at all.")
     out, _ = mapped(sign(d, KEY))
-    assert "Trying to on error" not in out["summary"] and out["summary"].startswith("Trying to recover")
+    assert "trying to on error" not in out["summary"].lower() and out["summary"].startswith("Trying to recover")
     d = copy.deepcopy(DRAFT)
     d["failure"]["mode"] = "external_constraint"
     d["problem"]["statement"] = "Mint a least-privilege test token for a test bot account that is an outside collaborator on another test user's repository."
@@ -244,7 +254,11 @@ def test_v05_trying_to_needs_a_verb_and_the_records_words_come_before_the_mode()
                                 "collaborator repository to appear under repository access in the test selector.")
     d["failure"]["point"] = "The collaborator repository never appears in the test token's repository selector; tokens reach only the owner's repositories."
     out, _ = mapped(sign(d, KEY))
-    assert "outside constraint" not in out["summary"] and "\u201cThe collaborator repository never appears" in out["summary"]
+    # mapper 0.7 (L-nullreg-13): no mode wording, and no quote cut short of the point ("never appears in the…"): the
+    # point is whole, or the first line says it is in the record
+    assert "outside constraint" not in out["summary"] and "never appears in the\u2026" not in out["summary"]
+    assert ("tokens reach only the owner's repositories" in out["summary"]
+            or "the author's reason is in the record" in out["summary"])
 
 
 def test_v05_a_sentence_saying_where_it_applies_leaves_does_not_apply_when_wherever_it_stands():
@@ -263,18 +277,19 @@ def test_v06_the_record_names_the_mapper_that_made_it():
     out, _ = mapped(sign(DRAFT, KEY))
     import re
     m = re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", out["source"]["changes"])   # as review/issue.py reads it
-    assert m and m[0] == "DeepFind Null Registry mapper 0.6"
+    assert m and m[0] == "DeepFind Null Registry mapper 0.7"
 
 
-def test_v06_a_quote_is_the_sources_characters_and_keeps_its_last_clause():
-    # DF936059782063: "type": "module" was quoted as 'type': 'module'. DF930526715629: the quote stopped at
-    # "retained in history permanently", before "so clone size never drops without rewriting history".
+def test_v07_a_quote_is_the_sources_characters_never_spliced_never_cut_short():
+    # DF936059782063: "type": "module" was quoted as 'type': 'module'. DF930526715629: 0.5 stopped at "retained in history
+    # permanently"; 0.6 joined its first and last clauses with "…", a link the source lacks (L-nullreg-12, 5 of 13)
     d = copy.deepcopy(DRAFT)
     d["failure"]["point"] = ('Every test version of every test blob is kept in test history for good; removing a test file '
                              'in a later test commit leaves every earlier copy in the test pack, so test clone size never '
-                             'drops without rewriting test history. More test words.')
+                             'drops without rewriting test history and that runs on long enough not to fit. More test words.')
     out, _ = mapped(sign(d, KEY))
-    assert "without rewriting test history" in out["summary"] and len(out["summary"]) <= 300
+    assert "\u2026 so test clone size" not in out["summary"] and "kept in test history for good\u2026" not in out["summary"]
+    assert "the author's reason is in the record" in out["summary"] and len(out["summary"]) <= 300
     d["failure"]["point"] = 'Test packages declaring "type": "module" cannot be required on old test runtimes.'
     out, _ = mapped(sign(d, KEY))
     assert '\u201cTest packages declaring "type": "module" cannot' in out["summary"]
@@ -296,7 +311,7 @@ def test_v06_the_first_line_states_the_problem_before_the_approach_when_both_fit
     d["problem"]["statement"] = "Preprocess a test dataset by fitting a test scaler on all rows before splitting it."
     d["approach"]["summary"] = "Fit the test transformer on the full test dataset, then split."
     out, _ = mapped(sign(d, KEY))
-    assert out["summary"].startswith("Trying to preprocess a test dataset by fitting a test scaler")
+    assert out["summary"].startswith("In CPython with the GIL enabled, trying to preprocess a test dataset by fitting a test scaler")
 
 
 def test_v06_a_failure_bound_to_its_setup_is_claimed_in_that_setup():
@@ -308,3 +323,40 @@ def test_v06_a_failure_bound_to_its_setup_is_claimed_in_that_setup():
     d["transferability"]["scope"] = "environment_bound"
     out, _ = mapped(sign(d, KEY))
     assert out["claim"].startswith("In the setup it was tested on, it is possible to ")
+
+
+# mapper 0.7 (second page read and the release gate of 21 Dec 2026: C1 to C4, D1 to D3; L-nullreg-12 to -17)
+
+def test_v07_the_first_line_names_the_setup_unless_the_goal_already_does():
+    # L-nullreg-14: DF931013926162 "use CPython threads" with no "GIL enabled"; L-nullreg-17: a JavaScript sort with no
+    # JavaScript, a PyTorch model with no PyTorch
+    from nullreg.mapper import setup_of, names_setup
+    assert setup_of("CPython with the GIL enabled (all standard builds through 3.12; free-threaded builds are opt-in).") \
+        == "CPython with the GIL enabled"
+    assert setup_of("All ECMAScript engines. Where it applies …") == "all ECMAScript engines"
+    assert names_setup("run inference with a PyTorch model containing Dropout", "PyTorch models containing test layers")
+    assert not names_setup("use CPython threads to parallelize", "CPython with the GIL enabled")
+
+
+def test_v07_notes_go_where_they_belong_exceptions_fixes_remarks():
+    # C1 (DF000000043263, DF000000042681, DF000000042875 on their pages): fixes and remarks under "Where it does not apply"
+    from nullreg.mapper import notes_of
+    a, exc, fix, rem = notes_of("A test set used exactly once, or nested CV, avoids it.")
+    assert (exc, fix) == (None, "A test set used exactly once, or nested CV, avoids it.")
+    a, exc, fix, rem = notes_of("Fix (utf8mb4) is universal; MySQL 8 deprecates utf8mb3.")
+    assert exc is None and fix == "Fix (utf8mb4) is universal." and rem == "MySQL 8 deprecates utf8mb3."
+    a, exc, fix, rem = notes_of("A globbing for-loop avoids it; tightly controlled filenames may hide the bug without fixing it.")
+    assert exc is None and fix == "A globbing for-loop avoids it." and "may hide the bug" in rem    # not an exception
+    a, exc, fix, rem = notes_of("Intrinsic to bcrypt. Does not apply to Argon2 or scrypt. Note: pre-hashing has pitfalls.")
+    assert (a, exc, rem) == ("Intrinsic to bcrypt.", "Does not apply to Argon2 or scrypt.", "Note: pre-hashing has pitfalls.")
+
+
+def test_v07_a_fix_is_the_sources_advice_and_a_remark_the_authors_note():
+    d = copy.deepcopy(DRAFT)
+    d["transferability"]["notes"] = "Does not transfer to multiprocessing; the fix is a process pool. Note: test remark."
+    out, _ = mapped(sign(d, KEY))
+    assert out["transferability"]["does_not_apply_when"] == "Does not transfer to multiprocessing."
+    assert out["advice"] == {"recommended_alternative": "the fix is a process pool.", "by": "source",
+                             "evidence_location": "transferability.notes"}
+    assert out["outcome"]["description"].endswith("The author also notes: \u201cNote: test remark.\u201d")
+    nrr.validate(out) if hasattr(nrr, "validate") else None

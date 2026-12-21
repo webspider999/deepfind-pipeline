@@ -2,6 +2,22 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-20, Day 20: Null Registry mapper 0.7 (release gate C1 to C4, D1 to D3)
+
+From the second page read and the strict blind read of 20 Dec 2026 (L-nullreg-12 to -17):
+- First line: "In <setup>, trying to <goal>: “<the source's point, whole>” (<how sure>)." The setup leads unless the goal
+  already names it (L-nullreg-14: "use CPython threads" with no GIL; L-nullreg-17: JavaScript, PyTorch). The point is
+  quoted whole or without its bracketed aside, never spliced from first and last clauses (L-nullreg-12, 5 of 13 misled)
+  and never cut short of the point (L-nullreg-13). When nothing fits 300 characters, the first line says the reason is
+  in the record. On the 31 entries: 29 such first lines, 2 with the point quoted whole.
+- transferability.notes by sentence: exceptions stay under does_not_apply_when; a fix becomes the source's `advice`
+  (recommended_alternative, by source, from transferability.notes); a remark or caution is the author's note at the end
+  of the outcome; where it applies goes with what it was tested on (C1: "avoids it", "Fix (utf8mb4) is universal",
+  "may hide the bug without fixing it" were shown as exceptions). A part that refers back to the part before its ";"
+  stays with it (C3, L-nullreg-15: "models without them are unaffected").
+- Re-map of the 31 entries (run 50638611643's source): summary 30, transferability 21, advice 15, outcome 6, tested_on 3.
+Tests: `tests/test_nullreg_mapper.py` test_v07_* and the 0.4 to 0.6 tests moved to 0.7's rules.
+
 ## 2026-12-20, Day 20: FORRT mapper 0.8.2, named as issue.py reads a mapper (release gate F1)
 
 "Rewritten into this format by the FORRT mapper 0.8.1" did not match issue.py's "DeepFind … mapper N", so issue.py would

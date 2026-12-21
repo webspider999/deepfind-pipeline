@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from ctgov.nrr_import import nrr
 
-MAPPER = "nullregistry-mapper 0.6"
+MAPPER = "nullregistry-mapper 0.7"
 SOURCE_NAME = "Null Registry"
 SOURCE_LICENCE = "CC0-1.0"
 REPO = "https://github.com/therealcodyinman/nullregistry"
@@ -196,63 +196,72 @@ def clause_ends(t: str) -> list[int]:
 
 
 def quotes_of(said: str) -> list[list[str]]:
-    """mapper 0.6 (blind read, 20 Dec 2026, L-nullreg-10): the quotes a first line may use, in tiers, best first; each is
-    the source's own words, any cut marked by an ellipsis, and none cut inside a clause. Tier 1: the whole sentence, then
-    without a bracketed aside. Tier 2: the first clauses and the last, the middle dropped, since the source's point is
-    often its last clause ("so clone size never drops without rewriting history", DF930526715629; "which is not
-    constructible", DF933120796038). Tier 3: the leading clauses alone, ending where the source closes a clause."""
+    """The quotes a first line may use, best first: the whole sentence, then without a bracketed aside (marked "…").
+    mapper 0.7 (L-nullreg-12, L-nullreg-13): no quote joins the source's first and last clauses (5 of 13 such quotes made a
+    link the source lacks), and none ends at a clause cut short of the source's point ("The collaborator repository never
+    appears in the…", DF931630859645): when the whole point does not fit, the first line says the reason is in the record."""
     lean = re.sub(r"\s+\([^()]{3,}\)", " \u2026", said)        # an aside has a space before it; hash(key) is code
     lean = re.sub(r"\u2026([,;:])", "\u2026", lean)               # "references …; mutating" reads as "references … mutating"
-    tiers = [[said] + ([lean] if lean != said else []), [], []]
-    cuts = clause_ends(lean)
-    if cuts:
-        head = lambda c: lean[:c].rstrip(" ,;:\u2014")
-        tail = lean[cuts[-1] + 1:].strip(" ,;:\u2014")
-        if len(tail) >= 25:
-            tiers[1] = [head(c) + " \u2026 " + tail for c in reversed(cuts[:-1]) if not head(c).endswith("\u2026")]
-        tiers[2] = [head(c) + "\u2026" for c in reversed(cuts) if not head(c).endswith("\u2026")]
-    return [[q for q in dict.fromkeys(t) if len(q) >= 20] for t in tiers]
+    return [[q for q in dict.fromkeys([said, lean]) if len(q) >= 20]]
 
 
-def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: str | None = None) -> str | None:
-    # mapper 0.3 (reader audit): "Null Registry deposit" explained nothing to a newcomer; the short form only when needed.
-    # mapper 0.4 (round-2 audit): what happened in the record's own words (failure.point), not DeepFind's wording of its mode
-    # code ("it ran out of resources" for a repository that never shrinks, DF930526715629); the mode's wording only when the
-    # record's words will not fit.
+def setup_of(env: str | None) -> str | None:
+    """mapper 0.7 (L-nullreg-14, L-nullreg-17): the setup the record was tested in, for the first line, from its
+    environment's first clause: "CPython with the GIL enabled", "PyTorch models containing training-mode-sensitive
+    layers", "All ECMAScript engines". The first lines of 0.6 dropped it ("use CPython threads" with no GIL; a
+    JavaScript sort with no JavaScript)."""
+    if not env:
+        return None
+    e = re.split(r"(?<=[a-z0-9)])\.\s|;\s|\s\(", env.strip(), maxsplit=1)[0].strip(" .;:,")
+    if not e or len(e) > 110:
+        return None
+    return e[:1].lower() + e[1:] if e.split(" ", 1)[0] in ("All", "Any", "Every", "Classical") else e
+
+
+GENERIC_SETUP = {"any", "all", "the", "with", "and", "for", "standard", "current", "evergreen", "browsers", "version",
+                 "versions", "implementation", "engines", "models", "language", "using", "containing", "relying", "on"}
+
+
+def names_setup(goal: str, setup: str) -> bool:
+    """the goal already names what the setup names: every distinctive word of the setup (a name, a version, a library) is
+    in the goal ("PyTorch models containing training-mode-sensitive layers" in "…a PyTorch model containing Dropout…")"""
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9.+#/-]{2,}", setup) if w.lower() not in GENERIC_SETUP]
+    key = [w for w in words if any(c.isupper() for c in w) or any(c.isdigit() for c in w)] or words[:1]
+    g = goal.lower()
+    return bool(key) and all(w.lower().rstrip("s") in g for w in key)
+
+
+def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: str | None = None,
+               env: str | None = None) -> str | None:
+    """mapper 0.7: "In <setup>, trying to <goal>: “<the source's point, whole>” (<how sure>)." The setup comes first and is
+    never dropped (L-nullreg-14, -17); the point is quoted whole or without its bracketed aside, never spliced or cut short
+    (L-nullreg-12, -13); the goal in the problem's own words before the approach's. When nothing fits 300 characters, the
+    first line keeps the setup and the goal and says the reason is in the record, rather than cutting the source's words."""
     checked = (f"confirmed by {confirmed} independent check{'s' if confirmed > 1 else ''}" if confirmed
                else "not yet checked by anyone else")
     said = first_sentence(point) if point else None
     sures = (f"one entry in the Null Registry, a public log of failed approaches, {checked}",
              f"one entry in the Null Registry of failed approaches, {checked}",
-             f"one failed approach in the Null Registry, {checked}",  # mapper 0.5: room for the record's own words
-             f"one Null Registry entry, {checked}",                   # mapper 0.6: room for a quote kept whole
+             f"one failed approach in the Null Registry, {checked}",
+             f"one Null Registry entry, {checked}",
              f"Null Registry, {checked}")
     goals = [lcfirst(g.rstrip('.')).replace('`', '') for g in (statement, approach)]
     goals = [g for g in goals if g.split(" ", 1)[0].lower().strip(",") not in NOT_A_VERB] or goals[:1]
-    # mapper 0.5 (gate: DF931630859645 gave "it was blocked by an outside constraint" and no reason): the record's own
-    # words in a shorter quote before the mode's wording
-    # mapper 0.6 (blind read, 20 Dec 2026): the best quote tier that fits; within a tier, the goal in the problem's own
-    # words before the approach's (DF930253410466's first line was built from the approach and lost "on a highly
-    # imbalanced dataset"). The quote is in curly quotes, so the source's own straight quotes stay as they are.
+    setup = setup_of(env)
+
+    def lead(g: str) -> str:
+        # the setup is left out of the first line only when the goal already names it ("…with a PyTorch model…")
+        return f"In {setup}, trying to {g}" if setup and not names_setup(g, setup) else f"Trying to {g}"
     for tier in (quotes_of(said) if said else ()):
-        for g in goals:
-            for w in tier:
+        for w in tier:
+            for g in goals:
                 for sure in sures:
-                    s = f"Trying to {g}: \u201c{w}\u201d ({sure})."
+                    s = f"{lead(g)}: \u201c{w}\u201d ({sure})."
                     if len(s) <= 300:
                         return s
-    # when no quote that keeps whole clauses fits: as 0.5, the record's words cut at a word, the problem's goal first,
-    # before the mode's wording, which gives no reason (L-nullreg-8, DF931630859645)
     for g in goals:
-        for room in ((120, 80, 55, 45) if said else ()):
-            w = quote_cut(said, room)
-            for sure in sures:
-                s = f"Trying to {g}: \u201c{w}\u201d ({sure})."
-                if len(s) <= 300:
-                    return s
-    for sure in sures:
-        for g in goals:
-            s = f"Trying to {g}: {MODE[mode]} ({sure})."
+        for sure in sures:
+            s = f"{lead(g)} failed; the author's reason is in the record ({sure})."
             if len(s) <= 300:
                 return s
     return None
@@ -262,6 +271,53 @@ def summary_of(statement: str, approach: str, mode: str, confirmed: int, point: 
 # charset is utf8mb3"), not where it does not; under does_not_apply_when a model reads the opposite
 APPLIES = re.compile(r"(?i)^\s*(applies|it applies|holds|property of|specified across|universal|general|any |all |every )")
 APPLIES_ANY = re.compile(r"(?i)\b((fully |only )?applies|it applies|holds for)\b")
+
+
+# mapper 0.7 (second page read, 20 Dec 2026, C1; L-nullreg-6, -15): an author's note holds exceptions, fixes and remarks
+# side by side. 0.6 showed them all under "Where it does not apply": "A test set used exactly once, or nested CV, avoids
+# it." (a fix, and its "it" without the sentence it refers to), "Fix (utf8mb4) is universal", "Trigram/FTS solutions are
+# engine-specific", "tightly controlled filenames may hide the bug without fixing it" (which reads as an exception and
+# is the opposite). Each sentence now goes where it belongs: an exception stays there; a fix is the source's advice; a
+# remark or caution is the author's note under the outcome; where it applies goes with what it was tested on.
+EXCEPT = re.compile(r"(?i)\b(does not (?:apply|transfer)|do not leak|unaffected|not affected|less affected|exempt|harmless|"
+                    r"preserve boundaries|are (?:trisectable|solvable)|is a reasonable|can require\(\)|lock correctly|"
+                    r"enforced by browsers|may use \S+ freely|opt out)\b")
+FIXES = re.compile(r"(?i)(\bfix(?:es|ed)?\b|\bthe fix\b|\bavoids? it\b|removes the problem|eliminates it|\bstandard tool\b|"
+                   r"\bsolutions are\b|check your runtime|standard routes)")
+REMARK = re.compile(r"(?i)(^note:|\bhide\b|\bmask|pitfall|separate concern|sharpen the failure|records the failed approach|"
+                    r"\bdeprecates\b)")
+WHERE = re.compile(r"(?i)^\s*(intrinsic to|applies|it applies|holds|property of|specified across|universal|general|any |all |every )")
+BACK = re.compile(r"(?i)^\W*(?:\w+\W+){0,3}?(them|they|it|its|these|those|this)\b")
+
+
+def notes_of(notes: str | None):
+    """(applies, exceptions, fixes, remarks) from transferability.notes, each the author's words, or None"""
+    if not notes:
+        return None, None, None, None
+    parts = [x.strip() for x in re.split(r"(?<=[.;])\s+", notes.strip()) if x.strip()]
+    # a part that refers back to the part before it ("models without them are unaffected", after "...BatchNorm...;")
+    # stays with it, so no fragment is shown without its subject (L-nullreg-15, DF933315429157)
+    merged = []
+    for x in parts:
+        if merged and merged[-1].endswith(";") and BACK.match(x):
+            merged[-1] = merged[-1] + " " + x
+        else:
+            merged.append(x)
+    applies, exc, fixes, remarks = [], [], [], []
+    for x in merged:
+        y = x.rstrip(" ;:,")
+        if EXCEPT.search(y):
+            exc.append(y)
+        elif FIXES.search(y):
+            fixes.append(y)
+        elif REMARK.search(y):
+            remarks.append(y)
+        elif WHERE.match(y) or APPLIES_ANY.search(y):
+            applies.append(y)
+        else:
+            exc.append(y)
+    j = lambda xs: sentence(" ".join(sentence(x) for x in xs)) if xs else None
+    return j(applies), j(exc), j(fixes), j(remarks)
 
 
 def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
@@ -286,24 +342,13 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
         return None, f"unknown author type ({author.get('type')})"
 
     notes = text(trans.get("notes"))
-    applies, exceptions = None, notes
-    sents = [x for x in re.split(r"(?<=[.;])\s+", notes.strip()) if x.strip()] if notes else []
-    if notes and (APPLIES.match(notes) or any(APPLIES_ANY.search(x) for x in sents)):
-        # mapper 0.5 (gate's blind audit, 3 Dec 2026): sentence by sentence. A sentence saying where it applies goes with
-        # what it was tested on wherever it stands in the note (DF931013926162 "Fully applies to standard CPython
-        # pure-Python workloads." was the last sentence, so 0.4 left it under does_not_apply_when); the rest stays there in
-        # the author's words, and the whole note is in original_labels.
-        app = [x for x in sents if APPLIES.match(x) or APPLIES_ANY.search(x)]
-        neg = [x for x in sents if x not in app]
-        # a sentence that ends in ";" ends there ("... (Dropout, BatchNorm, etc.);" became "etc.);.")
-        applies = sentence(" ".join(x.rstrip(" ;:,") for x in app))
-        exceptions = " ".join(neg).rstrip(" ;:,") or None
-        exceptions = sentence(exceptions) if exceptions else None
+    applies, exceptions, fixes, remarks = notes_of(notes)
     nr_id = rec["id"]
     # A confirmation counts only when someone other than the record's author signed it.
     confirmed = len({v["provenance"]["author"]["identity"] for v in confirmations or []
                      if v["provenance"]["author"]["identity"] != author.get("identity")})
-    summary = summary_of(statement, summary_a, mode, confirmed, point)
+    env = text((rec.get("environment") or {}).get("description"))
+    summary = summary_of(statement, summary_a, mode, confirmed, point, env)
     if not summary:
         return None, "summary sentence would not fit 300 characters"
     detail = text(approach.get("detail"))
@@ -320,8 +365,9 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
                "Outcome is failure.point and failure.evidence; method is "
                + ("approach.detail." if detail else "approach.summary (the record has no approach.detail)."),
                "transferability.scope renamed (universal to broad, environment_bound to setup_bound, data_bound to "
-               "sample_bound); transferability.notes kept as where it does not apply, or, when they say where it applies, "
-               "with what it was tested on.",
+               "sample_bound); transferability.notes split by sentence: where it does not apply kept as such, where it "
+               "applies with what it was tested on, a fix as the source's advice, a remark as the author's note under "
+               "the outcome.",
                "The author's own confidence level is kept below and not used: DeepFind sets the tier from "
                "verification records."]
     if not env:
@@ -357,12 +403,16 @@ def map_record(rec: dict, *, commit: str, path: str, retrieved: str, added: str,
         "tested_on": {"description": (env or "Not stated by the source.") + (
             f" Where it applies, in the author's words: \"{applies}\"" if applies else "")},
         "method": {"description": detail or summary_a},
-        "outcome": {"description": f"{sentence(point)} Evidence in the record: {sentence(evidence)}"},
+        "outcome": {"description": f"{sentence(point)} Evidence in the record: {sentence(evidence)}"
+                    + (f" The author also notes: \u201c{remarks}\u201d" if remarks else "")},
         "failure_type": "method_dead_end",
         "counts_against_claim": "yes",
         "transferability": {"scope": SCOPE[scope], "does_not_apply_when": exceptions},
         "confidence_tier": "reproduced" if confirmed else "deposited",
     }
+    if fixes:
+        out["advice"] = {"recommended_alternative": fixes, "by": "source",
+                         "evidence_location": "transferability.notes"}
     if FIELD.get(fp.get("domain")):
         out["field"] = FIELD[fp["domain"]]
     out["tags"] = tags
