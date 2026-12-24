@@ -39,7 +39,8 @@
   "plural_meets": 0,
   "entry_tail": 0,
   "harm_measure_met": 0,
-  "operation_in_safety": 0
+  "operation_in_safety": 0,
+  "harm_side_unstated": 0
  },
  "about": "Scan counts of the last accepted run (FORRT mapper 0.8.1, run 49451374298). Every run's gate fails if any scan counts more than this. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it."
 }

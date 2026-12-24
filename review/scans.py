@@ -40,6 +40,8 @@ What the scans look for (DeepFind's own text only; a source's own words are kept
                      Evaluation" for AL-8309B, NCT00890097; "ASSERT" for ICA-17043, NCT00102791; NCT00082212 cetuximab)
   harm_unread        a stop reason that states harm the record's reading leaves out: counted against its claim, read only as
                      lack of efficacy ("Retinal detachment observed in 2 cases", NCT00550498)
+  harm_side_unstated a stop counted as harm whose reason names an imbalance or difference in deaths or events and not which
+                     group had more: read the posted results first (galantamine, NCT00679627, L-writer-1)
   no_condition       a ClinicalTrials.gov first line that names none of the trial's conditions (a cut or brand-only title:
                      "Propaten…" NCT01601873, natalizumab "…With Secondary…" NCT01416181; blind audit, 3 Dec 2026)
   groups_hidden      a posted result that shows some groups and says "(and N more groups)": the hidden ones can carry the
@@ -103,8 +105,15 @@ DANGLING = re.compile(r"(?i)\b(low|lower|high|higher|poor|no|not|insufficient|la
                       r"are|be|been|due|show|shows|showed)\u2026$")
 HARM = re.compile(r"(?i)\b(adverse|toxicit\w*|death\w*|died|fatal\w*|detachment|side effects?|serious|hepatotox\w*|bleeding|"
                   r"harm\w*|safety (?:signal|concern|issue)s?|tolerab\w*|intoleran\w*|poorly tolerated)\b")
-HARM_DENIED = re.compile(r"(?i)\bno (?:serious |significant )?(?:safety|adverse|toxicit)|not (?:due to|related to|because of) "
+HARM_DENIED = re.compile(r"(?i)\bno (?:serious |significant )?(?:safety|adverse|toxicit)|not (?:due to|related to|because of|based on) "
                          r"(?:safety|toxicit)|without (?:safety|toxicit)")
+# 23 Dec 2026 (L-writer-1): "a pre-specified imbalance of deaths between treatment groups" (NCT00679627) does not say which
+# group had more; its posted results show 33 deaths on galantamine and 56 on placebo.
+HARM_NO_SIDE = re.compile(r"(?i)\b(?:imbalance|differences?|disparit\w+)\b[^.;]{0,60}\b(?:deaths?|mortality|adverse|safety|events?|bleed\w*|"
+                          r"toxicit\w*)\b|\b(?:deaths?|mortality|adverse events?|bleed\w*)\b[^.;]{0,30}\b(?:imbalance|differences?|disparit\w+)\b")
+HARM_SIDE = re.compile(r"(?i)\b(?:in|on|with|for|against|favou?r\w*|receiving|among)\s+(?:the |those |patients |subjects )*(?:\w+[- ]){0,3}"
+                       r"(?:active|treat(?:ed|ment)|drug|intervention|experimental|placebo|control|comparator|\w+)[- ]"
+                       r"(?:arm|group|treated|patients|subjects)\b|\bin favou?r of\b|\b(?:higher|more|greater|increased?|excess)\b")
 NOT_TREATMENT = {"placebo", "drug", "device", "procedure", "other", "biological", "treatment", "therapy", "standard", "care",
                  "dose", "high", "oral", "tablet", "tablets", "injection", "intravenous", "capsule", "capsules", "group", "behavioral",
                  "radiation"}
@@ -234,6 +243,9 @@ def scan(records, studies=None):
             if full and r.get("counts_against_claim") == "yes" and HARM.search(full.group(1)) \
                     and not HARM_DENIED.search(full.group(1)) and "Safety" not in " ".join(r.get("stop_reasons", [])):
                 hits["harm_unread"].append(rid)
+            if full and r.get("counts_against_claim") == "yes" and HARM_NO_SIDE.search(full.group(1)) \
+                    and not HARM_SIDE.search(full.group(1)):
+                hits["harm_side_unstated"].append(rid)                      # galantamine (L-writer-1)
             names = [e.get("name") or "" for e in r.get("entities", []) if e.get("type") != "condition"]
             tw = {w.lower() for x in names for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{3,}", x)} - NOT_TREATMENT
             if tw and not any(re.search(r"(?i)(?<![A-Za-z])" + re.escape(w), s) for w in tw):
@@ -246,9 +258,14 @@ def scan(records, studies=None):
             posted = r.get("outcome", {}).get("description", "")
             if re.search(r"\(and \d+ more (?:groups?|rows?|categories)\b", s + " " + posted):
                 hits["groups_hidden"].append(rid)
-            sizes = [int(x) for x in re.findall(r"\(n=(\d+)\)", posted)]
             enrolled = (r.get("tested_on") or {}).get("sample_size")
-            if sizes and enrolled and sum(sizes) > enrolled * 1.05:
+            # one result at a time: a record that shows two outcomes, or three visits, counts the same people in each
+            # (NCT01712074, NCT03131453; L-writer-9). A result ends at "(n=78). " or at its p-value's full stop.
+            # Only a model-written record writes thousands ("n=1,430"); in the mapper's "(n=17,48,41)" is a row's three groups.
+            size = r"\(n=(\d{1,3}(?:,\d{3})+|\d+)\)" if r.get("extraction") else r"\(n=(\d+)\)"
+            sizes = [sum(int(x.replace(",", "")) for x in re.findall(size, part))
+                     for part in re.split(r"(?<=\))\. (?=[A-Z])|(?<=\d)\. (?=[A-Z])", posted)]
+            if enrolled and max(sizes) > enrolled * 1.05:
                 hits["groups_overlap"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
@@ -290,7 +307,7 @@ def scan(records, studies=None):
                 if other:
                     hits["result_other_outcome"].append(rid)                # a result for another outcome (L-ctgov-65)
             # with the registry entries, only where it holds numbers to show (mapper 0.13: the class's own rule)
-            if bears and ol.get("hasResults") and "Posted result" not in posted and (
+            if bears and ol.get("hasResults") and not KP.shows_results(posted) and (
                     ctx is None or r["source"]["record_id"] not in studies or KP.c_results(r, ctx)):
                 hits["results_not_shown"].append(rid)                       # L-ctgov-19
             if bears and re.search(r"\(and \d+ more interventions?\)", c):
@@ -322,7 +339,7 @@ def scan(records, studies=None):
 NAMES = ("shared_sentence", "open_bracket", "double_stop", "quoted_double_stop", "part_tag", "cut_headline", "backticks", "internal_words",
          "measure_missing", "reason_cut_early", "trailing_tag", "numbers_as_words", "false_tail", "result_cut",
          "measure_cut_silent", "title_altered", "procedure_as_base", "reason_dangling", "no_condition", "groups_hidden",
-         "groups_overlap", "reason_cut_front", "no_treatment", "harm_unread",
+         "groups_overlap", "reason_cut_front", "no_treatment", "harm_unread", "harm_side_unstated",
          # 5 Dec 2026: the fifth blind read and the lesson audit (claude/loop/lesson-audit.md)
          "quote_cut", "quote_not_verbatim", "sentence_dropped", "qualifier_dropped", "measure_cut", "title_cut",
          "efficacy_on_safety_only", "result_other_outcome", "results_not_shown", "treatments_hidden", "phase_missing",
