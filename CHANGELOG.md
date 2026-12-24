@@ -13,8 +13,10 @@ things; 43 were read as false, 1 was real.
 - `stop_may_rest_on_another_trial`: a stop that names this trial's own code is its own evidence, also when the trial has an
   extension part (NCT03443973, NCT03444870, GRADUATE).
 - `packets.py --papers`: the checker also sees the paper's abstract and corrections, the harm table, participant flow and
-  results cited by a p-value; numbers that stand only in the paper's full text are named as such.
-- Tests: `tests/test_model_written.py` (6 new). Effect on run 48827860566 (30,369 records): no scan rose above its baseline.
+  results cited by a p-value; numbers that stand only in the paper's full text are named as such. After the paid check (run
+  51589351773) it also shows who could join, the participant flow's own notes, and where the entry says words a record
+  quotes: 2 of its 10 holds were for words the entry holds and the packet did not show (NCT00762411, NCT02569398).
+- Tests: `tests/test_model_written.py` (7 new). Effect on run 48827860566 (30,369 records): no scan rose above its baseline.
 
 ## 2026-12-23, Day 23: the scans, the packets and the issue step read records a model writes (L-writer-1, -6, -9)
 

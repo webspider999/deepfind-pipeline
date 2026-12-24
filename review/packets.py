@@ -191,6 +191,19 @@ def beyond_results(rec: dict, st: dict, papers: dict) -> dict:
                                       if m.get("type") in ("STARTED", "COMPLETED")],
                                       "dropWithdraws": [d for d in p.get("dropWithdraws") or [] if "dverse" in (d.get("type") or "")]}
                                       for p in flow["periods"]]}
+    if flow.get("preAssignmentDetails"):     # NCT02569398: the entry links its stop to a second trial only here
+        out.setdefault("participantFlow", {})["preAssignmentDetails"] = flow["preAssignmentDetails"]
+    crit = _get(st, "protocolSection", "eligibilityModule", "eligibilityCriteria")
+    if crit:                                 # ten of the 24 Dec verdicts said who could join was not in the packet
+        out["whoCouldJoin"] = crit[:3000] + (" [cut here]" if len(crit) > 3000 else "")
+    entry = re.sub(r"\s+", " ", json.dumps(st, ensure_ascii=False))
+    said = {}
+    for q in re.findall(r'"([^"]{12,}?)"', text):       # NCT00762411: words quoted from the notes of another outcome
+        k = entry.find(q.strip(" .,;"))
+        if k >= 0:
+            said[q] = entry[max(0, k - 160):k + len(q) + 160]
+    if said:
+        out["whereTheEntrySaysTheQuotedWords"] = said
     pmid = (re.search(r"/(\d+)/?$", (rec.get("links") or {}).get("report") or "") or [None, None])[1]
     if pmid and pmid in papers:
         a = papers[pmid]

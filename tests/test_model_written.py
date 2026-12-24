@@ -191,3 +191,16 @@ def test_the_checker_sees_the_harm_table_the_paper_and_what_only_the_full_text_h
     assert [o["title"] for o in b["otherAnalysesTheRecordCites"]] == ["ADCS-ADL"]
     assert b["publishedPaper"]["abstract"] == "No difference." and b["publishedPaper"]["notices"] == ["Corr 2010"]
     assert "0.777" in packets.not_visible(r, {**b, "firstPrimaryResult": st["resultsSection"]["outcomeMeasuresModule"]["outcomeMeasures"][0]})
+
+
+def test_the_checker_sees_where_the_entry_says_quoted_words_and_who_could_join():
+    # 24 Dec 2026, run 51589351773: two records were held for words that stand in the entry where the packet did not look:
+    # NCT00762411 (the notes of another outcome) and NCT02569398 (the participant flow names the second trial)
+    note = "LY450139 dosing stopped due to evidence of dose-dependent cognitive/functional worsening."
+    st = {"protocolSection": {"identificationModule": {"nctId": "NCT1"}, "eligibilityModule": {"eligibilityCriteria": "Mild AD, MMSE 16 to 26"}},
+          "resultsSection": {"outcomeMeasuresModule": {"outcomeMeasures": [{**outcome("ADAS-Cog", "PRIMARY", [["1", "2"]]), "description": note}]},
+                             "participantFlowModule": {"preAssignmentDetails": "Stopped for liver enzymes in this study and NCT2."}}}
+    r = rec(outcome='Dosing was stopped after "dose-dependent cognitive/functional worsening"; also "words the entry never uses".')
+    b = packets.beyond_results(r, st, {})
+    assert list(b["whereTheEntrySaysTheQuotedWords"]) == ["dose-dependent cognitive/functional worsening"]
+    assert b["participantFlow"]["preAssignmentDetails"].endswith("NCT2.") and "MMSE" in b["whoCouldJoin"]
