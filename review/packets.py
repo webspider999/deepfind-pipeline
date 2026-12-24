@@ -78,7 +78,7 @@ def ctgov_entry(st: dict) -> dict:
     return {k: v for k, v in out.items() if v not in (None, [], "")}
 
 
-def load_ctgov(path: str, wanted: set) -> dict:
+def load_ctgov(path: str, wanted: set, raw: dict | None = None) -> dict:
     op = gzip.open if path.endswith(".gz") else open
     got = {}
     for line in op(path, "rt"):
@@ -86,6 +86,8 @@ def load_ctgov(path: str, wanted: set) -> dict:
         if m and m.group(1) in wanted:
             st = json.loads(line)
             got[m.group(1)] = ctgov_entry(st)
+            if raw is not None:
+                raw[m.group(1)] = st
     return got
 
 
@@ -123,6 +125,34 @@ def source_of(rec: dict, ctgov: dict, fred: dict, flora: dict, nullreg: dict):
     return {"missing": f"no packet builder for source {name!r}"}
 
 
+def cited(rec: dict, st: dict, others: dict) -> dict:
+    """What a model-written record cites beyond the first posted result (L-writer-6, 23 Dec 2026): the checker saw only that
+    result, so true numbers from a second outcome or a sister trial would have read as unsupported. Mapper records are not
+    given these, so their packets, and the ledger's source hashes, stay as they were."""
+    out = {}
+    text = " ".join([rec["outcome"]["description"], rec["tested_on"]["description"],
+                     (rec.get("transferability") or {}).get("does_not_apply_when") or ""])
+    nums = set(re.findall(r"-?\d+(?:\.\d+)?", re.sub(r"NCT\d+", "", text).replace(",", "")))
+    oms = _get(st, "resultsSection", "outcomeMeasuresModule", "outcomeMeasures") or []
+    first = next((o for o in oms if o.get("type") == "PRIMARY"), None)
+    more = []
+    for o in oms:
+        rows = [[m.get("value") for m in k.get("measurements") or []] for c in o.get("classes") or []
+                for k in c.get("categories") or []]
+        if o is not first and any(len(v) > 1 and all(x in nums for x in v) and any("." in x or len(x) > 1 for x in v) for v in rows):
+            more.append(o)
+    if more:
+        out["otherResultsTheRecordCites"] = more
+    named = {}
+    for n in sorted(set(re.findall(r"NCT\d{8}", text)) - {rec["source"]["record_id"]}):
+        if n in others:
+            e = ctgov_entry(others[n])
+            named[n] = {k: e[k] for k in ("briefTitle", "briefSummary", "whyStopped", "designInfo", "firstPrimaryResult") if k in e}
+    if named:
+        out["otherTrialsTheRecordNames"] = named
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--records", required=True)
@@ -137,7 +167,10 @@ def main():
     picks = json.load(open(a.records))
     items = [(p["record"], True, p.get("batch")) if "calibration" in p else (p, False, None) for p in picks]
     wanted = {r["source"]["record_id"] for r, _, _ in items if r["source"]["name"].startswith("ClinicalTrials.gov")}
-    ctgov = load_ctgov(a.studies, wanted) if a.studies and wanted else {}
+    wanted |= {n for r, _, _ in items if r.get("extraction") for n in re.findall(r"NCT\d{8}", json.dumps(r["outcome"]) +
+               json.dumps(r["tested_on"]) + json.dumps(r.get("transferability")))}
+    raw = {}
+    ctgov = load_ctgov(a.studies, wanted, raw) if a.studies and wanted else {}
     fred = flora = {}
     if a.forrt_source:
         fred = {r["effect_uid"]: r for r in read_csv(os.path.join(a.forrt_source, "fred", "fred.csv"))}
@@ -160,6 +193,8 @@ def main():
         for rec, _ in bt:
             src = source_of(rec, ctgov, fred, flora, nullreg)
             missing += isinstance(src, dict) and "missing" in src
+            if rec.get("extraction") and rec["source"].get("record_id") in raw and isinstance(src, dict):
+                src = {**src, **cited(rec, raw[rec["source"]["record_id"]], raw)}
             packets.append({"record": rec, "source": src})
         json.dump(packets, open(f"{a.out_prefix}{i}.json", "w"), indent=1, ensure_ascii=False)
         # round 3 (round-2 process finding): reading 1 is of the first line alone, so the first lines come in a file of their

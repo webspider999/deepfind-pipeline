@@ -24,7 +24,7 @@
   "groups_overlap": 301,
   "reason_cut_front": 100,
   "no_treatment": 7305,
-  "harm_unread": 40,
+  "harm_unread": 32,
   "quote_cut": 1368,
   "quote_not_verbatim": 0,
   "sentence_dropped": 241,
@@ -38,14 +38,15 @@
   "phase_missing": 4588,
   "plural_meets": 1606,
   "entry_tail": 29,
-  "stop_on_another_trial": 50,
+  "stop_on_another_trial": 41,
   "head_to_head": 40,
   "measure_cut_unmarked": 10,
   "harm_measure_met": 33,
   "operation_in_safety": 6,
   "combination_split": 152,
   "measure_one_of_several": 220,
-  "quoted_double_stop": 0
+  "quoted_double_stop": 0,
+  "harm_side_unstated": 2
  },
  "about": "Scan counts of the last accepted run (ClinicalTrials.gov mapper 0.13.1; until its run replaces it, the 0.13.1 re-map of run 47190096579, which the run must equal). Every run's gate fails if any scan counts more than this: a rise is a new instance of a found class. Lower it with the run that fixes a class; raising it is a decision recorded in the commit that does it. Raised at mapper 0.13.1 (round 5, 6 Dec 2026) over 0.12's run, each for the reason in raised_at_0_13; and on 11 Dec 2026 for a scan widened after it was counted (raised_at_0_13_3). Counted over the trials in \"trials\" (the source records of those records): a run compares only records of these trials, and names the records of trials new to the registry apart (L-check-38).",
  "raised_at_0_13": {
@@ -67,7 +68,7 @@
   "quote_cut": {
    "was": 1271,
    "now": 1368,
-   "why": "as reason_cut_early: more first lines keep the phase, the measure, the one-of-N note or the enrolment and cut the quote (marked \u2026); 0.12 dropped those silently"
+   "why": "as reason_cut_early: more first lines keep the phase, the measure, the one-of-N note or the enrolment and cut the quote (marked …); 0.12 dropped those silently"
   },
   "sentence_dropped": {
    "was": 225,
@@ -77,7 +78,7 @@
   "measure_cut": {
    "was": 217,
    "now": 540,
-   "why": "a measure's head is now marked as cut (\u2026, L-ctgov-46): measure_cut_silent fell from 254 to 4 and these moved here"
+   "why": "a measure's head is now marked as cut (…, L-ctgov-46): measure_cut_silent fell from 254 to 4 and these moved here"
   }
  },
  "trials": [
@@ -30407,5 +30408,6 @@
    "now": 1606,
    "why": "the scan reads known_problems.c_plural, whose singular verbs A-95 widened on 6 Dec 2026 (143e97a: ' shows a benefit' as well as ' meets this') after this baseline was counted; run 47687318381's records (mapper 0.13.1), unchanged, count 1606 over the baseline's trials, as run 48786620029 (mapper 0.13.3) does: no record changed, the count did (L-11dec-5)"
   }
- }
+ },
+ "changed_23_dec": "harm_unread 40 to 32 and stop_on_another_trial 50 to 41: 8 and 9 false finds read one by one and cleared (L-writer-9); harm_side_unstated 2, new (L-writer-1)"
 }

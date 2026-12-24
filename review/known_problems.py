@@ -109,12 +109,24 @@ EXTENSION = re.compile(r"(?i)\b(?:open[- ]label extension|extension (?:study|tri
                        r"lead-in|core)\b|completed (?:previous|prior|earlier) [\w-]+ stud)")
 
 
+# 23 Dec 2026 (L-writer-9): a randomised trial with its own later extension phase is not an extension of another trial.
+# NCT02956486 ("24 Month Study With an Open-Label Extension Phase") and NCT03289143 ("An optional 96-week open-label
+# extension period was available to participants who completed the double-blind treatment period") stopped on their own
+# placebo-controlled part.
+OWN_EXTENSION = re.compile(r"(?i)\b(?:with|and|plus|followed by|optional|consists? of)\b[^.;]{0,60}\bextension(?: \(\w+\))? (?:phase|period|part)\b")
+EARLIER_TRIAL = re.compile(r"(?i)\b(?:extension|roll-?over|continuation) (?:study|trial)\b|\bcompleted (?:participation in )?(?:a |the |an )?"
+                           r"(?:[\w./-]+ ){0,4}(?:study|studies|trials?)\b")
+
+
 def extension_stopped_for_efficacy(r, ctx) -> bool:
     """An extension of earlier trials stopped for lack of efficacy: its verdict on efficacy rests on the parent trials
     (A-92: DF000000009507, basiliximab maintenance "in subjects who completed previous basiliximab studies")."""
     s = (ctx.studies.get(r["source"]["record_id"]) or {}).get("protocolSection", {})
     text = " ".join([s.get("identificationModule", {}).get(k) or "" for k in ("briefTitle", "officialTitle")] +
                     [s.get("descriptionModule", {}).get("briefSummary") or ""])
+    if OWN_EXTENSION.search(text) and not EARLIER_TRIAL.search(text) and \
+            ((s.get("designModule") or {}).get("designInfo") or {}).get("allocation") == "RANDOMIZED":
+        return False
     return "Negative" in (r.get("stop_reasons") or []) and bool(EXTENSION.search(text))
 
 
@@ -272,9 +284,9 @@ def c_other_outcome(r, ctx):
      "search for safety stops misses it.")
 def c_harm(r, ctx):
     w = why(r)
-    harm = re.search(r"(?i)toxicit|adverse|side[- ]effect|tolerab|safety (?:concern|issue|signal)|death|died|serious|intoleran", w)
+    harm = re.search(r"(?i)toxicit|adverse|side[- ]effect|tolerab|safety (?:concern|issue|signal)|death|\bdied\b|serious|intoleran", w)
     denied = re.search(r"(?i)\bno (?:new |serious |significant |major )?(?:safety|adverse|toxicit|side)|not (?:due to|related to|because "
-                       r"of) (?:safety|toxicit)|without (?:safety|toxicit)|no .{0,30}safety (?:concern|issue|signal)", w)
+                       r"of|based on) (?:safety|toxicit)|without (?:safety|toxicit)|no .{0,30}safety (?:concern|issue|signal)", w)
     eff = re.search(r"(?i)efficac|futil|benefit|did not (?:meet|reach|achieve|show|demonstrate)|no (?:significant )?(?:improvement|"
                     r"response|effect)|ineffective|not effective", w)
     return r["counts_against_claim"] == "yes" and bool(harm and not denied and eff) and set(r["stop_reasons"]) == {"Negative"}
@@ -351,10 +363,16 @@ def c_title_cut(r, ctx):
     return bool(t and ELL in t)
 
 
+def shows_results(text: str) -> bool:
+    """The record shows the registry's posted numbers: the mapper's "Posted result", or a group's size beside its value,
+    as the records a model writes give them ("lornoxicam -0.05 (n=93)", NCT01117948; L-writer-9)."""
+    return "Posted result" in text or bool(re.search(r"-?\d[\d.,]* \(n=[\d,]+\)", text))
+
+
 @cls("posted_result_not_shown", "L-ctgov-19", "exact",
      "The registry holds posted results that the record does not show.")
 def c_results(r, ctx):
-    if not (r["source"].get("original_labels") or {}).get("hasResults") or "Posted result" in r["outcome"]["description"]:
+    if not (r["source"].get("original_labels") or {}).get("hasResults") or shows_results(r["outcome"]["description"]):
         return False
     # mapper 0.13: only where the registry holds numbers to show (a primary outcome with participants analysed, or the
     # adverse-event table); an entry whose posted primary outcomes analysed nobody says so in the record

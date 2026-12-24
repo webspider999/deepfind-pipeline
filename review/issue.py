@@ -65,11 +65,23 @@ def load_ledger(store):
     return lines, reserved
 
 
+def maker(rec: dict):
+    """What made a record: its mapper and version, or for a record a model wrote (23 Dec 2026) that model and its
+    instructions' version, from the record's own `extraction`."""
+    m = re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", rec["source"].get("changes", ""))
+    if m:
+        return m[0]
+    x = rec.get("extraction") or {}
+    if x.get("model") and x.get("prompt_version"):
+        return f"written by {x['model']} for DeepFind, instructions {x['prompt_version']}"
+    return None
+
+
 def run_figures(drafts, run, n_studies):
     """The figures runs.json gives for a run, from the run's records and the number of registry entries it read."""
     rs = list(drafts.values())
     c = collections.Counter(r["counts_against_claim"] for r in rs)
-    mappers = {(re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", r["source"].get("changes", "")) or [None])[0] for r in rs}
+    mappers = {maker(r) for r in rs}
     sources = {r["source"]["name"] for r in rs}
     if len(mappers) != 1 or len(sources) != 1 or None in mappers:
         sys.exit("refused: the records given are not one run of one mapper on one source")
@@ -187,7 +199,7 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
         lines.append({
             "id": e["id"], "number": e["number"], "version": r["version"], "event": "corrected", "date": date,
             "source": e["source"], "draft_id": did, "content_hash": r["content_hash"], "run": run,
-            "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
+            "mapper": maker(d),
             "why": whys[e["id"]], "changed": ch, "material": bool(set(ch) & MATERIAL),
             "checks": {"gate": "ok", "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
                        "open_gold_items": "none", "blind_read": reads[did]},
@@ -242,7 +254,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             "id": new_id, "number": number, "version": 1, "event": "issued", "date": date,
             "source": {"name": d["source"]["name"], "record_id": d["source"]["record_id"], "url": d["source"].get("url")},
             "draft_id": did, "content_hash": r["content_hash"], "run": run,
-            "mapper": (re.search(r"DeepFind [^:;,]*?mapper [0-9]+(?:\.[0-9]+)*", d["source"].get("changes", "")) or [None])[0],
+            "mapper": maker(d),
             "checks": {"gate": "ok", "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
                        "open_gold_items": "none",
                        "blind_read": reads[did]},
