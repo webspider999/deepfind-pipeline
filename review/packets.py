@@ -153,6 +153,65 @@ def cited(rec: dict, st: dict, others: dict) -> dict:
     return out
 
 
+def beyond_results(rec: dict, st: dict, papers: dict) -> dict:
+    """The other two places a record of a finished trial draws on (24 Dec 2026, the 217): the registry's harm table and
+    participant flow, and the published paper. The abstract is what PubMed gives; numbers the packet cannot show, because
+    they stand only in the paper's full text, are named, so the checker neither guesses nor holds them against the record."""
+    out = {}
+    text = rec["summary"] + " " + rec["outcome"]["description"] + " " + (rec.get("transferability") or {}).get("does_not_apply_when", "")
+    nums = set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
+    ae = _get(st, "resultsSection", "adverseEventsModule") or {}
+    if ae.get("eventGroups"):
+        keep = ("id", "title", "deathsNumAffected", "deathsNumAtRisk", "seriousNumAffected", "seriousNumAtRisk",
+                "otherNumAffected", "otherNumAtRisk")
+        rows = [e for k in ("seriousEvents", "otherEvents") for e in ae.get(k) or []
+                if sum(str(x.get("numAffected")) in nums for x in e.get("stats") or [] if x.get("numAffected")) >= 2
+                and re.search(r"(?i)" + re.escape((e.get("term") or "~").split()[0].strip(",()")[:6]), text)]
+        out["adverseEvents"] = {"timeFrame": ae.get("timeFrame"), "groups": [{k: g[k] for k in keep if k in g} for g in ae["eventGroups"]],
+                                "eventsTheRecordNames": [{"term": e.get("term"), "stats": e.get("stats")} for e in rows][:12]}
+    # a result cited by its p-value or its difference, not by its groups' values (NCT02585934 "0.2096")
+    shown = [o.get("title") for o in cited(rec, st, {}).get("otherResultsTheRecordCites", [])]
+    longs = {x for x in nums if len(x.replace(".", "").strip("0")) >= 3}
+    oms = _get(st, "resultsSection", "outcomeMeasuresModule", "outcomeMeasures") or []
+    first = next((o for o in oms if o.get("type") == "PRIMARY"), None)
+    hits = [{"title": o.get("title"), "type": o.get("type"), "timeFrame": o.get("timeFrame"),
+             "groups": [{"id": g.get("id"), "title": g.get("title")} for g in o.get("groups") or []],
+             "analyses": [{k: an.get(k) for k in ("groupIds", "statisticalMethod", "pValue", "paramType", "paramValue",
+                                                  "ciPctValue", "ciLowerLimit", "ciUpperLimit") if an.get(k) is not None}
+                          for an in o.get("analyses") or []]}
+            for o in oms if o is not first and o.get("title") not in shown and any(
+                str(an.get(k) or "").lstrip("<>=- ") in longs for an in o.get("analyses") or [] for k in ("pValue", "paramValue"))]
+    if hits:
+        out["otherAnalysesTheRecordCites"] = hits
+    flow = _get(st, "resultsSection", "participantFlowModule") or {}
+    if flow.get("periods"):
+        out["participantFlow"] = {"groups": [{"id": g.get("id"), "title": g.get("title")} for g in flow.get("groups") or []],
+                                  "periods": [{"title": p.get("title"), "milestones": [
+                                      {"type": m.get("type"), "achievements": m.get("achievements")} for m in p.get("milestones") or []
+                                      if m.get("type") in ("STARTED", "COMPLETED")],
+                                      "dropWithdraws": [d for d in p.get("dropWithdraws") or [] if "dverse" in (d.get("type") or "")]}
+                                      for p in flow["periods"]]}
+    pmid = (re.search(r"/(\d+)/?$", (rec.get("links") or {}).get("report") or "") or [None, None])[1]
+    if pmid and pmid in papers:
+        a = papers[pmid]
+        out["publishedPaper"] = {"pmid": pmid, "title": a.get("title"), "journal": (a.get("journal") or {}).get("title"),
+                                 "year": (a.get("publication_date") or {}).get("year"), "abstract": a.get("abstract"),
+                                 "notices": [n.get("citation") for n in a.get("notices") or []]}
+        out["publishedPaper"] = {k: v for k, v in out["publishedPaper"].items() if v}
+    return out
+
+
+def not_visible(rec: dict, src: dict) -> list:
+    """Numbers in the record's outcome that the packet does not show."""
+    seen = set(re.findall(r"\d+(?:\.\d+)?", json.dumps(src, ensure_ascii=False).replace(",", "").replace("·", ".")))
+    seen |= {x.lstrip("0") for x in seen} | {x.rstrip("0").rstrip(".") for x in seen if "." in x} | \
+        {"0" + x for x in re.findall(r"(?<!\d)\.\d+", json.dumps(src, ensure_ascii=False).replace("·", "."))} | \
+        {x for x in re.findall(r"(?<!\d)\.(\d+)", json.dumps(src, ensure_ascii=False).replace("·", "."))}
+    text = re.sub(r"NCT\d+", "", rec["outcome"]["description"]).replace(",", "")
+    return sorted({x for x in re.findall(r"\d+(?:\.\d+)?", text)
+                   if x not in seen and x.lstrip("0") not in seen and x.rstrip("0").rstrip(".") not in seen})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--records", required=True)
@@ -161,6 +220,7 @@ def main():
     ap.add_argument("--studies")
     ap.add_argument("--forrt-source")
     ap.add_argument("--nullreg-repo")
+    ap.add_argument("--papers", help="{PMID: PubMed's metadata with the abstract}, for written records that also rest on a paper")
     ap.add_argument("--seed", type=int, default=0, help="where in each batch a calibration item goes")
     ap.add_argument("--key", help="where to list the calibration items: keep it outside the folder the auditors read")
     a = ap.parse_args()
@@ -179,6 +239,7 @@ def main():
     nullreg = load_nullreg(a.nullreg_repo) if a.nullreg_repo else {}
     plain = [(r, False) for r, c, _ in items if not c]
     calib = [(r, b) for r, c, b in items if c]
+    papers = json.load(open(a.papers)) if a.papers else {}
     batches = [plain[i:i + a.batch] for i in range(0, len(plain), a.batch)]
     rnd = random.Random(a.seed)
     key = {}
@@ -195,6 +256,20 @@ def main():
             missing += isinstance(src, dict) and "missing" in src
             if rec.get("extraction") and rec["source"].get("record_id") in raw and isinstance(src, dict):
                 src = {**src, **cited(rec, raw[rec["source"]["record_id"]], raw)}
+                if papers:
+                    src.update(beyond_results(rec, raw[rec["source"]["record_id"]], papers))
+                    whole = raw[rec["source"]["record_id"]]
+                    unseen = not_visible(rec, src)
+                    paper_only = not_visible(rec, {"packet": src, "entry": whole})
+                    if [x for x in unseen if x not in paper_only]:
+                        src["elsewhereInTheEntry"] = ("Code found these numbers of the record in parts of the registry entry this "
+                                                      "packet leaves out: " + ", ".join(x for x in unseen if x not in paper_only))
+                    if paper_only and "publishedPaper" in src:
+                        src["notInThisPacket"] = ("These numbers of the record are not in the entry or the abstract; "
+                                                  "they come from the paper's full text, which is not in the packet. Do not flag "
+                                                  "them for that alone: " + ", ".join(paper_only))
+                    elif paper_only:
+                        print("in neither the entry nor a paper:", rec["source"]["record_id"], paper_only)
             packets.append({"record": rec, "source": src})
         json.dump(packets, open(f"{a.out_prefix}{i}.json", "w"), indent=1, ensure_ascii=False)
         # round 3 (round-2 process finding): reading 1 is of the first line alone, so the first lines come in a file of their

@@ -230,7 +230,8 @@ def outside_evidence(r, ctx):
     s = stated_outside(r, study)
     if s:
         return s
-    if r.get("counts_against_claim") == "yes" and extension_stopped_for_efficacy(r, ctx) and not OWN_EVIDENCE.search(why(r)):
+    if r.get("counts_against_claim") == "yes" and extension_stopped_for_efficacy(r, ctx) and not OWN_EVIDENCE.search(why(r)) \
+            and not any(n.lower() in why(r).lower() for n in own_names(study)):     # GRADUATE I names itself, WN29922
         return ("it continues earlier trials of the drug for people who completed them, so whether the drug works may "
                 "have been judged in those trials")
     return None
@@ -366,7 +367,11 @@ def c_title_cut(r, ctx):
 def shows_results(text: str) -> bool:
     """The record shows the registry's posted numbers: the mapper's "Posted result", or a group's size beside its value,
     as the records a model writes give them ("lornoxicam -0.05 (n=93)", NCT01117948; L-writer-9)."""
-    return "Posted result" in text or bool(re.search(r"-?\d[\d.,]* \(n=[\d,]+\)", text))
+    # a finished trial's record can also give the counts themselves ("valproate 25 of 153, placebo 29 of 160", NCT00071721)
+    # or an effect with its p-value or interval, always introduced as the primary result (NCT00742417, NCT05063539)
+    return "Posted result" in text or bool(re.search(r"-?\d[\d.,]* \(n=[\d,]+\)", text)) or bool(
+        re.search(r"(?i)\bposted (?:co-)?primary (?:efficacy )?results?\b[^.]*:.{0,400}\d", text)) or bool(
+        re.search(r"(?i)\bpublished paper reports the (?:\w+ )?primary (?:outcomes?|results?)\b.{0,400}\d", text))
 
 
 @cls("posted_result_not_shown", "L-ctgov-19", "exact",

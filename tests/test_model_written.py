@@ -15,6 +15,7 @@ def load(name):
     return m
 
 
+known_problems = load("known_problems")
 scans, packets = load("scans"), load("packets")
 WRITER = {"model": "claude-opus-5-6", "prompt_version": "x", "evidence_location": "x"}
 
@@ -129,3 +130,64 @@ def test_a_written_records_maker_is_its_model_and_instructions():
     r["source"]["changes"] = "Rewritten by the DeepFind ClinicalTrials.gov mapper 0.13.4: claim"
     assert issue.maker(r) == "DeepFind ClinicalTrials.gov mapper 0.13.4"
     assert issue.maker(rec(written=False) | {"source": {"changes": "typed by hand"}}) is None
+
+
+def _sizes(text, n, model="PARALLEL"):
+    r = rec(outcome=text, n=n)
+    r["source"]["record_id"] = "NCT1"
+    st = {"NCT1": {"protocolSection": {"identificationModule": {"nctId": "NCT1"},
+                                       "designModule": {"designInfo": {"interventionModel": model}}}}}
+    return "groups_overlap" in {k for k, v in scans.scan([r], st).items() if v}
+
+
+def test_the_same_people_in_several_results_of_a_finished_trial_are_not_added_up():
+    # 24 Dec 2026, the 217 finished and stopped Alzheimer's trials: 22 false finds
+    assert not _sizes("Posted primary result: grey matter -0.0887 (n=27) against -0.2793 (n=25), p=0.1695; frontal lobe "
+                      "-0.1131 (n=27) against -0.3087 (n=25), p=0.1833.", 80)                                  # NCT00265148
+    assert not _sizes("Posted primary result: 10 mg 0.35 (n=20), 25 mg 0.20 (n=19), 50 mg 0.26 (n=16), 25 mg twice daily "
+                      "0.32 (n=18), all BI 409306 doses together 0.29 (n=73), placebo 0.27 (n=39).", 128)      # NCT02240693
+    assert not _sizes("Posted primary result: levetiracetam -0.06 (n=22), placebo -0.14 (n=22).", 34, "CROSSOVER")   # NCT02002819
+
+
+def test_more_people_analysed_than_the_record_says_took_part_is_still_found():
+    # NCT05074498 (TB006): the record gave part 2's 129, the analysis also took in 12 people of part 1
+    assert _sizes("Posted primary efficacy result: TB006 1000 mg 0.01 (n=67), placebo 0.35 (n=72).", 129)
+
+
+def test_a_finished_trials_result_given_as_counts_or_an_effect_is_shown():
+    for t in ("Posted primary result, number of people with agitation: valproate 25 of 153, placebo 29 of 160.",   # NCT00071721
+              "Posted primary result, change in iADRS: 0.75 mg 1.68 (95% credible interval -0.375 to 3.771).",      # NCT05063539
+              "The published paper reports the two primary outcomes over 18 months: 7.98 points with DHA."):        # NCT00440050
+        assert known_problems.shows_results(t), t
+    assert not known_problems.shows_results("Completed. The entry holds posted results; this record does not show them.")
+
+
+def test_a_stop_that_names_this_trials_own_code_is_its_own_evidence():
+    # NCT03444870 (GRADUATE I): the reason names "Graduate I&II (WN29922/WN39658)", and WN29922 is this trial
+    w = "Decision to terminate development following results of a pre-planned analysis in Graduate I&II (WN29922/WN39658)."
+    r = rec(why=w)
+    r["source"]["record_id"] = "NCT1"
+    st = {"NCT1": {"protocolSection": {
+        "identificationModule": {"nctId": "NCT1", "orgStudyIdInfo": {"id": "WN29922"}, "briefTitle": "Study of X"},
+        "descriptionModule": {"briefSummary": "Participants who completed the double-blind part may enter an open-label extension study."}}}}
+    assert known_problems.outside_evidence(r, known_problems.Ctx(st)) is None
+    st["NCT1"]["protocolSection"]["identificationModule"]["orgStudyIdInfo"]["id"] = "OTHER-1"
+    assert known_problems.outside_evidence(r, known_problems.Ctx(st)) is not None
+
+
+def test_the_checker_sees_the_harm_table_the_paper_and_what_only_the_full_text_holds():
+    # 24 Dec 2026, the 217: varenicline NCT00744978 "Nausea was recorded in 17 of 60 people"; NCT02585934 cites p 0.2096
+    st = {"protocolSection": {"identificationModule": {"nctId": "NCT1"}}, "resultsSection": {
+        "outcomeMeasuresModule": {"outcomeMeasures": [
+            outcome("ADAS-Cog", "PRIMARY", [["18.07", "18.49"]]),
+            {**outcome("ADCS-ADL", "SECONDARY", [["1.1", "1.2"]]), "analyses": [{"pValue": "0.2096"}]}]},
+        "adverseEventsModule": {"eventGroups": [{"id": "E0", "title": "Drug"}, {"id": "E1", "title": "Placebo"}],
+                                "otherEvents": [{"term": "Nausea", "stats": [{"groupId": "E0", "numAffected": 17}, {"groupId": "E1", "numAffected": 2}]},
+                                                {"term": "Fall", "stats": [{"groupId": "E0", "numAffected": 17}, {"groupId": "E1", "numAffected": 2}]}]}}}
+    r = rec(outcome="ADAS-Cog 18.07 (n=53) against 18.49 (n=55). ADCS-ADL p=0.2096. Nausea in 17 of 60 and 2 of 59; the paper gives 0.777.")
+    r["links"] = {"report": "https://pubmed.ncbi.nlm.nih.gov/123/"}
+    b = packets.beyond_results(r, st, {"123": {"title": "T", "abstract": "No difference.", "notices": [{"citation": "Corr 2010"}]}})
+    assert [e["term"] for e in b["adverseEvents"]["eventsTheRecordNames"]] == ["Nausea"]
+    assert [o["title"] for o in b["otherAnalysesTheRecordCites"]] == ["ADCS-ADL"]
+    assert b["publishedPaper"]["abstract"] == "No difference." and b["publishedPaper"]["notices"] == ["Corr 2010"]
+    assert "0.777" in packets.not_visible(r, {**b, "firstPrimaryResult": st["resultsSection"]["outcomeMeasuresModule"]["outcomeMeasures"][0]})

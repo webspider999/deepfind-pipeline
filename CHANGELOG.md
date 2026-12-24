@@ -2,6 +2,20 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-24, Day 24: the same tools read records of finished trials and their papers (L-fin-1 to -4)
+
+217 drafts of Alzheimer's trials (78 finished with posted results, 139 from the rest of the registry). The scans flagged 44
+things; 43 were read as false, 1 was real.
+- `groups_overlap`: a written record also ends a result at a semicolon; pooled doses are not added to each dose (NCT02240693);
+  a crossover trial has the same people in both groups (NCT02002819). It still finds NCT05074498 (TB006), which gave part 2's
+  129 people for an analysis that also took in part 1: the real one, fixed in the draft.
+- `results_not_shown` and its class: a primary result given as counts, an effect or the paper's figures is shown (NCT00071721).
+- `stop_may_rest_on_another_trial`: a stop that names this trial's own code is its own evidence, also when the trial has an
+  extension part (NCT03443973, NCT03444870, GRADUATE).
+- `packets.py --papers`: the checker also sees the paper's abstract and corrections, the harm table, participant flow and
+  results cited by a p-value; numbers that stand only in the paper's full text are named as such.
+- Tests: `tests/test_model_written.py` (6 new). Effect on run 48827860566 (30,369 records): no scan rose above its baseline.
+
 ## 2026-12-23, Day 23: the scans, the packets and the issue step read records a model writes (L-writer-1, -6, -9)
 
 The first 23 records a model wrote from the registry entry (Claude Opus 5.6, Alzheimer's trials) passed the gate and a
