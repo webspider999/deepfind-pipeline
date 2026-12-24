@@ -2,6 +2,25 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-23, Day 23: the scans, the packets and the issue step read records a model writes (L-writer-1, -6, -9)
+
+The first 23 records a model wrote from the registry entry (Claude Opus 5.6, Alzheimer's trials) passed the gate and a
+blind read, and 18 were blocked by scans that knew only the mapper's wording; each block was read and none was right.
+- `results_not_shown` and its class: a group's size beside its value is a shown result, not only "Posted result".
+- `groups_overlap`: adds up one result at a time (NCT01712074 shows two outcomes in the same 186 people).
+- `harm_unread` and `harm_read_as_lack_of_efficacy_only`: "not based on safety concerns" denies harm (NCT02477800); "died"
+  is a whole word (NCT03289143: "at any of the doses studied" was read as a death).
+- `stop_on_another_trial`: a randomised trial's own later extension phase is not an extension of another trial
+  (NCT02956486, NCT03289143). An extension study of a trial people completed still is (NCT02916056).
+- New scan `harm_side_unstated`: a stop counted as harm for an "imbalance" that does not say which group had more
+  (NCT00679627, galantamine: 33 deaths on the drug, 56 on placebo). Finds 2 in run 48827860566, neither issued.
+- `packets.py`: a record with `extraction` gets every posted result and sister trial it cites in its packet. Mapper
+  packets are unchanged.
+- `issue.py`: the ledger names a written record's maker by its model and its instructions' version.
+Tests: `tests/test_model_written.py` (8). Effect on run 48827860566 (30,369 records), every changed record read:
+harm_unread 40 to 32, stop_on_another_trial 51 to 42, harm_read_as_lack_of_efficacy_only 26 to 17, harm_side_unstated 0 to
+2, no other scan changed; the 18 open gold items that have a scan are still found by it.
+
 ## 2026-12-20, Day 20: Null Registry mapper 0.7 (release gate C1 to C4, D1 to D3)
 
 From the second page read and the strict blind read of 20 Dec 2026 (L-nullreg-12 to -17):
