@@ -263,9 +263,16 @@ def scan(records, studies=None):
             # (NCT01712074, NCT03131453; L-writer-9). A result ends at "(n=78). " or at its p-value's full stop.
             # Only a model-written record writes thousands ("n=1,430"); in the mapper's "(n=17,48,41)" is a row's three groups.
             size = r"\(n=(\d{1,3}(?:,\d{3})+|\d+)\)" if r.get("extraction") else r"\(n=(\d+)\)"
+            # a written record also ends a result at a semicolon, sets the pooled doses beside each dose ("all doses together
+            # 0.29 (n=73)", NCT02240693) and gives the same people for several regions or visits (NCT00265148, NCT00428090)
+            stops = r"(?<=\))\. (?=[A-Z])|(?<=\d)\. (?=[A-Z])" + (r"|; |\. (?=[A-Z])|,? and (?=among |the )" if r.get("extraction") else "")
+            pooled = r"(?i)\b(?:all|both)\b[^,;]*\b(?:doses|groups|arms|together)\b[^,;(]*\(n=[\d,]+\)" if r.get("extraction") else r"(?!)"
             sizes = [sum(int(x.replace(",", "")) for x in re.findall(size, part))
-                     for part in re.split(r"(?<=\))\. (?=[A-Z])|(?<=\d)\. (?=[A-Z])", posted)]
-            if enrolled and max(sizes) > enrolled * 1.05:
+                     for part in re.split(stops, re.sub(pooled, "", posted))]
+            # in a crossover trial the same people are in both groups (NCT02002819: 22 on each of 34); only the registry says so
+            design = ((studies or {}).get(r["source"].get("record_id")) or {}).get("protocolSection", {}).get("designModule", {})
+            crossover = bool(r.get("extraction")) and (design.get("designInfo") or {}).get("interventionModel") == "CROSSOVER"
+            if enrolled and not crossover and max(sizes) > enrolled * 1.05:
                 hits["groups_overlap"].append(rid)
             if TRAIL.search(front(c).split(", ", 1)[-1]):
                 hits["trailing_tag"].append(rid)
