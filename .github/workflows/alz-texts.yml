@@ -1,0 +1,54 @@
+name: alz-texts
+# The open full text of chosen papers, from PubMed Central (NCBI E-utilities), with the licence each states.
+on:
+  push:
+    branches: [alz-mining]
+    paths: ["alz/round-*.txt"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Fetch the leads
+        timeout-minutes: 100          # a slow source is cut here, and what was fetched is still kept below
+        run: python -m alz.texts alz/round-25dec.txt data/alz-texts
+      - name: Encrypt the output and commit only the encrypted files to run-output
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ID="alz-texts-${GITHUB_RUN_ID}"
+          KEY="$(openssl rand -hex 32)"
+          tar -czf "/tmp/$ID.tgz" -C data alz-texts
+          mkdir -p /tmp/out/runs
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "/tmp/$ID.tgz" -out "/tmp/out/runs/$ID.tgz.enc" -pass "pass:$KEY"
+          printf %s "$KEY" | openssl pkeyutl -encrypt -pubin -inkey .github/run-output-key.pub.pem \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "/tmp/out/runs/$ID.key.enc"
+          unset KEY
+          rm -rf data/alz-texts "/tmp/$ID.tgz"
+          cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          if git fetch -q --depth=1 origin run-output; then git checkout -q -b run-output FETCH_HEAD; else git checkout -q --orphan run-output; fi
+          git add runs
+          git commit -qm "Encrypted output of alz-texts run $ID [skip ci]"
+          # 20 Dec 2026 (L-day20-3): a push that loses the race to another run is retried after a rebase, so no run's
+          # output is lost (agent-eval run 50707061483 lost $5.24 of results)
+          for i in 1 2 3 4 5; do
+            git push -q origin HEAD:run-output && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 7)); git fetch -q origin run-output && git rebase -q FETCH_HEAD
+          done
+          echo "Encrypted output: branch run-output, runs/$ID.tgz.enc"
