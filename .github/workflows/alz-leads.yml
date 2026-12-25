@@ -21,7 +21,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Fetch the leads
         timeout-minutes: 100          # a slow source is cut here, and what was fetched is still kept below
-        run: python -m alz.fetch data/alz-leads
+        run: python -m alz.fetch data/alz-leads isrctn
       - name: Encrypt the output and commit only the encrypted files to run-output
         if: always()
         env:

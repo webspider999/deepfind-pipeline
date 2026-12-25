@@ -94,16 +94,13 @@ def records(ids, to):
     to.write_text(json.dumps(out, ensure_ascii=False))
 
 
-def main(to):
+def main(to, only=""):
+    """only="isrctn": the UK registry alone, when the rest is fetched already"""
     to = Path(to)
     to.mkdir(parents=True, exist_ok=True)
     log = {"retrieved": time.strftime("%Y-%m-%d"), "queries": PUBMED, "totals": {}}
-    found = {k: pubmed(q) for k, q in PUBMED.items()}
-    log["totals"].update({k: len(v) for k, v in found.items()})
-    print(json.dumps(log["totals"]), flush=True)
-    (to / "found.json").write_text(json.dumps(found))
-    (to / "log.json").write_text(json.dumps(log, indent=1))
-    records(list(dict.fromkeys(x for v in found.values() for x in v)), to / "pubmed.json")
+    if only != "isrctn":
+        from_pubmed(to, log)
     for w in ("alzheimer", "dementia", "mild cognitive impairment"):
         try:
             r = get(ISRCTN, {"q": w, "limit": 2000})
@@ -111,9 +108,20 @@ def main(to):
             log["totals"]["isrctn " + w] = len(r.content)
         except SystemExit as e:                        # one source down is said, and does not lose the others
             log["totals"]["isrctn " + w] = str(e)
+            break
         time.sleep(3)
     (to / "log.json").write_text(json.dumps(log, indent=1))
+    print(json.dumps(log["totals"]), flush=True)
+
+
+def from_pubmed(to, log):
+    found = {k: pubmed(q) for k, q in PUBMED.items()}
+    log["totals"].update({k: len(v) for k, v in found.items()})
+    print(json.dumps(log["totals"]), flush=True)
+    (to / "found.json").write_text(json.dumps(found))
+    (to / "log.json").write_text(json.dumps(log, indent=1))
+    records(list(dict.fromkeys(x for v in found.values() for x in v)), to / "pubmed.json")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])
