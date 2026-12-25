@@ -17,9 +17,9 @@ NEG = ["no significant", "not significant", "not significantly", "no difference"
 
 
 def get(url, params):
-    for i in range(6):
+    for i in range(3):
         try:
-            r = requests.get(url, params=params, headers=UA, timeout=120)
+            r = requests.get(url, params=params, headers=UA, timeout=45)
             if r.status_code == 200:
                 return r
             print(url, r.status_code, file=sys.stderr)
@@ -98,6 +98,12 @@ def main(to):
     to = Path(to)
     to.mkdir(parents=True, exist_ok=True)
     log = {"retrieved": time.strftime("%Y-%m-%d"), "queries": PUBMED, "totals": {}}
+    found = {k: pubmed(q) for k, q in PUBMED.items()}
+    log["totals"].update({k: len(v) for k, v in found.items()})
+    print(json.dumps(log["totals"]), flush=True)
+    (to / "found.json").write_text(json.dumps(found))
+    (to / "log.json").write_text(json.dumps(log, indent=1))
+    records(list(dict.fromkeys(x for v in found.values() for x in v)), to / "pubmed.json")
     for w in ("alzheimer", "dementia", "mild cognitive impairment"):
         try:
             r = get(ISRCTN, {"q": w, "limit": 2000})
@@ -106,12 +112,7 @@ def main(to):
         except SystemExit as e:                        # one source down is said, and does not lose the others
             log["totals"]["isrctn " + w] = str(e)
         time.sleep(3)
-    found = {k: pubmed(q) for k, q in PUBMED.items()}
-    log["totals"].update({k: len(v) for k, v in found.items()})
-    print(json.dumps(log["totals"]), flush=True)
-    (to / "found.json").write_text(json.dumps(found))
     (to / "log.json").write_text(json.dumps(log, indent=1))
-    records(list(dict.fromkeys(x for v in found.values() for x in v)), to / "pubmed.json")
 
 
 if __name__ == "__main__":
