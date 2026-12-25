@@ -41,7 +41,7 @@ def get(url, params):
 def epmc(query, most=40000):
     out, mark, total = [], "*", None
     while len(out) < most:
-        d = get(EPMC, {"query": query, "format": "json", "resultType": "core", "pageSize": 1000, "cursorMark": mark}).json()
+        d = get(EPMC, {"query": query, "format": "json", "resultType": "core", "pageSize": 100, "cursorMark": mark}).json()
         total = d["hitCount"]
         rows = d.get("resultList", {}).get("result", [])
         for x in rows:
@@ -49,11 +49,12 @@ def epmc(query, most=40000):
             y["journal"] = ((x.get("journalInfo") or {}).get("journal") or {}).get("title")
             out.append(y)
         nxt = d.get("nextCursorMark")
-        print(len(out), "of", total, flush=True)
+        if len(out) % 1000 < 100:
+            print(len(out), "of", total, flush=True)
         if not rows or not nxt or nxt == mark:
             break
         mark = nxt
-        time.sleep(1.5)
+        time.sleep(0.7)
     return total, out
 
 
@@ -61,9 +62,6 @@ def main(to):
     to = Path(to)
     to.mkdir(parents=True, exist_ok=True)
     log = {"retrieved": time.strftime("%Y-%m-%d"), "queries": QUERIES, "totals": {}}
-    for name, q in QUERIES.items():
-        log["totals"][name], rows = epmc(q)
-        (to / f"epmc_{name}.json").write_text(json.dumps(rows, ensure_ascii=False))
     for w in ("alzheimer", "dementia", "mild cognitive impairment"):
         try:
             r = get(ISRCTN, {"q": w, "limit": 2000})
@@ -72,6 +70,13 @@ def main(to):
         except SystemExit as e:                        # one source down is said, and does not lose the others
             log["totals"]["isrctn " + w] = str(e)
         time.sleep(5)
+    for name, q in QUERIES.items():
+        try:
+            log["totals"][name], rows = epmc(q)
+        except SystemExit as e:
+            log["totals"][name] = str(e)
+            continue
+        (to / f"epmc_{name}.json").write_text(json.dumps(rows, ensure_ascii=False))
     (to / "log.json").write_text(json.dumps(log, indent=1))
     print(json.dumps(log["totals"]))
 
