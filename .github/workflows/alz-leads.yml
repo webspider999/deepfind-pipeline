@@ -4,7 +4,7 @@ name: alz-leads
 on:
   push:
     branches: [alz-mining]
-    paths: ["alz/**", ".github/workflows/alz-leads.yml"]
+    paths: ["alz/fetch.py"]
   workflow_dispatch:
 permissions:
   contents: write
