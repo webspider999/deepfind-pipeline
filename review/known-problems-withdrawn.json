@@ -137,6 +137,24 @@
    "date": "2026-12-06",
    "found_by": "read by DeepFind's build",
    "reason": "DF000000019013 names one treatment, the registry's own name with commas in it, in quotation marks (\"Vicryl-plus, monocryl-plus, PDS-plus (Triclosan-coated Sutures)\"); DF000000020662 says the two were given \"(each in arms of its own)\". Neither can be read as one combined treatment. The class no longer lists a quoted name or a claim that says how the arms gave them."
+  },
+  {
+   "class": "stop_points_to_the_drugs_development_ended",
+   "ids": [
+    "DF000000012223"
+   ],
+   "date": "2026-12-26",
+   "found_by": "read by DeepFind's build",
+   "reason": "The trial's own paper (https://doi.org/10.2337/dc18-0755) reports this trial's own liver results, ALT or AST at least 3 times the upper limit of normal in 2.1% on fasiglifam against 0.5% on placebo, and says the trial was terminated for liver safety. The stop rests on this trial's data too, so the record's answer, yes, stands. Its two fasiglifam siblings stay listed: no results of their own have been read for them."
+  },
+  {
+   "class": "efficacy_claim_on_a_safety_only_trial",
+   "ids": [
+    "DF000000010671"
+   ],
+   "date": "2026-12-26",
+   "found_by": "read by DeepFind's build",
+   "reason": "The class reads the registry entry alone, and the trial's own paper settles it: the paper (https://doi.org/10.1634/theoncologist.2016-0071) reports that none of its 5 patients had a tumour response (the best confirmed response was progressive disease), that the combination was poorly tolerated and showed no clinical activity, and that the study closed early over toxicity. The judgment rests on this trial's own patients, so the record's answer, yes, stands."
   }
  ]
 }

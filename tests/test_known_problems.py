@@ -198,7 +198,7 @@ def test_a114_development_stop_and_fixed_backbones_are_listed_by_name():
     # send the reader to the Detailed Description, which says Takeda ended the drug's development (NCT01549964,
     # NCT01609582, NCT01647542); four claims name a fixed-dose backbone as tested
     lesson, ids, says, found_by, answer = kp.NAMED["stop_points_to_the_drugs_development_ended"]
-    assert ids == ["DF000000011835", "DF000000012223", "DF000000012320"] and answer == "unclear"
+    assert ids == ["DF000000011835", "DF000000012320"] and answer == "unclear"
     assert "so the record's answer is unclear, not yes" in says
     assert kp.NAMED["dose_escalated_for_one_of_the_drugs_named"][1] == ["DF000000007858", "DF000000010671", "DF000000015909",
                                                                    "DF000000019304"]

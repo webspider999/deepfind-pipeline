@@ -555,7 +555,7 @@ NAMED = {  # findings read by a person, a blind read or the gate that no scan ab
     # A-114 (a clinical-trials specialist with the registry entries open, 8 Dec 2026), read again against the registry on
     # 11 Dec 2026 (Web, 10 Dec: unclear, as recommended): the stop reason sends the reader to the Detailed Description,
     # which names the drug's development ended, the decision DF000000001747's class reads as outside evidence
-    "stop_points_to_the_drugs_development_ended": ("L-ctgov-62", ["DF000000011835", "DF000000012223", "DF000000012320"],
+    "stop_points_to_the_drugs_development_ended": ("L-ctgov-62", ["DF000000011835", "DF000000012320"],
         "Counts against its claim on a stop reason about potential liver safety concerns that sends the reader to the "
         "registry's Detailed Description (\"See Detailed Description\"), which says that, on balance, the benefits of "
         "fasiglifam (TAK-875) did not outweigh its potential risks and that Takeda decided to end the drug's development: "
