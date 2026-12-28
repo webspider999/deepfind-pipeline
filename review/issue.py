@@ -338,6 +338,10 @@ def main():
             store_claims.append(json.load(open(p))["claim"])
     for did, names in known_problem_blocks(batch, studies, store_claims, allow).items():
         blocked.setdefault(did, []).extend(names)
+    # Web, 28 Dec 2026: nothing that is not about Alzheimer's is listed as Alzheimer's (review/scope_check.py, L-scope-2)
+    scope = load_module("scope_check", os.path.join(HERE, "scope_check.py"))
+    for did in scope.not_about_it(batch, studies or {}):
+        blocked.setdefault(did, []).append("listed as Alzheimer's, but its registry entry never names it")
     allowed_found = {}
     for name in sorted(allow):
         for did in hits.get(name, []):

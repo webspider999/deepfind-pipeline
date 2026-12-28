@@ -2,6 +2,17 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-28: no Alzheimer's trial is left out for its topic (Web's rule; L-scope-1, L-scope-2)
+
+On 24 Dec, 630 trials were left out as "not a treatment of Alzheimer's" (scans, carers, care, lab work); 555 of them are about
+Alzheimer's or dementia, the other 75 are noise from the registry's search, which reads "App" as amyloid precursor protein.
+- `review/scope/alzheimers.json`: one state and one reason for each of 2,718 trials. No allowed reason means "wrong topic".
+- `review/scope_check.py`: fails on any other reason, on a trial in the registry that is in no list, on "not Alzheimer's" when
+  the entry names it, and on a draft listed as Alzheimer's whose entry never does.
+- `review/issue.py` refuses such a draft. No live record would be refused.
+- `.github/workflows/scope.yml`: the same check against the registry every Monday.
+Guarded by `tests/test_scope_check.py`, each rule tested on a case that breaks it.
+
 ## 2026-12-24, Day 24: the same tools read records of finished trials and their papers (L-fin-1 to -4)
 
 217 drafts of Alzheimer's trials (78 finished with posted results, 139 from the rest of the registry). The scans flagged 44
