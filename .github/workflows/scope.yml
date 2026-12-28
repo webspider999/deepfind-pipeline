@@ -1,0 +1,23 @@
+name: scope
+# Once a week: every finished, stopped or silent Alzheimer's trial in the registry must be in the ledger or have a live
+# record (review/scope_check.py). A red run lists the trials nobody has looked at yet.
+on:
+  schedule:
+    - cron: "23 11 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: webspider999/deepfind-records
+          path: deepfind-records
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - run: python -I review/scope_fetch.py registry.json
+      - run: python -I review/scope_check.py --registry registry.json --store deepfind-records
