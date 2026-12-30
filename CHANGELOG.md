@@ -2,6 +2,12 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2026-12-29: a draft number is never given twice (L-store-2)
+
+The connector numbered a deposit by the length of its queue. The queue of 19 to 26 Dec was lost with its workspace, so an empty
+one would have given old numbers to new findings, and a queue with a gap gave a number twice. Numbering now follows the highest
+number held, and starts after the 99 kept for the lost queue. Guarded by `test_a_draft_number_is_never_given_twice`.
+
 ## 2026-12-28: no Alzheimer's trial is left out for its topic (Web's rule; L-scope-1, L-scope-2)
 
 On 24 Dec, 630 trials were left out as "not a treatment of Alzheimer's" (scans, carers, care, lab work); 555 of them are about

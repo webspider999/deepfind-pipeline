@@ -34,6 +34,9 @@ DEPOSITS = os.environ.get("DEEPFIND_DEPOSITS", "")
 
 # Draft running numbers for deposits through the connector: 9,450,000,000 up (9,41x to 9,44x are DeepFind's build records)
 DEPOSIT_FROM = 9_450_000_000
+# Numbers up to 99 were given out from 19 to 26 Dec 2026 by a queue that was lost with its workspace. A new or partly
+# recovered queue must never give one of them to another finding, so numbering starts after them (L-store-2, 29 Dec 2026).
+DEPOSIT_USED = 99
 STOP = set("a an the of in on to for and or is are was were be by with as at it its this that from not no does do did "
            "has have been can could would will what which who how when why than then".split())
 SECRET = re.compile(r"sk-ant-[\w-]{10,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|"
@@ -232,7 +235,7 @@ def deepfind_deposit(summary: str, claim: str, tested_on: str, method: str, outc
     or anything you may not share in it."""
     nrr = _nrr()
     queue = load_deposits()
-    number = DEPOSIT_FROM + len(queue) + 1
+    number = max([DEPOSIT_FROM + DEPOSIT_USED] + [int(e["record"]["id"][2:12]) for e in queue]) + 1
     did = nrr.id_make(number)
     today = datetime.date.today().isoformat()
     depositor = {"kind": "agent", "id": depositor_id or "unnamed-agent", "name": depositor_name or depositor_id or "an agent"}
