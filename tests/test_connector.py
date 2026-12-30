@@ -59,3 +59,14 @@ def test_search_says_no_record_is_not_never_tried(tmp_path, monkeypatch):
     assert none["hits"] == [] and "does not mean it was never tried" in none["note"]
     got = m.deepfind_get_record(r["id"])
     assert got["record"]["id"] == r["id"] and got["kind"] == "issued record"
+
+
+def test_a_draft_number_is_never_given_twice(tmp_path, monkeypatch):
+    """29 Dec 2026, L-store-2: the queue of 19 to 26 Dec was lost with its workspace, and an empty queue started again at
+    DF945000000172, a number another finding already had. A queue with a gap also gave a number twice."""
+    m, _, deps = load(tmp_path, monkeypatch)
+    ids = [m.deepfind_deposit(**{**GOOD, "summary": GOOD["summary"] + f" Round {i}."})["draft_id"] for i in range(3)]
+    assert all(int(i[2:12]) > m.DEPOSIT_FROM + 99 for i in ids) and len(set(ids)) == 3
+    q = (deps / "queue.jsonl").read_text().splitlines()
+    (deps / "queue.jsonl").write_text(q[0] + "\n" + q[2] + "\n")
+    assert m.deepfind_deposit(**GOOD)["draft_id"] not in ids

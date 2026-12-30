@@ -18,3 +18,7 @@ Run it over stdio from an MCP client:
 `connector/df.py` is a command-line MCP client for it (`tools`, `search`, `get`, `deposit`, `deposits`). The search
 ranks by shared words (BM25), not by meaning: it is the first version, tested here before the search rebuild. Needs
 `mcp` 2.x. The deposit queue holds unreviewed text: keep it private.
+
+A chat's workspace does not last, and the queue of 19 to 26 Dec 2026 was lost with one (L-store-2). So the queue is also kept on
+a private page of Web's (its link is in the project, `claude/loop/build-records/README.md`). At the start of a session, download its
+`queue.json` and write one entry per line to `queue.jsonl`; after every deposit, publish the page's `queue.json` again.
