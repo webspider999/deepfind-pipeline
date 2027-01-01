@@ -93,6 +93,13 @@ def one_writer(makers: set):
 FILLED = {"PubMed Central": {"field": "Medicine"}}
 
 
+def read_ok(read, sampled) -> bool:
+    """Every record is read blind before it is issued (Web, 3 Dec 2026), unless this batch was let through on a random sample:
+    then --sampled names who allowed it and when, and a record outside the sample says `sampled` in the ledger, never `ok`."""
+    v = (read or {}).get("verdict")
+    return v == "ok" or (v == "sampled" and bool(sampled))
+
+
 def as_read(d: dict) -> list:
     """the draft as the gate may have read it: as it is; without the labels code filled in afterwards, when they hold exactly
     the value allowed; and without its address, which is its own ID again"""
@@ -178,7 +185,7 @@ KP_COVERED_BY = {"stop_reason_quote_cut": "quote_cut", "measure_cut": "measure_c
 
 
 def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, date, run, checks_commit, blocked, n_scans,
-            allowed_found=None):
+            allowed_found=None, sampled=None):
     """The next version of issued records. current: {issued ID: its record now}. Returns (records, ledger lines, refused)."""
     by_source = {}
     for e in ledger:
@@ -198,7 +205,7 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
             why = "found now by " + ", ".join(blocked[did])
         elif gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
             why = "no gate `ok` for what a reader sees in it now"
-        elif (reads.get(did) or {}).get("verdict") != "ok":
+        elif not read_ok(reads.get(did), sampled):
             why = "not read blind as `ok`"
         if why:
             refused[did] = why
@@ -235,7 +242,7 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
 
 
 def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None,
-          allowed_found=None):
+          allowed_found=None, sampled=None):
     """Returns (new records, ledger lines, refused {draft id: reason}). Nothing is written here."""
     issued_sources = {(e["source"]["name"], e["source"]["record_id"]) for e in ledger}
     taken = {e["number"] for e in ledger} | {r["number"] for r in reserved}
@@ -252,7 +259,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             why = "found now by " + ", ".join(blocked[did])
         elif gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
             why = "no gate `ok` for what a reader sees in it now"
-        elif (reads.get(did) or {}).get("verdict") != "ok":
+        elif not read_ok(reads.get(did), sampled):
             why = "not read blind as `ok`"
         elif src in issued_sources:
             why = "its source record already has an ID (a change is a new version, not a new ID)"
@@ -320,6 +327,7 @@ def main():
     ap.add_argument("--studies", help="the run's registry entries (studies.jsonl.gz): needed for ClinicalTrials.gov drafts")
     ap.add_argument("--entries-read", type=int, help="for any other source: how many source entries the run read (the run's "
                     "report, e.g. the Null Registry's record_files), which runs.json gives as the run's figure")
+    ap.add_argument("--sampled", help="who allowed this batch to be read by sample, and when: 'Web, 1 Jan 2027'")
     ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -380,11 +388,11 @@ def main():
         for e in ledger:
             current[e["id"]] = json.load(open(record_path(a.store, e["id"])))
         out, lines, refused = correct(batch, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, a.date, a.run,
-                                      a.checks_commit, blocked, len(scans.NAMES), allowed_found)
+                                      a.checks_commit, blocked, len(scans.NAMES), allowed_found, a.sampled)
     else:
         out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
                                     a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES),
-                                    allowed_found=allowed_found)
+                                    allowed_found=allowed_found, sampled=a.sampled)
     missing = sorted(issuable - set(drafts))
     print(f"{len(issuable)} cleared: {len(out)} issued, {len(refused)} refused, {len(missing)} not in the records given")
     for did, why in sorted(refused.items()):

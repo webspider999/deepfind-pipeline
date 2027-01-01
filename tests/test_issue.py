@@ -340,3 +340,12 @@ def test_a_run_several_models_wrote_to_one_guide_is_one_run():
     b["extraction"]["prompt_version"] = "another guide"
     with pytest.raises(SystemExit):
         issue_mod.run_figures({x["id"]: x for x in (a, b)}, "p", 2)
+
+
+def test_a_record_outside_the_sample_is_issued_only_when_the_batch_was_allowed_to_be_sampled_and_says_so():
+    d = draft(1, "NCT90000001")
+    reads = {d["id"]: {"verdict": "sampled", "sample": "60 of 561"}}
+    args = ([d], {d["id"]}, {d["id"]: gate.reading_hash(d)}, reads, [], RESERVED, nrr, gate, "2027-01-01", "1", "x")
+    assert "not read blind" in issue_mod.issue(*args, blocked={}, n_scans=1)[2][d["id"]]
+    out, lines, refused = issue_mod.issue(*args, blocked={}, n_scans=1, sampled="Web, 1 Jan 2027")
+    assert not refused and lines[0]["checks"]["blind_read"]["verdict"] == "sampled"
