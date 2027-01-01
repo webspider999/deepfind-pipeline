@@ -14,6 +14,9 @@ K=$(openssl rand -hex 32)
 openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$T/p.tgz" -out "inputs/$NAME.tgz.enc" -pass "pass:$K"
 printf %s "$K" | openssl pkeyutl -encrypt -pubin -inkey keys/input-key.pub.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "inputs/$NAME.key.enc"
 unset K
-git add inputs && git commit -qm "Encrypted packets $NAME [skip ci]" && git push -q origin HEAD:run-output
+git add inputs && git commit -qm "Encrypted packets $NAME [skip ci]"
+# another run may push first: take its commit and try again
+for i in 1 2 3 4 5; do git push -q origin HEAD:run-output && break; [ "$i" = 5 ] && exit 1; sleep $((i * 5)); git fetch -q origin run-output && git rebase -q FETCH_HEAD; done
+cd "$REPO"
 git -C "$REPO" worktree remove --force "$T/w"
 echo "sent inputs/$NAME.tgz.enc"

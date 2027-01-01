@@ -138,6 +138,9 @@ You are checking one record at a time, in two steps, through an API. Step 1 give
 reading 1. Step 2 gives you the whole packet and your reading 1. Reply in each step with one JSON object and nothing else.
 """
 
+# records from papers and our own runs (brief papers v1.1): what the count should be, so a count alone is put right by code
+EXTRA = ' Add "count_should_be": "yes|no|unclear" and "only_the_count": true|false, as the procedure says.'
+
 
 def step1(rec: dict) -> str:
     return ("Step 1. Reading 1 only. The record's first line:\n\n" + rec["summary"] +
@@ -149,7 +152,7 @@ def step2(packet: dict, r1: str) -> str:
             "\n\nYour reading 1, written from the first line alone: " + json.dumps(r1) +
             "\n\nNow do readings 2 and 3 as the procedure says and give the verdict. Reply as one JSON object: "
             '{"id": "...", "source_id": "...", "reading2": "...", "source_says": "...", "verdict": "ok|misleading|wrong|unclear", '
-            '"problems": ["..."], "classes": ["..."]}')
+            '"problems": ["..."], "classes": ["..."]}' + (EXTRA if (packet.get("source") or {}).get("kind") in ("paper", "own_run") else ""))
 
 
 def reading1(text: str) -> str:
