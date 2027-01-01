@@ -48,3 +48,10 @@ def test_every_brief_has_a_version_of_its_own():
     d = os.path.join(ROOT, "review")
     v = [gate.brief_version(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.startswith("checker-brief")]
     assert len(v) == len(set(v)), v
+
+
+def test_only_papers_and_own_runs_are_asked_what_the_count_should_be():
+    import checker
+    rec = {"id": "DF900000000099", "summary": "s", "source": {}}
+    assert "count_should_be" in checker.step2({"record": rec, "source": {"kind": "paper"}}, "r")
+    assert "count_should_be" not in checker.step2({"record": rec, "source": {"nctId": "NCT1"}}, "r")   # the registry's prompt is unchanged
