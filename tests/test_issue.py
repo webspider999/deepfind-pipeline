@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from ctgov.nrr_import import nrr
 
 # the brief issue.py reads by default: the one the checker uses (L-check-39)
@@ -302,3 +304,39 @@ def test_a_run_of_another_source_says_how_many_entries_it_read_never_zero(tmp_pa
     assert p.returncode != 0 and "--entries-read" in (p.stderr + p.stdout)
     p = subprocess.run(cmd + ["--entries-read", "31"], capture_output=True, text=True)
     assert "31 read" in p.stdout and "0 read" not in p.stdout, p.stdout + p.stderr
+
+
+def paper(n, model="claude-opus-5-6"):
+    """a made-up record written from a paper, as the gate read it: with no field"""
+    r = draft(n, f"PMC{n}")
+    for k in ("stop_reasons", "stop_reasons_by", "field"):
+        r.pop(k, None)
+    r["failure_type"], r["source"]["name"], r["source"]["changes"] = "null_result", "PubMed Central", "Written by an AI model."
+    r["extraction"] = {"model": model, "prompt_version": "paper guide", "evidence_location": "Results", "evidence_quote": "No change."}
+    r["content_hash"] = nrr.content_hash(r)
+    return r
+
+
+def test_code_may_fill_the_field_after_the_gate_and_nothing_else():
+    d = paper(1)
+    seen = {d["id"]: gate.reading_hash(d)}
+    d["field"] = "Medicine"
+    d["content_hash"] = nrr.content_hash(d)
+    out, _, refused = run([d], gate_ok=seen)
+    assert not refused and out[0]["field"] == "Medicine"
+    for k, v in (("field", "Physics"), ("claim", "Another claim."), ("counts_against_claim", "no")):
+        x = dict(d, **{k: v})
+        x["content_hash"] = nrr.content_hash(x)
+        assert "no gate" in run([x], gate_ok=seen)[2][d["id"]], k
+    t = draft(2, "NCT90000002")                                  # a trial's own field is what the gate read
+    seen = {t["id"]: gate.reading_hash({k: v for k, v in t.items() if k != "field"})}
+    assert "no gate" in run([t], gate_ok=seen)[2][t["id"]]
+
+
+def test_a_run_several_models_wrote_to_one_guide_is_one_run():
+    a, b, c = paper(1), paper(2, "claude-opus-5"), paper(3, "claude-opus-5-6 and claude-opus-5")
+    fig = issue_mod.run_figures({x["id"]: x for x in (a, b, c)}, "p", 3)
+    assert fig["mapper"] == "written by claude-opus-5-6 and claude-opus-5 for DeepFind, instructions paper guide"
+    b["extraction"]["prompt_version"] = "another guide"
+    with pytest.raises(SystemExit):
+        issue_mod.run_figures({x["id"]: x for x in (a, b)}, "p", 2)

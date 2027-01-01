@@ -37,6 +37,7 @@ import argparse
 import collections
 import gzip
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -77,11 +78,37 @@ def maker(rec: dict):
     return None
 
 
+def one_writer(makers: set):
+    """One name for a run that several models wrote to the same instructions, one record each (papers, 1 Jan 2027: most by
+    Claude Opus 5.6, some written or corrected by Opus 5). None when they are not that."""
+    got = [re.fullmatch(r"written by (.+) for DeepFind, instructions (.+)", m or "") for m in makers]
+    if not all(got) or len({g[2] for g in got}) != 1:
+        return None
+    names = sorted({n for g in got for n in g[1].split(" and ")}, reverse=True)
+    return f"written by {' and '.join(names)} for DeepFind, instructions {got[0][2]}"
+
+
+# What code may fill in on a record after the gate has read it: a label with one value for a whole source, never a word a
+# reader concludes from. 1 Jan 2027: 561 paper records were written without `field`, which every issued record has.
+FILLED = {"PubMed Central": {"field": "Medicine"}}
+
+
+def as_read(d: dict) -> list:
+    """the draft as the gate may have read it: as it is; without the labels code filled in afterwards, when they hold exactly
+    the value allowed; and without its address, which is its own ID again"""
+    fill = {**FILLED.get(d["source"]["name"], {}), "url": "https://deepfind.com/r/" + d["id"]}
+    drop = [k for k in fill if d.get(k) == fill[k]]
+    return [{k: v for k, v in d.items() if k not in cut} for cut in
+            [set(c) for n in range(len(drop) + 1) for c in itertools.combinations(drop, n)]]
+
+
 def run_figures(drafts, run, n_studies):
     """The figures runs.json gives for a run, from the run's records and the number of registry entries it read."""
     rs = list(drafts.values())
     c = collections.Counter(r["counts_against_claim"] for r in rs)
     mappers = {maker(r) for r in rs}
+    if len(mappers) > 1 and None not in mappers and one_writer(mappers):
+        mappers = {one_writer(mappers)}
     sources = {r["source"]["name"] for r in rs}
     if len(mappers) != 1 or len(sources) != 1 or None in mappers:
         sys.exit("refused: the records given are not one run of one mapper on one source")
@@ -169,7 +196,7 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
             why = "not cleared by issuable.py"
         elif did in blocked:
             why = "found now by " + ", ".join(blocked[did])
-        elif gate_ok.get(did) != gate.reading_hash(d):
+        elif gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
             why = "no gate `ok` for what a reader sees in it now"
         elif (reads.get(did) or {}).get("verdict") != "ok":
             why = "not read blind as `ok`"
@@ -223,7 +250,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             why = "the scans and gold items were not run again at issue"
         elif did in blocked:
             why = "found now by " + ", ".join(blocked[did])
-        elif gate_ok.get(did) != gate.reading_hash(d):
+        elif gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
             why = "no gate `ok` for what a reader sees in it now"
         elif (reads.get(did) or {}).get("verdict") != "ok":
             why = "not read blind as `ok`"
@@ -282,7 +309,8 @@ def main():
     ap.add_argument("--issuable", required=True)
     ap.add_argument("--gate-ledger", required=True)
     ap.add_argument("--model", default="claude-opus-5-5")
-    ap.add_argument("--brief", help="the gate brief's version (default: review/checker-brief.md's own, so they never differ)")
+    ap.add_argument("--brief", help="the gate brief's version, or several with commas (default: "
+                    "review/checker-brief.md's own, so they never differ)")
     ap.add_argument("--reads", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--checks-commit", required=True)
@@ -312,7 +340,7 @@ def main():
     gate_ok = {}
     for line in open(a.gate_ledger):
         e = json.loads(line)
-        if e["model"] == a.model and e["brief"] == a.brief and e["verdict"] == "ok":
+        if e["model"] == a.model and e["brief"] in a.brief.split(",") and e["verdict"] == "ok":
             gate_ok[e["id"]] = e["content_hash"]
     reads = json.load(open(a.reads))
     ledger, reserved = load_ledger(a.store)
