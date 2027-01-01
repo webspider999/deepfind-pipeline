@@ -3,6 +3,10 @@ name: gate-texts
 # line in papers/ids.txt. Only the encrypted texts are committed, to run-output.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "texts (papers/ids.txt) or abstracts (papers/pmids.txt)"
+        default: texts
 permissions:
   contents: write
 jobs:
@@ -17,7 +21,15 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
       - name: Fetch the texts
-        run: python -m papers.texts papers/ids.txt data/gate-texts
+        env:
+          WHAT: ${{ inputs.what }}
+        run: |
+          if [ "$WHAT" = abstracts ]; then
+            mkdir -p data/gate-texts
+            python -m papers.abstracts papers/pmids.txt data/gate-texts/abstracts.json
+          else
+            python -m papers.texts papers/ids.txt data/gate-texts
+          fi
       - name: Encrypt the texts and commit only the encrypted files to run-output
         env:
           TOKEN: ${{ github.token }}

@@ -55,3 +55,16 @@ def test_only_papers_and_own_runs_are_asked_what_the_count_should_be():
     rec = {"id": "DF900000000099", "summary": "s", "source": {}}
     assert "count_should_be" in checker.step2({"record": rec, "source": {"kind": "paper"}}, "r")
     assert "count_should_be" not in checker.step2({"record": rec, "source": {"nctId": "NCT1"}}, "r")   # the registry's prompt is unchanged
+
+
+def test_an_abstract_is_read_with_its_parts_and_its_notices():
+    from papers.abstracts import read
+    xml = (b"<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>1</PMID><Article><Journal><Title>J</Title><JournalIssue>"
+           b"<PubDate><Year>2020</Year></PubDate></JournalIssue></Journal><ArticleTitle>A <i>b</i> c</ArticleTitle><Abstract>"
+           b"<AbstractText Label='RESULTS'>No change.</AbstractText></Abstract></Article><CommentsCorrectionsList>"
+           b"<CommentsCorrections RefType='RetractionIn'><RefSource>J. 2021</RefSource></CommentsCorrections>"
+           b"<CommentsCorrections RefType='Cites'><RefSource>K</RefSource></CommentsCorrections></CommentsCorrectionsList>"
+           b"</MedlineCitation></PubmedArticle></PubmedArticleSet>")
+    r = read(xml)["1"]
+    assert r["title"] == "A b c" and r["abstract"] == "RESULTS: No change." and r["publication_date"]["year"] == "2020"
+    assert [n["citation"] for n in r["notices"]] == ["RetractionIn: J. 2021"]
