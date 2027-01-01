@@ -30,10 +30,11 @@ STATE = {"ok": "pass", "unclear": "wording", "misleading": "hold", "wrong": "hol
 def brief_version(path: str) -> str:
     # a point version is a version (L-check-39, 6 Dec 2026: brief v5.1 of f195d0d was refused here, unseen, because
     # no gate had run since it was written)
-    m = re.search(r"\(v(\d+(?:\.\d+)*)\)", open(path).readline())
+    # a brief for another kind of record carries its name, "(papers v1)", so two briefs never share a pass (1 Jan 2027)
+    m = re.search(r"\((?:(\w+) )?v(\d+(?:\.\d+)*)\)", open(path).readline())
     if not m:
         sys.exit(f"refused: {path} has no version in its title, e.g. '# Reader audit: procedure (v5)'")
-    return "v" + m.group(1)
+    return (m.group(1).lower() + "-" if m.group(1) else "") + "v" + m.group(2)
 
 
 def reading_hash(rec: dict) -> str:

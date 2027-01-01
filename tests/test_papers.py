@@ -1,0 +1,50 @@
+"""papers/texts.py and the paper brief: what the checker is shown of a paper (1 Jan 2027). Made-up text."""
+import os
+import re
+import sys
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path[:0] = [ROOT, os.path.join(ROOT, "review")]
+import gate  # noqa: E402
+from papers import texts  # noqa: E402
+
+XML = b"""<article><front><article-meta><title-group><article-title>Drug X in <italic>mice</italic></article-title></title-group>
+<permissions><license xmlns:x="http://www.w3.org/1999/xlink" x:href="https://creativecommons.org/licenses/by/4.0/"><p>Open.</p></license></permissions>
+<abstract><p>X did not help.</p></abstract><abstract abstract-type="graphical"><p>picture</p></abstract></article-meta></front>
+<body><sec><title>1. Introduction</title><p>Old work.</p></sec><sec><title>Results</title><p>Score 3.1 against 3.2.</p>
+<sec><title>Background strain</title><p>Kept: a subsection.</p></sec><table-wrap><label>Table 1</label><caption><p>Scores</p></caption>
+<table><tr><th>Arm</th><th>n</th></tr><tr><td>X</td><td>12</td></tr></table></table-wrap>
+<fig><label>Figure 1</label><caption><p>Bars.</p></caption></fig></sec><sec><title>Funding</title><p>Money.</p></sec></body>
+<back><ref-list><ref><mixed-citation>Someone 1999</mixed-citation></ref></ref-list></back></article>"""
+
+
+def test_a_paper_keeps_results_tables_and_captions_and_drops_introduction_and_references():
+    t = texts.trim(XML)
+    assert t["kind"] == "paper" and t["title"] == "Drug X in mice" and t["abstract"] == "X did not help."
+    assert "3.1 against 3.2" in t["text"] and "Kept: a subsection." in t["text"]
+    for gone in ("Old work", "Money", "Someone 1999", "Bars"):
+        assert gone not in t["text"]
+    assert t["tables"] == ["Table 1\nScores\nArm | n\nX | 12"] and t["figure_captions"] == ["Figure 1 Bars."]
+    assert "licenses/by/4.0" in t["licence"]
+
+
+def test_a_cut_paper_says_so():
+    assert texts.trim(XML, limit=10)["text"].endswith("[cut]")
+
+
+def test_a_paper_without_sections_still_has_its_text():
+    t = texts.trim(b"<article><front><article-meta><title-group><article-title>T</article-title></title-group></article-meta></front>"
+                   b"<body><p>One.</p><p>Two.</p></body></article>")
+    assert "One." in t["text"] and "Two." in t["text"] and t["licence"] == ""
+
+
+def test_the_id_list_holds_each_paper_once():
+    ids = open(os.path.join(ROOT, "papers", "ids.txt")).read().split()
+    assert len(ids) == len(set(ids)) and all(re.fullmatch(r"PMC\d+", x) for x in ids)
+
+
+def test_every_brief_has_a_version_of_its_own():
+    # the ledger tells briefs apart by version alone: two briefs with one version would share their passes
+    d = os.path.join(ROOT, "review")
+    v = [gate.brief_version(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.startswith("checker-brief")]
+    assert len(v) == len(set(v)), v

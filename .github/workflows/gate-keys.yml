@@ -1,0 +1,41 @@
+name: gate-keys
+# 1 Jan 2027: a key pair for sending packets to the checker. The private half is made here, encrypted with the packets key
+# (a repository secret) and kept on run-output; only checker.yml can open it. The public half lets a review workspace that
+# never held the packets key send packets. Nothing secret is printed or leaves GitHub. Run once; it refuses to overwrite.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: gate-keys
+  cancel-in-progress: false
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Make the pair and keep the private half encrypted
+        env:
+          PACKETS_KEY: ${{ secrets.DEEPFIND_TEST_KEY }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$PACKETS_KEY"
+          mkdir -p /tmp/out && cd /tmp/out
+          git init -q
+          git config user.name "deepfind-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth=1 origin run-output && git checkout -q -b run-output FETCH_HEAD
+          if [ -e keys/input-key.pem.enc ]; then echo "keys/input-key exists: refused"; exit 1; fi
+          mkdir -p keys
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out /tmp/ik.pem 2>/dev/null
+          openssl pkey -in /tmp/ik.pem -pubout -out keys/input-key.pub.pem
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in /tmp/ik.pem -out keys/input-key.pem.enc -pass env:PACKETS_KEY
+          rm -f /tmp/ik.pem
+          git add keys && git commit -qm "Key pair for sending packets to the checker [skip ci]"
+          for i in 1 2 3 4 5; do
+            git push -q origin HEAD:run-output && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 7)); git fetch -q origin run-output && git rebase -q FETCH_HEAD
+          done
