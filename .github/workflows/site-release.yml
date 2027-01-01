@@ -59,7 +59,7 @@ jobs:
         env:
           TEST_PART: ${{ matrix.part }}/10
         run: |
-          set -uo pipefail
+          set +e -uo pipefail          # GitHub's shell stops at the first failure: run 53214197516 named no failing test
           cd /tmp/site
           python3 -c "import json; v = json.load(open('vercel.json')); open('vercel.json', 'w').write(json.dumps(v, separators=(',', ':')) + '\n')"
           python3 -m pip install -q --disable-pip-version-check --target _pydeps -r negative-result-record/requirements.txt pytest==9.2.0
