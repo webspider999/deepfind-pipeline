@@ -68,3 +68,9 @@ def test_an_abstract_is_read_with_its_parts_and_its_notices():
     r = read(xml)["1"]
     assert r["title"] == "A b c" and r["abstract"] == "RESULTS: No change." and r["publication_date"]["year"] == "2020"
     assert [n["citation"] for n in r["notices"]] == ["RetractionIn: J. 2021"]
+
+
+def test_an_answer_the_safety_check_ended_is_not_taken_for_a_short_one():
+    import checker
+    assert checker.stopped({"stop_reason": "refusal", "content": []}) == "refusal"
+    assert checker.stopped({"stop_reason": "max_tokens", "content": []}) == ""
