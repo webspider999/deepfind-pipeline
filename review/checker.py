@@ -43,7 +43,7 @@ CACHE_WRITE, CACHE_READ, BATCH = 1.25, 0.10, 0.50  # multipliers on the input pr
 # half; the cap counts list price so it can only overestimate.
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
 VERDICTS = {"ok", "misleading", "wrong", "unclear"}
-R1_TOKENS, R2_TOKENS = 400, 10000  # 1 Jan 2027: 13 of 600 papers used all 4,000 before they answered (round 4: 2 of 60 hit 2,500)
+R1_TOKENS, R2_TOKENS = 400, 4000  # round 4: 2 of 60 Opus write-ups hit 2,500 and came back cut
 
 
 class CapReached(Exception):
@@ -121,6 +121,12 @@ def params(model: str, system: str, user: str, max_tokens: int) -> dict:
     return {"model": model, "max_tokens": max_tokens,
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": user}]}
+
+
+def stopped(message: dict) -> str:
+    """"refusal" when the API's own safety check ended the answer. 1 Jan 2027: 13 of 600 papers came back empty or cut, were
+    taken for answers that ran out of room, and were sent again by mistake. Such a record is never sent again: it is listed."""
+    return message.get("stop_reason") if message.get("stop_reason") == "refusal" else ""
 
 
 def text_of(message: dict) -> str:
@@ -260,6 +266,9 @@ def batch_check(packets: list, model: str, system: str, spend: Spend, log, poll:
                     spent += usd
                     log.write(json.dumps({"model": model, "step": 2, "in": tin, "out": tout, "usd": round(usd, 6)}) + "\n")
                     results[i] = verdict(rec, r1, text_of(r["message"]), model)
+                    results[i]["stop_reason"] = r["message"].get("stop_reason")
+                    if stopped(r["message"]):
+                        results[i]["verdict"] = "stopped"
                 else:
                     results[i] = {"id": rec["id"], "verdict": "error", "model": model,
                                   "why": f"step 2: {r.get('type', 'missing')} {json.dumps(r.get('error', ''))[:200]}"}
