@@ -19,7 +19,7 @@ on:
         description: "Hard cap for this run, in US dollars (at most 100)"
         default: "10"
       brief:
-        description: "Checker brief in this repository (review/checker-brief-forrt.md for FReD and FLoRA records)"
+        description: "Checker brief in this repository (review/checker-brief-forrt.md for FReD and FLoRA records, review/checker-brief-papers.md for papers and our own runs)"
         default: "review/checker-brief.md"
 permissions:
   contents: write
@@ -44,7 +44,18 @@ jobs:
           git fetch -q --depth=1 origin run-output
           git show "FETCH_HEAD:$INPUT" > /tmp/in.enc
           mkdir -p /tmp/in
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass env:PACKETS_KEY | tar -xz -C /tmp/in
+          if git show "FETCH_HEAD:${INPUT%.tgz.enc}.key.enc" > /tmp/in.key.enc 2>/dev/null; then
+            # 1 Jan 2027: sent by a workspace that does not hold the packets key. Its one-time key is wrapped with the public
+            # half of keys/input-key (made by gate-keys.yml); the private half opens only with the secret, only here.
+            git show FETCH_HEAD:keys/input-key.pem.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PACKETS_KEY -out /tmp/ik.pem
+            ONE="$(openssl pkeyutl -decrypt -inkey /tmp/ik.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in /tmp/in.key.enc)"
+            rm -f /tmp/ik.pem
+            echo "::add-mask::$ONE"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass "pass:$ONE" | tar -xz -C /tmp/in
+            unset ONE
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass env:PACKETS_KEY | tar -xz -C /tmp/in
+          fi
           find /tmp/in -name 'packets_*.json' ! -name '*_summaries.json' ! -name '*_key.json' | sort > /tmp/packets.txt
           wc -l < /tmp/packets.txt
       - name: Check through the Message Batches API, under the cap
