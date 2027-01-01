@@ -349,3 +349,17 @@ def test_a_record_outside_the_sample_is_issued_only_when_the_batch_was_allowed_t
     assert "not read blind" in issue_mod.issue(*args, blocked={}, n_scans=1)[2][d["id"]]
     out, lines, refused = issue_mod.issue(*args, blocked={}, n_scans=1, sampled="Web, 1 Jan 2027")
     assert not refused and lines[0]["checks"]["blind_read"]["verdict"] == "sampled"
+
+
+def test_a_read_that_objected_is_issued_only_with_who_settled_it_and_why_and_the_objection_stays_in_the_ledger():
+    # 1 Jan 2027: NCT02992132 and NCT03980730, stopped for business reasons: the reader asked for unclear, format 0.1 says no
+    d = draft(1, "NCT90000001")
+    read = {"verdict": "settled", "read_as": "misleading", "settled_by": "Web, 1 Jan 2027", "why": "format 0.1 gives no for this stop reason"}
+    def go(r):
+        return issue_mod.issue([d], {d["id"]}, {d["id"]: gate.reading_hash(d)}, {d["id"]: r}, [], RESERVED, nrr, gate, "2027-01-01",
+                               "1", "x", blocked={}, n_scans=1)
+    assert "not read blind" in go({"verdict": "misleading"})[2][d["id"]]
+    for gone in ("read_as", "settled_by", "why"):
+        assert "not read blind" in go({k: v for k, v in read.items() if k != gone})[2][d["id"]]
+    _, lines, refused = go(read)
+    assert not refused and lines[0]["checks"]["blind_read"] == read

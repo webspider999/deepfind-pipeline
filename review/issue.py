@@ -97,6 +97,9 @@ def read_ok(read, sampled) -> bool:
     """Every record is read blind before it is issued (Web, 3 Dec 2026), unless this batch was let through on a random sample:
     then --sampled names who allowed it and when, and a record outside the sample says `sampled` in the ledger, never `ok`."""
     v = (read or {}).get("verdict")
+    if v == "settled":          # 1 Jan 2027: the reader objected and Web decided; the ledger keeps the objection, who and why
+        r = read or {}
+        return bool(r.get("read_as") in ("misleading", "wrong", "unclear") and r.get("settled_by") and r.get("why"))
     return v == "ok" or (v == "sampled" and bool(sampled))
 
 
