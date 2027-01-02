@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "texts (papers/ids.txt) or abstracts (papers/pmids.txt)"
+        description: "texts (papers/ids.txt), abstracts (papers/pmids.txt) or pages (papers/pages.txt)"
         default: texts
 permissions:
   contents: write
@@ -27,6 +27,9 @@ jobs:
           if [ "$WHAT" = abstracts ]; then
             mkdir -p data/gate-texts
             python -m papers.abstracts papers/pmids.txt data/gate-texts/abstracts.json
+          elif [ "$WHAT" = pages ]; then
+            mkdir -p data/gate-texts
+            python -m papers.pages papers/pages.txt data/gate-texts/pages.json
           else
             python -m papers.texts papers/ids.txt data/gate-texts
           fi
