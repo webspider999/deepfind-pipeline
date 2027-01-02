@@ -2,6 +2,15 @@
 
 Every fix is logged here: the issue, the evidence, the change, the test that guards it, and the effect on a real run.
 
+## 2027-01-02: a disputed answer can be issued as `unclear`, with the gate's objection on record (Web, 2 Jan 2027)
+
+Three Alzheimer's papers (H04, H12 and PMC9957843 in `claude/loop/fix-the-69-held-1jan.md`) have a text the gate passed; it only
+asks for `yes` where a separate reader says `unclear`. `issue.py --gate-settled` lets such a record through only when it says
+`unclear`, the gate's one objection to exactly that text is the answer, and the file names who decided and why. The ledger's gate
+line then says `settled` and keeps the objection. It can never turn an answer into `yes`, and it does not apply to corrections.
+`gate.py` now keeps whether the answer was the only objection.
+Guarded by `test_a_disputed_answer_is_issued_only_as_unclear_with_who_decided_and_the_gates_objection_kept`.
+
 ## 2026-12-29: a draft number is never given twice (L-store-2)
 
 The connector numbered a deposit by the length of its queue. The queue of 19 to 26 Dec was lost with its workspace, so an empty

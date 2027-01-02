@@ -109,6 +109,8 @@ def main() -> int:
                     continue
                 e = dict(fps[r["id"]], verdict=r["verdict"], problems=r.get("problems", []),
                          classes=r.get("classes", []), run=a.run)
+                if r["verdict"] != "ok" and r.get("only_the_count"):      # 2 Jan 2027: the text stands, only the answer is disputed
+                    e.update(only_the_count=True, count_should_be=r.get("count_should_be"))
                 out.write(json.dumps(e, ensure_ascii=False) + "\n")
                 added += 1
         print(f"{added} verdicts written to the ledger")
