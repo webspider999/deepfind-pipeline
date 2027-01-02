@@ -363,3 +363,25 @@ def test_a_read_that_objected_is_issued_only_with_who_settled_it_and_why_and_the
         assert "not read blind" in go({k: v for k, v in read.items() if k != gone})[2][d["id"]]
     _, lines, refused = go(read)
     assert not refused and lines[0]["checks"]["blind_read"] == read
+
+
+def test_a_disputed_answer_is_issued_only_as_unclear_with_who_decided_and_the_gates_objection_kept():
+    # 2 Jan 2027: PMC9957843 and two others: text passed, the gate says yes, the separate reader unclear
+    d = paper(1)
+    d["counts_against_claim"] = "unclear"
+    d["content_hash"] = nrr.content_hash(d)
+    e = {"id": d["id"], "content_hash": gate.reading_hash(d), "verdict": "unclear", "only_the_count": True, "count_should_be": "yes"}
+    s = {d["id"]: {"settled_by": "Web, 2 Jan 2027", "why": "the range still holds an effect the paper calls meaningful"}}
+    line = issue_mod.settle_gate(d, [e], s, gate)
+    assert line["verdict"] == "settled" and line["gate_said"] and line["settled_by"] and line["why"]
+    for bad in ({"only_the_count": False}, {"count_should_be": "unclear"}, {"content_hash": "another text"}, {"verdict": "ok"}):
+        assert issue_mod.settle_gate(d, [{**e, **bad}], s, gate) is None, bad
+    for gone in ("settled_by", "why"):
+        assert issue_mod.settle_gate(d, [e], {d["id"]: {k: v for k, v in s[d["id"]].items() if k != gone}}, gate) is None
+    assert issue_mod.settle_gate({**d, "counts_against_claim": "yes"}, [e], s, gate) is None
+    def go(gs):
+        return issue_mod.issue([d], {d["id"]}, {}, {d["id"]: {"verdict": "ok"}}, [], RESERVED, nrr, gate, "2027-01-02", "1", "x",
+                               blocked={}, n_scans=1, gate_settled=gs)
+    assert "no gate" in go({})[2][d["id"]]
+    _, lines, refused = go({d["id"]: line})
+    assert not refused and lines[0]["checks"]["gate"] == line

@@ -103,6 +103,19 @@ def read_ok(read, sampled) -> bool:
     return v == "ok" or (v == "sampled" and bool(sampled))
 
 
+def settle_gate(d, entries, settled, gate):
+    """The ledger's gate line for a record whose text the gate passed but whose answer it disputed (2 Jan 2027: the gate says
+    `yes`, a separate reader `unclear`). Only towards caution: the record says `unclear`, the gate's one objection, to exactly
+    this text, is that it should say `yes`, and the one who decided and why are named. Anything else is None: refused."""
+    s = (settled or {}).get(d["id"]) or {}
+    seen = {gate.reading_hash(x) for x in as_read(d)}
+    last = next((e for e in reversed(entries) if e["id"] == d["id"] and e["content_hash"] in seen), None)
+    if not (last and last["verdict"] != "ok" and last.get("only_the_count") and last.get("count_should_be") == "yes"
+            and d["counts_against_claim"] == "unclear" and s.get("settled_by") and s.get("why")):
+        return None
+    return {"verdict": "settled", "gate_said": "the answer should be yes", "settled_by": s["settled_by"], "why": s["why"]}
+
+
 def as_read(d: dict) -> list:
     """the draft as the gate may have read it: as it is; without the labels code filled in afterwards, when they hold exactly
     the value allowed; and without its address, which is its own ID again"""
@@ -245,7 +258,7 @@ def correct(drafts, issuable, gate_ok, reads, ledger, current, whys, nrr, gate, 
 
 
 def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, run, checks_commit, blocked=None, n_scans=None,
-          allowed_found=None, sampled=None):
+          allowed_found=None, sampled=None, gate_settled=None):
     """Returns (new records, ledger lines, refused {draft id: reason}). Nothing is written here."""
     issued_sources = {(e["source"]["name"], e["source"]["record_id"]) for e in ledger}
     taken = {e["number"] for e in ledger} | {r["number"] for r in reserved}
@@ -260,7 +273,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             why = "the scans and gold items were not run again at issue"
         elif did in blocked:
             why = "found now by " + ", ".join(blocked[did])
-        elif gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
+        elif did not in (gate_settled or {}) and gate_ok.get(did) not in [gate.reading_hash(x) for x in as_read(d)]:
             why = "no gate `ok` for what a reader sees in it now"
         elif not read_ok(reads.get(did), sampled):
             why = "not read blind as `ok`"
@@ -292,7 +305,7 @@ def issue(drafts, issuable, gate_ok, reads, ledger, reserved, nrr, gate, date, r
             "source": {"name": d["source"]["name"], "record_id": d["source"]["record_id"], "url": d["source"].get("url")},
             "draft_id": did, "content_hash": r["content_hash"], "run": run,
             "mapper": maker(d),
-            "checks": {"gate": "ok", "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
+            "checks": {"gate": (gate_settled or {}).get(did, "ok"), "scans": scans_line(n_scans, checks_commit, (allowed_found or {}).get(did)),
                        "open_gold_items": "none",
                        "blind_read": reads[did]},
         })
@@ -331,6 +344,8 @@ def main():
     ap.add_argument("--entries-read", type=int, help="for any other source: how many source entries the run read (the run's "
                     "report, e.g. the Null Registry's record_files), which runs.json gives as the run's figure")
     ap.add_argument("--sampled", help="who allowed this batch to be read by sample, and when: 'Web, 1 Jan 2027'")
+    ap.add_argument("--gate-settled", help="{draft ID: {settled_by, why}}: records the gate passed but for a `yes` it asks for "
+                    "where the record says `unclear`; the ledger keeps the objection (new records only)")
     ap.add_argument("--correct", help="why.json ({issued ID: why}): issue the next version of these issued records")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -348,9 +363,11 @@ def main():
             r = json.loads(line)
             drafts[r["id"]] = r
     issuable = set(json.load(open(a.issuable))["issuable"])
-    gate_ok = {}
+    gate_ok, objections = {}, []
     for line in open(a.gate_ledger):
         e = json.loads(line)
+        if e["model"] == a.model and e["brief"] in a.brief.split(","):
+            objections.append(e)
         if e["model"] == a.model and e["brief"] in a.brief.split(",") and e["verdict"] == "ok":
             gate_ok[e["id"]] = e["content_hash"]
     reads = json.load(open(a.reads))
@@ -385,6 +402,10 @@ def main():
     for name in sorted(allow):
         for did in hits.get(name, []):
             allowed_found.setdefault(did, []).append((name, allow[name]["date"]))
+    gate_settled = {}
+    if a.gate_settled:
+        given = json.load(open(a.gate_settled))
+        gate_settled = {d["id"]: x for d in batch for x in [settle_gate(d, objections, given, gate)] if x}
     if a.correct:
         whys = json.load(open(a.correct))
         current = {}
@@ -395,7 +416,7 @@ def main():
     else:
         out, lines, refused = issue(batch, issuable, gate_ok, reads, ledger, reserved, nrr, gate, a.date, a.run,
                                     a.checks_commit, blocked=blocked, n_scans=len(scans.NAMES),
-                                    allowed_found=allowed_found, sampled=a.sampled)
+                                    allowed_found=allowed_found, sampled=a.sampled, gate_settled=gate_settled)
     missing = sorted(issuable - set(drafts))
     print(f"{len(issuable)} cleared: {len(out)} issued, {len(refused)} refused, {len(missing)} not in the records given")
     for did, why in sorted(refused.items()):
