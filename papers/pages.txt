@@ -1,0 +1,14 @@
+2007-005377-63	https://www.clinicaltrialsregister.eu/ctr-search/trial/2007-005377-63/results
+2008-002226-11	https://www.clinicaltrialsregister.eu/ctr-search/trial/2008-002226-11/results
+2012-001583-29	https://www.clinicaltrialsregister.eu/ctr-search/trial/2012-001583-29/results
+2013-001851-11	https://www.clinicaltrialsregister.eu/ctr-search/trial/2013-001851-11/results
+2013-002126-23	https://www.clinicaltrialsregister.eu/ctr-search/trial/2013-002126-23/results
+2013-002654-75	https://www.clinicaltrialsregister.eu/ctr-search/trial/2013-002654-75/results
+2017-004893-32	https://www.clinicaltrialsregister.eu/ctr-search/trial/2017-004893-32/results
+EMEA/H/C/002424	https://www.ema.europa.eu/en/medicines/human/EPAR/acrescent
+EMEA/H/C/005558	https://www.ema.europa.eu/en/medicines/human/EPAR/aduhelm
+EMEA/H/C/002708	https://www.ema.europa.eu/en/medicines/human/EPAR/balaxur
+EMEA/H/C/006475	https://www.ema.europa.eu/en/medicines/human/EPAR/blarcamesine-anavex
+2009-009656-20	https://www.clinicaltrialsregister.eu/ctr-search/trial/2009-009656-20/results
+2013-001724-19	https://www.clinicaltrialsregister.eu/ctr-search/trial/2013-001724-19/results
+2016-002317-22	https://www.clinicaltrialsregister.eu/ctr-search/trial/2016-002317-22/results
