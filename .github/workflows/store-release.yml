@@ -1,0 +1,74 @@
+name: store-release
+# 2 Jan 2027: deepfind-records' own checks and tests, on a store with records not issued yet, from the bundle that
+# site-release.yml tests the site with. Prints counts and the names of failing tests only.
+run-name: store tests for the site tree ${{ inputs.tree }}
+on:
+  workflow_dispatch:
+    inputs:
+      input:
+        description: "Encrypted bundle on run-output (a .tgz.enc holding site.tar and store.tar)"
+        required: true
+      tree:
+        description: "The git tree of the site commit under test"
+        required: true
+permissions:
+  contents: read
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Decrypt and check the tree
+        env:
+          PACKETS_KEY: ${{ secrets.DEEPFIND_TEST_KEY }}
+          INPUT: ${{ inputs.input }}
+          TREE: ${{ inputs.tree }}
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin run-output
+          mkdir -p /tmp/in /tmp/site
+          git show "FETCH_HEAD:$INPUT" > /tmp/in.enc
+          git show "FETCH_HEAD:${INPUT%.tgz.enc}.key.enc" > /tmp/in.key.enc
+          git show FETCH_HEAD:keys/input-key.pem.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PACKETS_KEY -out /tmp/ik.pem
+          ONE="$(openssl pkeyutl -decrypt -inkey /tmp/ik.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in /tmp/in.key.enc)"
+          rm -f /tmp/ik.pem
+          echo "::add-mask::$ONE"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/in.enc -pass "pass:$ONE" | tar -xz -C /tmp/in
+          unset ONE
+          S="$(find /tmp/in -name site.tar)"; R="$(find /tmp/in -name store.tar)"
+          tar -xf "$S" -C /tmp/site
+          cd /tmp/site
+          git init -q . && git add -A -f . && test "$(git write-tree)" = "$TREE"
+          git -c user.name=ci -c user.email=ci@localhost commit -qm release
+          . ./site.lock
+          mkdir _records && tar -xf "$R" -C _records
+          git init -q negative-result-record && git -C negative-result-record fetch -q --depth 1 "$FORMAT_REPO" "$FORMAT_COMMIT" && git -C negative-result-record checkout -q FETCH_HEAD
+          test "$(git -C _records rev-parse HEAD)" = "$RECORDS_COMMIT"
+          test -z "$(git -C _records status --porcelain)"
+      - name: The store's checks and tests
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set +e -uo pipefail
+          cd /tmp/site
+          python3 -m pip install -q --disable-pip-version-check -r negative-result-record/requirements.txt pytest==9.2.0
+          export FORMAT="$PWD/negative-result-record"
+          cd _records
+          python3 -I tools/check_store.py --format "$FORMAT" > /tmp/o1 2>&1 || { echo "check_store failed"; exit 1; }
+          python3 -I tools/check_history.py --before "$(git rev-parse origin/main)" > /tmp/o2 2>&1 || { echo "check_history failed"; exit 1; }
+          python3 -m pytest --collect-only -q -p no:cacheprovider tests 2>/dev/null | grep '::' > /tmp/all
+          echo "$(wc -l < /tmp/all) tests in all"
+          awk -v k="$PART" 'NR % 6 == k' /tmp/all > /tmp/mine
+          mapfile -t T < /tmp/mine
+          python3 -m pytest -q -p no:cacheprovider --tb=no "${T[@]}" > /tmp/o4 2>&1; rc=$?
+          grep -aoE '^(FAILED|ERROR) [^ ]+' /tmp/o4
+          tail -1 /tmp/o4
+          exit $rc
